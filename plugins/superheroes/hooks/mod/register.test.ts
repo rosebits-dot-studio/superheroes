@@ -5,6 +5,8 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import { CHECKPOINT_INFO } from './checkpoint-block'
 import { SNOOZE_STEP_TOKENS } from './decide'
 import { RESUME_PROMPT } from './resume'
+// the shipped manifest, for the tests that cover its defaults rather than the test-local `USER_CONFIG`
+import shipped from '../../.claude-plugin/plugin.json'
 
 const THRESHOLD = 167000
 
@@ -2156,7 +2158,6 @@ for (const trigger of ['plugin', 'manual'] as const) {
 }
 
 const silent: [string, Partial<SessionCompactInput>, Options][] = [
-  ["the harness's own mid-turn (auto)", { trigger: 'auto' }, {}],
   ['a precompute', { trigger: 'precompute' as SessionCompactInput['trigger'] }, {}],
   ["a subagent's", { agentId: 'agent-7' }, {}],
   ['a skipped', {}, { compactSkip: 'vetoed by a hook' }],
@@ -2210,3 +2211,181 @@ test('a second compaction before the resume prompt enters submits nothing extra'
   await r.clock.settle()
   expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
 })
+
+// #2687: the harness's own automatic compaction gets the resume prompt too, but only in an attended
+// session and never inside the resume turn itself (a headless `-p` session never gets it after `auto`).
+const auto = { trigger: 'auto' } as const
+
+test('an attended auto compaction (interactive only) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  r.surfaces = []
+  const res = await compact($, auto)
+  await r.clock.settle()
+
+  expect(res).toEqual({ messages: SUMMARY })
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an attended auto compaction (desktop-started only) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer, { entrypoint: 'claude-desktop' })
+
+  await start($, false)
+  r.surfaces = []
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an attended auto compaction (desktop on the roster only) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = ['desktop']
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an attended auto compaction (desktop attached late) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = []
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([])
+
+  r.surfaces = ['desktop']
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an unattended auto compaction (non-interactive, empty roster) submits no resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = []
+  const res = await compact($, auto)
+  await r.clock.settle()
+
+  expect(res).toEqual({ messages: SUMMARY })
+  expect(r.prompts).toEqual([])
+})
+
+test('an auto compaction with a denied roster read and no other signal submits no resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = null
+  const res = await compact($, auto)
+  await r.clock.settle()
+
+  expect(res).toEqual({ messages: SUMMARY })
+  expect(r.prompts).toEqual([])
+})
+
+test('an auto compaction with a denied roster read in an interactive session still submits the resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  r.surfaces = null
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an auto compaction in a launcher-spawned -p builder (inherited desktop entrypoint, child marker) submits no resume prompt', async ($, on) => {
+  const r = rig(on, () => steer, { entrypoint: 'claude-desktop', childSession: '1' })
+
+  await start($, false)
+  r.surfaces = []
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([])
+})
+
+test("a subagent's auto compaction in an attended session submits no resume prompt", async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  await compact($, { ...auto, agentId: 'agent-7' })
+  await r.clock.settle()
+
+  expect(r.seen).toHaveLength(1)
+  expect(r.prompts).toEqual([])
+})
+
+test('an attended auto compaction while a prompt is pending submits nothing extra, and one after it entered gets its own', async ($, on) => {
+  let enter = () => {}
+  const r = rig(on, () => steer, { submitEnters: new Promise<void>(resolve => { enter = resolve }) })
+
+  await start($, true)
+  await compact($, { trigger: 'plugin' as SessionCompactInput['trigger'] })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+
+  enter()
+  await r.clock.settle()
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
+})
+
+test('an auto compaction inside the resume turn submits nothing; once that turn completed the next one does', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  await compact($, { trigger: 'plugin' as SessionCompactInput['trigger'] })
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+
+  // the host wraps the submitted text in a prefix of its own
+  await $.turn.start({ text: `The superheroes plugin sent a message: ${RESUME_PROMPT}`, turnId: 'resume-1' })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+
+  await complete($, 'carrying on', { turnId: 'resume-1' })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
+})
+
+// the default mode, across the SHIPPED manifest (not the test-local `USER_CONFIG`)
+const SHIPPED_MANIFEST = JSON.stringify({ userConfig: shipped.userConfig })
+
+test('shipped manifest, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
+  const r = rig(on, () => saveAnswer, { manifest: SHIPPED_MANIFEST })
+
+  await start($, true)
+  await measure($, r, PAST)
+  await r.clock.settle()
+  const ui = await mountBand($, 'terminal')
+
+  expect(r.commands).toEqual([])
+  expect(await ui.find({ type: 'Text', text: 'Context is near the checkpoint threshold' })).toBeDefined()
+})
+
+test(
+  'shipped manifest, saved mode auto: the same measurement runs the checkpoint',
+  { options: { autoCheckpointMode: 'auto' } },
+  async ($, on) => {
+    const r = rig(on, () => saveAnswer, { manifest: SHIPPED_MANIFEST })
+
+    await start($, true)
+    await measure($, r, PAST)
+    await r.clock.settle()
+
+    expect(r.commands).toEqual([COMMAND])
+  },
+)
