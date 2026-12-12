@@ -70,6 +70,15 @@ EXEMPT = {
         _NO_MARKDOWN_DIR + "lists the relay state directory of a temp world",
         ('assert [n for n in os.listdir(os.path.dirname(_state_file(world))) '
          'if n.startswith("relay-")] == []',)),
+    _P + "test_compaction_directive.py": (
+        _NO_MARKDOWN_DIR + "lists temp checkpoint directories (notes, markers, the lock file) under "
+        "tmp_path, and names SKILL.md paths only as strings it compares",
+        ('assert not [n for n in os.listdir(os.path.dirname(out["path"])) if n.endswith(".tmp")]',
+         'assert sorted(os.listdir(directory)) == [".lock", SID + ".md"]',
+         'assert not [n for n in os.listdir(os.path.dirname(path)) if n.endswith(".tmp")]',
+         'assert not [n for n in os.listdir(os.path.dirname(out["path"])) if n.endswith(".tmp")]',
+         'assert not [n for n in os.listdir(os.path.dirname(marker)) if n.endswith(".tmp")]',
+         'return sorted(os.listdir(os.path.dirname(_ckpt(tmp_path, "x"))))')),
     _P + "test_conformance_probe.py": (
         _NO_MARKDOWN_DIR + "lists temp repository copies and the ledger and projects directories "
         "under tmp_path",
