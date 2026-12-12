@@ -1,10 +1,19 @@
 import type { On, RenderSurface, SessionCompactInput, SessionUsage } from 'claude-code'
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock, test as kitTest } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 
 import { CHECKPOINT_INFO } from './checkpoint-block'
 import { SNOOZE_STEP_TOKENS } from './decide'
 import { RESUME_PROMPT } from './resume'
+
+// The kit passes the shipped manifest's defaults as each test's options and the shipped autoCheckpointMode default is `click-only`, but these tests cover the `auto` runner: each runs as an owner who saved `auto` unless it names its own mode.
+const test = ((name: string, configOrFn: unknown, maybeFn?: unknown) => {
+  if (maybeFn === undefined) {
+    return kitTest(name, { options: { autoCheckpointMode: 'auto' } } as never, configOrFn as never)
+  }
+  const config = configOrFn as { options?: Record<string, unknown> }
+  return kitTest(name, { ...config, options: { autoCheckpointMode: 'auto', ...config.options } } as never, maybeFn as never)
+}) as typeof kitTest
 
 const THRESHOLD = 167000
 
@@ -2393,7 +2402,7 @@ const SHIPPED_USER_CONFIG_JSON = `{
 // END shipped userConfig
 const SHIPPED_MANIFEST = JSON.stringify({ userConfig: JSON.parse(SHIPPED_USER_CONFIG_JSON) })
 
-test('shipped manifest, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
+kitTest('shipped manifest, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
   const r = rig(on, () => saveAnswer, { manifest: SHIPPED_MANIFEST })
 
   await start($, true)
