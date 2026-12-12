@@ -5,8 +5,6 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import { CHECKPOINT_INFO } from './checkpoint-block'
 import { SNOOZE_STEP_TOKENS } from './decide'
 import { RESUME_PROMPT } from './resume'
-// the shipped manifest, for the tests that cover its defaults rather than the test-local `USER_CONFIG`
-import shipped from '../../.claude-plugin/plugin.json'
 
 const THRESHOLD = 167000
 
@@ -2362,7 +2360,38 @@ test('an auto compaction inside the resume turn submits nothing; once that turn 
 })
 
 // the default mode, across the SHIPPED manifest (not the test-local `USER_CONFIG`)
-const SHIPPED_MANIFEST = JSON.stringify({ userConfig: shipped.userConfig })
+// BEGIN shipped userConfig: a copy of .claude-plugin/plugin.json's userConfig, pinned equal to it by lib/tests/test_user_config_1814.py
+const SHIPPED_USER_CONFIG_JSON = `{
+  "autoCheckpointTokens": {
+    "type": "number",
+    "title": "Auto-checkpoint threshold (tokens)",
+    "description": "Context size at which the session saves its checkpoint notes and compacts itself.",
+    "default": 500000,
+    "min": 50000,
+    "max": 2000000
+  },
+  "autoCheckpointAllowance": {
+    "type": "number",
+    "title": "Auto-checkpoint allowance (tokens)",
+    "description": "How many tokens before the harness's own auto-compaction the checkpoint must land.",
+    "default": 120000,
+    "min": 0,
+    "max": 1000000
+  },
+  "autoCheckpointMode": {
+    "type": "string",
+    "title": "Auto-checkpoint mode",
+    "description": "auto: checkpoint and compact on its own; click-only: only when you press Now on the band; off: never.",
+    "default": "click-only",
+    "options": [
+      "auto",
+      "click-only",
+      "off"
+    ]
+  }
+}`
+// END shipped userConfig
+const SHIPPED_MANIFEST = JSON.stringify({ userConfig: JSON.parse(SHIPPED_USER_CONFIG_JSON) })
 
 test('shipped manifest, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
   const r = rig(on, () => saveAnswer, { manifest: SHIPPED_MANIFEST })
