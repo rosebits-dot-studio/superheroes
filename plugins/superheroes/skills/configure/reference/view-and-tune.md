@@ -768,11 +768,13 @@ action that owns it, leaving the rest of the calibration untouched:
 
 ### Auto-checkpoint (the compaction mod)
 
-With the compaction mod, an interactive session (or a desktop-app Code session) checkpoints its notes and compacts itself once the context passes a threshold; a heads-up band above the prompt offers **Now** and **Snooze** shortly before. Three plugin settings:
+With the compaction mod, an interactive session (or a desktop-app Code session) shows a heads-up band above the prompt near a threshold, offering **Now** and **Snooze**. By default (`click-only`) only **Now** runs the checkpoint and compaction; otherwise Claude Code's own auto-compaction decides when the session compacts (resize it with `/autocompact <size>`). Set the mode to `auto` for the session to checkpoint its notes and compact itself once the context passes the threshold. Three plugin settings:
 
 - `autoCheckpointTokens` — the context size at which the checkpoint starts.
 - `autoCheckpointAllowance` — how many tokens before the harness's own auto-compaction the checkpoint must land; the checkpoint runs at the lower of the two.
-- `autoCheckpointMode` — `auto` (checkpoint and compact on its own), `click-only` (the band shows and only **Now** runs it) or `off`.
+- `autoCheckpointMode` — `click-only` (the default: the band shows and only **Now** runs it), `auto` (checkpoint and compact on its own; the way back to self-checkpointing) or `off`.
+
+After any compaction in an attended session (the mod's own, a manual `/compact`, or Claude Code's automatic one) the session resumes on its own, and every steered summary opens its next steps with re-reading the charter and the resume point.
 
 `/config` shows each setting's current value; the defaults and bounds live in the manifest's `userConfig` (`.claude-plugin/plugin.json`) alone.
 

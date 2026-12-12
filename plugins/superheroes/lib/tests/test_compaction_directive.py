@@ -266,11 +266,13 @@ def test_read_notes_unreadable_is_empty(tmp_path):
 
 
 # ---------------------------------------------------------------- compose
-def test_compose_bare_directive_has_no_extra_sections():
+def test_compose_bare_directive_is_the_directive_then_only_the_next_steps_block():
     out = cd.compose("workhorse")
     assert out.startswith(cd.DIRECTIVES["workhorse"].rstrip("\n"))
     assert "Checkpoint notes for this session" not in out
     assert "The owner's own compaction instructions" not in out
+    assert out.endswith(cd.next_steps("workhorse") + "\n")
+    assert out == cd.DIRECTIVES["workhorse"] + "\n" + cd.next_steps("workhorse") + "\n"
 
 
 def test_compose_unknown_mode_is_generic():
@@ -304,6 +306,119 @@ def test_compose_empty_notes_adds_no_notes_section():
 
 def test_compose_is_pure():
     assert cd.compose("showrunner", "n", "/p", 5, "u") == cd.compose("showrunner", "n", "/p", 5, "u")
+
+
+# ---------------------------------------------------------------- the next-steps block (#2687)
+_HEAD = ('NEXT STEPS — end the summary with a numbered "Next steps" list. '
+         "Its first item is this one, word for word:")
+_TAIL = "The session's own next steps follow, from item 2."
+_COMMAND = {"discovery": "architect-discovery"}
+
+
+def _expected_item_1(mode, notes_path, root):
+    """Item 1, spelled out in full here and not built from the module under test."""
+    if notes_path:
+        file_part = "its checkpoint notes file, %s, if it exists" % notes_path
+    else:
+        file_part = "its checkpoint notes file, if one exists"
+    if mode == "generic":
+        return ("1. Before any other action, re-read this session's resume point: %s. "
+                "The summary is a paraphrase; the file on disk is the authority." % file_part)
+    skill_dir = "architect-discovery" if mode == "discovery" else mode
+    skill = os.path.join(os.path.abspath(root), "skills", skill_dir, "SKILL.md")
+    return ("1. Before any other action, read the %s charter's SKILL.md in full from disk: %s. "
+            "Then re-read this session's resume point: %s, and the resume point its charter keeps "
+            "(such as the top of the session's ledger), if one exists. "
+            "The summary is a paraphrase; the files on disk are the authority."
+            % (mode, skill, file_part))
+
+
+def _next_steps_lines(out):
+    """The lines from the last line that starts ``NEXT STEPS`` to the end."""
+    lines = out.splitlines()
+    start = max(i for i, line in enumerate(lines) if line.startswith("NEXT STEPS"))
+    return lines[start:]
+
+
+@pytest.mark.parametrize("notes_path", [None, "", "/c/superheroes/checkpoints/s.md"])
+@pytest.mark.parametrize("mode", cd.MODES)
+def test_every_composed_directive_ends_with_the_reread_as_first_next_step(mode, notes_path):
+    out = cd.compose(mode, notes_path=notes_path)
+    assert out.startswith(cd.DIRECTIVES[mode].rstrip("\n"))
+    assert out.endswith("\n") and not out.endswith("\n\n")
+    assert _next_steps_lines(out) == [_HEAD, _expected_item_1(mode, notes_path, cd.PLUGIN_ROOT), _TAIL]
+    assert cd.next_steps(mode, notes_path) == "\n".join(_next_steps_lines(out))
+
+
+@pytest.mark.parametrize("mode", cd.MODES)
+def test_the_next_steps_block_follows_the_notes_and_owner_sections(mode):
+    out = cd.compose(mode, "- kept note", "/p/n.md", 5, "owner words")
+    assert out.index("Checkpoint notes for this session") < out.index("owner words") < out.index("NEXT STEPS")
+    assert len(_next_steps_lines(out)) == 3
+
+
+@pytest.mark.parametrize("mode", charter_detect.CHARTER_NAMES)
+def test_a_charter_mode_names_its_skill_file_before_the_resume_point(mode):
+    item = _next_steps_lines(cd.compose(mode, notes_path="/p/n.md"))[1]
+    assert cd.charter_skill_path(cd.PLUGIN_ROOT, mode) in item
+    lowered = item.lower()
+    assert item.startswith("1. ")
+    assert lowered.index("before any other action") < lowered.index("in full from disk") \
+        < lowered.index("resume point") < lowered.index("/p/n.md")
+    assert cd.charter_skill_path(cd.PLUGIN_ROOT, mode) in item[:lowered.index("resume point")]
+
+
+def test_the_generic_first_item_names_no_charter_skill_or_ledger():
+    for notes_path in (None, "", "/p/n.md"):
+        item = _next_steps_lines(cd.compose("generic", notes_path=notes_path))[1]
+        lowered = item.lower()
+        assert item.startswith("1. ")
+        assert "SKILL.md" not in item and "charter" not in lowered and "ledger" not in lowered
+
+
+def test_an_unknown_mode_gets_the_generic_block():
+    assert cd.next_steps("nonsense", "/p/n.md") == cd.next_steps("generic", "/p/n.md")
+    assert _next_steps_lines(cd.compose("nonsense")) == _next_steps_lines(cd.compose("generic"))
+
+
+@pytest.mark.parametrize("mode", cd.MODES)
+def test_the_notes_path_appears_in_the_block_exactly_when_given(mode):
+    given = "/c/superheroes/checkpoints/s.md"
+    assert given in cd.next_steps(mode, given)
+    for absent in (None, ""):
+        block = cd.next_steps(mode, absent)
+        assert "/c/" not in block and "checkpoints" not in block
+        assert "its checkpoint notes file, if one exists" in block
+        assert "None" not in block
+
+
+def test_a_plugin_root_override_moves_the_skill_path_and_a_relative_root_is_made_absolute():
+    item = _next_steps_lines(cd.compose("workhorse", plugin_root="/opt/p"))[1]
+    assert "/opt/p/skills/workhorse/SKILL.md" in item
+    rel = cd.next_steps("showrunner", plugin_root="rel/plugin")
+    assert os.path.join(os.path.abspath("rel/plugin"), "skills", "showrunner", "SKILL.md") in rel
+    assert cd.next_steps("workhorse") == cd.next_steps("workhorse", plugin_root=cd.PLUGIN_ROOT)
+
+
+def test_the_default_plugin_root_is_this_plugins_install():
+    assert cd.PLUGIN_ROOT == os.path.dirname(_LIB)
+    assert os.path.isfile(cd.charter_skill_path(cd.PLUGIN_ROOT, "workhorse"))
+    assert os.path.isfile(cd.charter_skill_path(cd.PLUGIN_ROOT, "discovery"))
+
+
+@pytest.mark.parametrize("charter", charter_detect.CHARTER_NAMES)
+def test_the_block_names_the_path_session_start_recovery_prints(tmp_path, charter):
+    import session_context
+    transcript = tmp_path / "t.jsonl"
+    _write_transcript(transcript, [_charter_record(_COMMAND.get(charter, charter))])
+    assert cd.detect_mode(str(transcript)) == charter
+    for root in (cd.PLUGIN_ROOT, "/opt/some/install", "relative/install"):
+        text, hint = session_context._charter_recovery_parts(str(transcript), "compact", root)
+        assert hint and hint in text
+        item = _next_steps_lines(cd.compose(charter, plugin_root=root))[1]
+        assert hint in item
+        assert hint == cd.charter_skill_path(root, charter)
+    assert charter != "discovery" or hint.endswith(os.path.join("skills", "architect-discovery", "SKILL.md"))
 
 
 # ---------------------------------------------------------------- delivered_recently
@@ -406,13 +521,19 @@ def test_cli_instructions_with_transcript_and_notes(tmp_path):
     assert out["markerPath"] == cd.delivered_marker_path(SID, env)
     assert out["instructions"] == cd.compose("workhorse", "- PR 12 is the record\n", notes_path,
                                              1_700_000_000, "keep the API names")
+    assert out["instructions"].startswith(cd.DIRECTIVES["workhorse"].rstrip("\n"))
+    assert _next_steps_lines(out["instructions"]) == [
+        _HEAD, _expected_item_1("workhorse", notes_path, cd.PLUGIN_ROOT), _TAIL]
 
 
 def test_cli_instructions_without_notes_or_transcript_is_generic(tmp_path):
     code, out, _ = _run(tmp_path, "instructions", "--session-id", SID)
     assert code == 0
     assert out["mode"] == "generic" and out["notesFound"] is False
-    assert out["instructions"] == cd.compose("generic")
+    assert out["instructions"] == cd.compose("generic", notes_path=out["notesPath"])
+    assert out["instructions"].startswith(cd.DIRECTIVES["generic"].rstrip("\n"))
+    assert _next_steps_lines(out["instructions"]) == [
+        _HEAD, _expected_item_1("generic", out["notesPath"], cd.PLUGIN_ROOT), _TAIL]
     assert "owner's own compaction instructions" not in out["instructions"]
 
 
