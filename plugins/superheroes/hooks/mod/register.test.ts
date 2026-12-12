@@ -2368,42 +2368,21 @@ test('an auto compaction inside the resume turn submits nothing; once that turn 
   expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
 })
 
-// the default mode, across the SHIPPED manifest (not the test-local `USER_CONFIG`)
-// BEGIN shipped userConfig: a copy of .claude-plugin/plugin.json's userConfig, pinned equal to it by lib/tests/test_user_config_1814.py
-const SHIPPED_USER_CONFIG_JSON = `{
-  "autoCheckpointTokens": {
-    "type": "number",
-    "title": "Auto-checkpoint threshold (tokens)",
-    "description": "Context size at which the session saves its checkpoint notes and compacts itself.",
-    "default": 500000,
-    "min": 50000,
-    "max": 2000000
-  },
-  "autoCheckpointAllowance": {
-    "type": "number",
-    "title": "Auto-checkpoint allowance (tokens)",
-    "description": "How many tokens before the harness's own auto-compaction the checkpoint must land.",
-    "default": 120000,
-    "min": 0,
-    "max": 1000000
-  },
-  "autoCheckpointMode": {
-    "type": "string",
-    "title": "Auto-checkpoint mode",
-    "description": "auto: checkpoint and compact on its own; click-only: only when you press Now on the band; off: never.",
-    "default": "click-only",
-    "options": [
-      "auto",
-      "click-only",
-      "off"
-    ]
-  }
-}`
-// END shipped userConfig
-const SHIPPED_MANIFEST = JSON.stringify({ userConfig: JSON.parse(SHIPPED_USER_CONFIG_JSON) })
+test('an auto compaction during an ordinary active turn (not the resume turn) submits the resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
 
-kitTest('shipped manifest, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
-  const r = rig(on, () => saveAnswer, { manifest: SHIPPED_MANIFEST })
+  await start($, true)
+  await $.turn.start({ text: 'Continue the investigation', turnId: 'work-1' })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+// The default mode as shipped: the kit passes the real .claude-plugin/plugin.json's defaults as a
+// test's options, so a `kitTest` that names no options runs as an owner who never saved a mode (the
+// rig's manifest stub only supplies the schema those options are checked against).
+kitTest('shipped default, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
+  const r = rig(on, () => saveAnswer)
 
   await start($, true)
   await measure($, r, PAST)
@@ -2414,11 +2393,11 @@ kitTest('shipped manifest, no saved mode: an attended idle fill past the trigger
   expect(await ui.find({ type: 'Text', text: 'Context is near the checkpoint threshold' })).toBeDefined()
 })
 
-test(
-  'shipped manifest, saved mode auto: the same measurement runs the checkpoint',
+kitTest(
+  'saved mode auto over the shipped defaults: the same measurement runs the checkpoint',
   { options: { autoCheckpointMode: 'auto' } },
   async ($, on) => {
-    const r = rig(on, () => saveAnswer, { manifest: SHIPPED_MANIFEST })
+    const r = rig(on, () => saveAnswer)
 
     await start($, true)
     await measure($, r, PAST)
