@@ -2379,10 +2379,22 @@ test('an auto compaction during an ordinary active turn (not the resume turn) su
 })
 
 // The default mode as shipped: the kit passes the real .claude-plugin/plugin.json's defaults as a
-// test's options, so a `kitTest` that names no options runs as an owner who never saved a mode (the
-// rig's manifest stub only supplies the schema those options are checked against).
+// test's options, so a `kitTest` that names no options runs as an owner who never saved a mode. A mod
+// test can read neither the manifest (the runner loads only code files) nor the disk, so the manifest
+// stub these two tests give the mod is a pass-through schema: limits that accept any value, so the
+// shipped defaults drive the behaviour unclipped, and a fallback mode of `off`, so a mode the mod drops
+// instead of applying shows as no band and no checkpoint. The shipped bounds and default are pinned
+// by lib/tests/test_user_config_1814.py.
+const PASS_THROUGH_MANIFEST = JSON.stringify({
+  userConfig: {
+    autoCheckpointTokens: { default: 1, min: 0, max: Number.MAX_SAFE_INTEGER },
+    autoCheckpointAllowance: { default: 0, min: 0, max: Number.MAX_SAFE_INTEGER },
+    autoCheckpointMode: { default: 'off', options: ['auto', 'click-only', 'off'] },
+  },
+})
+
 kitTest('shipped default, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
-  const r = rig(on, () => saveAnswer)
+  const r = rig(on, () => saveAnswer, { manifest: PASS_THROUGH_MANIFEST })
 
   await start($, true)
   await measure($, r, PAST)
@@ -2397,7 +2409,7 @@ kitTest(
   'saved mode auto over the shipped defaults: the same measurement runs the checkpoint',
   { options: { autoCheckpointMode: 'auto' } },
   async ($, on) => {
-    const r = rig(on, () => saveAnswer)
+    const r = rig(on, () => saveAnswer, { manifest: PASS_THROUGH_MANIFEST })
 
     await start($, true)
     await measure($, r, PAST)
