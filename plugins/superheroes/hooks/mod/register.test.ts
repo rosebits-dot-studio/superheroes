@@ -1,10 +1,19 @@
 import type { On, RenderSurface, SessionCompactInput, SessionUsage } from 'claude-code'
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock, test as kitTest } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 
 import { CHECKPOINT_INFO } from './checkpoint-block'
 import { SNOOZE_STEP_TOKENS } from './decide'
 import { RESUME_PROMPT } from './resume'
+
+// The kit passes the shipped manifest's defaults as each test's options and the shipped autoCheckpointMode default is `click-only`, but these tests cover the `auto` runner: each runs as an owner who saved `auto` unless it names its own mode.
+const test = ((name: string, configOrFn: unknown, maybeFn?: unknown) => {
+  if (maybeFn === undefined) {
+    return kitTest(name, { options: { autoCheckpointMode: 'auto' } } as never, configOrFn as never)
+  }
+  const config = configOrFn as { options?: Record<string, unknown> }
+  return kitTest(name, { ...config, options: { autoCheckpointMode: 'auto', ...config.options } } as never, maybeFn as never)
+}) as unknown as typeof kitTest
 
 const THRESHOLD = 167000
 
@@ -2156,7 +2165,6 @@ for (const trigger of ['plugin', 'manual'] as const) {
 }
 
 const silent: [string, Partial<SessionCompactInput>, Options][] = [
-  ["the harness's own mid-turn (auto)", { trigger: 'auto' }, {}],
   ['a precompute', { trigger: 'precompute' as SessionCompactInput['trigger'] }, {}],
   ["a subagent's", { agentId: 'agent-7' }, {}],
   ['a skipped', {}, { compactSkip: 'vetoed by a hook' }],
@@ -2210,3 +2218,204 @@ test('a second compaction before the resume prompt enters submits nothing extra'
   await r.clock.settle()
   expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
 })
+
+// #2687: the harness's own automatic compaction gets the resume prompt too, but only in an attended
+// session and never inside the resume turn itself (a headless `-p` session never gets it after `auto`).
+const auto = { trigger: 'auto' } as const
+
+test('an attended auto compaction (interactive only) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  r.surfaces = []
+  const res = await compact($, auto)
+  await r.clock.settle()
+
+  expect(res).toEqual({ messages: SUMMARY })
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an attended auto compaction (desktop-started only) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer, { entrypoint: 'claude-desktop' })
+
+  await start($, false)
+  r.surfaces = []
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an attended auto compaction (desktop on the roster only) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = ['desktop']
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an attended auto compaction (desktop attached late) submits the resume prompt once', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = []
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([])
+
+  r.surfaces = ['desktop']
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an unattended auto compaction (non-interactive, empty roster) submits no resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = []
+  const res = await compact($, auto)
+  await r.clock.settle()
+
+  expect(res).toEqual({ messages: SUMMARY })
+  expect(r.prompts).toEqual([])
+})
+
+test('an auto compaction with a denied roster read and no other signal submits no resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, false)
+  r.surfaces = null
+  const res = await compact($, auto)
+  await r.clock.settle()
+
+  expect(res).toEqual({ messages: SUMMARY })
+  expect(r.prompts).toEqual([])
+})
+
+test('an auto compaction with a denied roster read in an interactive session still submits the resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  r.surfaces = null
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+test('an auto compaction in a launcher-spawned -p builder (inherited desktop entrypoint, child marker) submits no resume prompt', async ($, on) => {
+  const r = rig(on, () => steer, { entrypoint: 'claude-desktop', childSession: '1' })
+
+  await start($, false)
+  r.surfaces = []
+  await compact($, auto)
+  await r.clock.settle()
+
+  expect(r.prompts).toEqual([])
+})
+
+test("a subagent's auto compaction in an attended session submits no resume prompt", async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  await compact($, { ...auto, agentId: 'agent-7' })
+  await r.clock.settle()
+
+  expect(r.seen).toHaveLength(1)
+  expect(r.prompts).toEqual([])
+})
+
+test('an attended auto compaction while a prompt is pending submits nothing extra, and one after it entered gets its own', async ($, on) => {
+  let enter = () => {}
+  const r = rig(on, () => steer, { submitEnters: new Promise<void>(resolve => { enter = resolve }) })
+
+  await start($, true)
+  await compact($, { trigger: 'plugin' as SessionCompactInput['trigger'] })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+
+  enter()
+  await r.clock.settle()
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
+})
+
+test('an auto compaction inside the resume turn submits nothing; once that turn completed the next one does', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  await compact($, { trigger: 'plugin' as SessionCompactInput['trigger'] })
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+
+  // the host wraps the submitted text in a prefix of its own
+  await $.turn.start({ text: `The superheroes plugin sent a message: ${RESUME_PROMPT}`, turnId: 'resume-1' })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+
+  await complete($, 'carrying on', { turnId: 'resume-1' })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT, RESUME_PROMPT])
+})
+
+test('an auto compaction during an ordinary active turn (not the resume turn) submits the resume prompt', async ($, on) => {
+  const r = rig(on, () => steer)
+
+  await start($, true)
+  await $.turn.start({ text: 'Continue the investigation', turnId: 'work-1' })
+  await compact($, auto)
+  await r.clock.settle()
+  expect(r.prompts).toEqual([RESUME_PROMPT])
+})
+
+// The default mode as shipped: the kit passes the real .claude-plugin/plugin.json's defaults as a
+// test's options, so a `kitTest` that names no options runs as an owner who never saved a mode. A mod
+// test can read neither the manifest (the runner loads only code files) nor the disk, so the manifest
+// stub these two tests give the mod is a pass-through schema: limits that accept any value, so the
+// shipped defaults drive the behaviour unclipped, and a fallback mode of `off`, so a mode the mod drops
+// instead of applying shows as no band and no checkpoint. lib/tests/test_user_config_1814.py pins the
+// shipped mode default (`click-only`) exactly, and checks the shipped numeric defaults only within
+// their bounds (each default between its min and max), not the bounds' values.
+const PASS_THROUGH_MANIFEST = JSON.stringify({
+  userConfig: {
+    autoCheckpointTokens: { default: 1, min: 0, max: Number.MAX_SAFE_INTEGER },
+    autoCheckpointAllowance: { default: 0, min: 0, max: Number.MAX_SAFE_INTEGER },
+    autoCheckpointMode: { default: 'off', options: ['auto', 'click-only', 'off'] },
+  },
+})
+
+kitTest('shipped default, no saved mode: an attended idle fill past the trigger shows the band and runs no checkpoint', async ($, on) => {
+  const r = rig(on, () => saveAnswer, { manifest: PASS_THROUGH_MANIFEST })
+
+  await start($, true)
+  await measure($, r, PAST)
+  await r.clock.settle()
+  const ui = await mountBand($, 'terminal')
+
+  expect(r.commands).toEqual([])
+  expect(await ui.find({ type: 'Text', text: 'Context is near the checkpoint threshold' })).toBeDefined()
+})
+
+kitTest(
+  'saved mode auto over the shipped defaults: the same measurement runs the checkpoint',
+  { options: { autoCheckpointMode: 'auto' } },
+  async ($, on) => {
+    const r = rig(on, () => saveAnswer, { manifest: PASS_THROUGH_MANIFEST })
+
+    await start($, true)
+    await measure($, r, PAST)
+    await r.clock.settle()
+
+    expect(r.commands).toEqual([COMMAND])
+  },
+)

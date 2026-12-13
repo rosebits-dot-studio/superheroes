@@ -23,7 +23,7 @@
       "type": "string",
       "title": "Auto-checkpoint mode",
       "description": "auto: checkpoint and compact on its own; click-only: only when you press Now on the band; off: never.",
-      "default": "auto",
+      "default": "click-only",
       "options": [
         "auto",
         "click-only",

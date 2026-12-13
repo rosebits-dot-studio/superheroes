@@ -33,8 +33,22 @@ def _marker(session_id, age_seconds=0):
     return path
 
 
-def _expected(mode):
-    return compaction_directive.DIRECTIVES[mode].rstrip("\n") + "\n"
+_SESSION_PATH = object()      # "the checkpoint path this session's config dir resolves to"
+
+
+def _expected(mode, notes_path=_SESSION_PATH):
+    """The whole stdout for a session with no notes: the directive, a blank line, then the
+    next-steps block naming the notes path (None: the unresolvable-config-dir, path-free line)."""
+    if notes_path is _SESSION_PATH:
+        notes_path = compaction_directive.checkpoint_path("sess-test")
+    return (compaction_directive.DIRECTIVES[mode].rstrip("\n") + "\n\n"
+            + compaction_directive.next_steps(mode, notes_path) + "\n")
+
+
+def _block(out):
+    """The lines from the last line that starts ``NEXT STEPS`` to the end."""
+    lines = out.splitlines()
+    return lines[max(i for i, line in enumerate(lines) if line.startswith("NEXT STEPS")):]
 
 
 def _plain_stdout(capsys):
@@ -104,6 +118,10 @@ def test_showrunner_prints_plain_text_directive(monkeypatch, capsys, tmp_path):
     assert mod.main() == 0
     out = _plain_stdout(capsys)
     assert out == _expected("showrunner")
+    skill = compaction_directive.charter_skill_path(compaction_directive.PLUGIN_ROOT, "showrunner")
+    assert len(_block(out)) == 3 and _block(out)[1].startswith("1. Before any other action, read the showrunner")
+    assert skill in _block(out)[1]
+    assert compaction_directive.checkpoint_path("sess-test") in _block(out)[1]
     assert "additionalContext" not in out
     assert "SHOWRUNNER" in out
     assert "Resume-point pointer" in out
@@ -121,6 +139,7 @@ def test_workhorse_prints_plain_text_directive(monkeypatch, capsys, tmp_path):
     _stdin(monkeypatch, _precompact_payload(str(path)))
     assert mod.main() == 0
     out = _plain_stdout(capsys)
+    assert out == _expected("workhorse")
     assert "WORKHORSE" in out
     assert "SHOWRUNNER" not in out
     assert "Issue number being built" in out
@@ -139,6 +158,7 @@ def test_detective_prints_plain_text_directive(monkeypatch, capsys, tmp_path):
     _stdin(monkeypatch, _precompact_payload(str(path)))
     assert mod.main() == 0
     out = _plain_stdout(capsys)
+    assert out == _expected("detective")
     assert "DETECTIVE" in out
     assert "SHOWRUNNER" not in out
     assert "WORKHORSE" not in out
@@ -157,7 +177,10 @@ def test_discovery_prints_plain_text_directive(monkeypatch, capsys, tmp_path):
     _write_transcript(path, [_user_charter("architect-discovery")])
     _stdin(monkeypatch, _precompact_payload(str(path)))
     assert mod.main() == 0
-    assert _plain_stdout(capsys) == _expected("discovery")
+    out = _plain_stdout(capsys)
+    assert out == _expected("discovery")
+    assert compaction_directive.charter_skill_path(compaction_directive.PLUGIN_ROOT, "discovery") in _block(out)[1]
+    assert "architect-discovery" in _block(out)[1]
 
 
 def test_modes_directives_cover_all_charter_names_and_generic():
@@ -241,7 +264,7 @@ def test_missing_session_id_never_suppresses(monkeypatch, capsys, tmp_path):
     del payload["session_id"]
     _stdin(monkeypatch, payload)
     assert mod.main() == 0
-    assert _plain_stdout(capsys) == _expected("workhorse")
+    assert _plain_stdout(capsys) == _expected("workhorse", None)      # no session id, no notes path
 
 
 def test_invalid_session_id_never_suppresses(monkeypatch, capsys, tmp_path):
@@ -250,7 +273,10 @@ def test_invalid_session_id_never_suppresses(monkeypatch, capsys, tmp_path):
     _write_transcript(path, [_user_charter("workhorse")])
     _stdin(monkeypatch, _precompact_payload(str(path), session_id="../sess-test"))
     assert mod.main() == 0
-    assert _plain_stdout(capsys) == _expected("workhorse")
+    # an invalid session id has no checkpoint path, so the block's resume line carries none
+    out = _plain_stdout(capsys)
+    assert out == _expected("workhorse", None)
+    assert "its checkpoint notes file, if one exists" in _block(out)[1]
 
 
 def test_checkpoint_notes_are_appended_for_this_session(monkeypatch, capsys, tmp_path):
@@ -264,10 +290,13 @@ def test_checkpoint_notes_are_appended_for_this_session(monkeypatch, capsys, tmp
     _stdin(monkeypatch, _precompact_payload(str(path)))
     assert mod.main() == 0
     out = _plain_stdout(capsys)
-    assert out.startswith(_expected("detective").rstrip("\n"))
+    assert out.startswith(compaction_directive.DIRECTIVES["detective"].rstrip("\n"))
     assert "Checkpoint notes for this session (written " in out
     assert "file %s)" % notes_path in out
     assert "- H2 ruled out by the A/B on the copy" in out
+    assert out.index("- H2 ruled out") < out.index("NEXT STEPS")
+    assert out.endswith(compaction_directive.next_steps("detective", notes_path) + "\n")
+    assert notes_path in _block(out)[1]
 
 
 def test_unreadable_notes_still_print_the_directive(monkeypatch, capsys, tmp_path):
@@ -299,7 +328,10 @@ def test_no_charter_transcript_prints_generic_directive(monkeypatch, capsys, tmp
     ])
     _stdin(monkeypatch, _precompact_payload(str(path)))
     assert mod.main() == 0
-    assert _plain_stdout(capsys) == _expected("generic")
+    out = _plain_stdout(capsys)
+    assert out == _expected("generic")
+    item = _block(out)[1].replace(compaction_directive.checkpoint_path("sess-test"), "<notes>")
+    assert "SKILL.md" not in item and "charter" not in item and "ledger" not in item
 
 
 def test_missing_transcript_path_prints_generic_directive(monkeypatch, capsys):
@@ -333,9 +365,30 @@ def test_unresolvable_config_dir_still_prints_directive(monkeypatch, capsys, tmp
     path = tmp_path / "transcript.jsonl"
     _write_transcript(path, [_user_charter("workhorse")])
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/dir")
+    # the payload cwd is absolute, so the relative override resolves against it: the path is named
     _stdin(monkeypatch, _precompact_payload(str(path)))
     assert mod.main() == 0
-    assert _plain_stdout(capsys) == _expected("workhorse")
+    out = _plain_stdout(capsys)
+    resolved = compaction_directive.checkpoint_path("sess-test", cwd="/tmp/project")
+    assert resolved and resolved.startswith("/tmp/project/")
+    assert out == _expected("workhorse", resolved)
+    assert out.startswith(compaction_directive.DIRECTIVES["workhorse"].rstrip("\n"))
+
+
+def test_truly_unresolvable_config_dir_prints_the_directive_and_the_path_free_block(
+        monkeypatch, capsys, tmp_path):
+    mod = _load_hook("cc_no_cfg_at_all")
+    path = tmp_path / "transcript.jsonl"
+    _write_transcript(path, [_user_charter("workhorse")])
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/dir")
+    _stdin(monkeypatch, _precompact_payload(str(path), cwd="not/absolute"))   # nothing to resolve it against
+    assert mod.main() == 0
+    out = _plain_stdout(capsys)
+    assert compaction_directive.checkpoint_path("sess-test", cwd="not/absolute") is None
+    assert out == _expected("workhorse", None)
+    assert out.startswith(compaction_directive.DIRECTIVES["workhorse"].rstrip("\n"))
+    assert "its checkpoint notes file, if one exists" in _block(out)[1]
+    assert "checkpoints" not in _block(out)[1]
 
 
 def test_subagent_transcript_prints_generic_directive(monkeypatch, capsys, tmp_path):
@@ -415,7 +468,9 @@ def test_relative_override_without_resolvable_payload_cwd_prints_no_notes(
     mod = _load_hook("cc_relative_cfg_nocwd")
     _stdin(monkeypatch, _precompact_payload(str(tmp_path / "t.jsonl"), cwd="not/absolute"))
     assert mod.main() == 0
-    assert capsys.readouterr().out == _expected("generic")
+    out = capsys.readouterr().out
+    assert out == _expected("generic", None)           # no resolvable config dir: the path-free line
+    assert "its checkpoint notes file, if one exists" in out
 
 
 def test_absolute_override_unaffected_by_payload_cwd(monkeypatch, capsys, tmp_path):

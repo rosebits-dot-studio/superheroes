@@ -5,7 +5,9 @@
 // the decisions are ./decide), only in an attended session: an interactive one, one the
 // desktop app started, or one with the desktop app on the surface roster; where it declines
 // near or past the trigger it records why (`<id>.skip`). After its own compaction or a manual /compact it
-// submits the resume prompt (./resume), so the session carries on (#1891). Every hook here fails open — on any error the event
+// submits the resume prompt (./resume), so the session carries on (#1891); after the harness's automatic
+// compaction it does the same, but only in an attended session and never inside the resume turn itself (#2687).
+// Every hook here fails open — on any error the event
 // goes on unchanged (`next(e)` once), no delivered-marker is written, and the
 // PreCompact command hook steers in its place.
 //
@@ -69,6 +71,10 @@ let compactionsDone = 0
 // True from a resume prompt's submission until it has entered (or failed): a second
 // compaction meanwhile submits no second one.
 let isResumePending = false
+
+// The id of the main turn the resume prompt started, from its `turn.start` to its `turn.complete`
+// (null otherwise): an automatic compaction inside it submits no further prompt (#2687).
+let resumeTurnId: string | null = null
 
 const note = ($: EngineInterface, text: string): void => {
   try {
@@ -427,8 +433,9 @@ async function unmarkLater($: EngineInterface, attempt: { sessionId: string; sin
   }
 }
 
-// After a completed compaction of the mod's own or a manual /compact, tells the session to carry
-// on (#1891): one prompt per compaction, its own turn once the session is idle. Not awaited: the
+// After a completed compaction of the mod's own, a manual /compact, or the harness's automatic one
+// in an attended session (never inside the resume turn itself), tells the session to carry
+// on (#1891, #2687): one prompt per compaction, its own turn once the session is idle. Not awaited: the
 // submission settles when the prompt enters, which must not hold the compaction. Fails open.
 function submitResume($: EngineInterface): void {
   if (isResumePending) {
@@ -687,7 +694,21 @@ export const register: Register = (on, options) => {
       } catch (error) {
         note($, `session.compact state: ${String(error)}`)
       }
-      if (resumesAfter(e.trigger)) {
+      // attendance is read only for an automatic compaction, and a failed read is unattended
+      let isAttendedNow = false
+
+      if (e.trigger === 'auto') {
+        try {
+          const interactiveNow = (await $.state.get(isInteractive)).value === true
+          const desktopStartedNow = (await $.state.get(desktopStarted)).value === true
+          const surfaces = await readSurfaces($)
+
+          isAttendedNow = isAttended(interactiveNow, desktopStartedNow, surfaces)
+        } catch (error) {
+          note($, `session.compact attendance: ${String(error)}`)
+        }
+      }
+      if (resumesAfter(e.trigger, isAttendedNow) && !(e.trigger === 'auto' && resumeTurnId !== null)) {
         submitResume($)
       }
     }
@@ -724,6 +745,11 @@ export const register: Register = (on, options) => {
     // binds the checkpoint (only the main turn.complete finishes one).
     if (e.agentId) {
       return next(e)
+    }
+
+    // the turn the resume prompt started: an automatic compaction within it submits no further prompt
+    if (typeof e.text === 'string' && e.text.includes(RESUME_PROMPT)) {
+      resumeTurnId = e.turnId
     }
 
     try {
@@ -793,6 +819,10 @@ export const register: Register = (on, options) => {
     let warning: string | null = null
 
     if (!e.agentId) {
+      if (e.turnId === resumeTurnId) {
+        resumeTurnId = null
+      }
+
       try {
         await $.state.set(isTurnActive, null)
       } catch (error) {

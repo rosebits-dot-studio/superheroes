@@ -16,3 +16,11 @@ def test_the_manifest_user_config_has_the_shape_the_mod_reads():
         assert spec["min"] <= spec["default"] <= spec["max"]
     mode = config["autoCheckpointMode"]
     assert mode["default"] in mode["options"]
+
+
+def test_the_auto_checkpoint_mode_defaults_to_click_only():
+    with open(os.path.join(_PLUGIN_ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+        mode = json.load(f)["userConfig"]["autoCheckpointMode"]
+
+    assert mode["default"] == "click-only"
+    assert {"auto", "click-only", "off"} <= set(mode["options"])

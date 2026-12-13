@@ -125,13 +125,10 @@ def covenant(cwd, plugin_root):
 
 
 # ----------------------------------------------------------------- charter recovery (post-compact)
-# Charter -> skill directory, where the two differ (discovery loads architect-discovery).
-_CHARTER_SKILL_DIRS = {"discovery": "architect-discovery"}
-
-
 def _charter_skill_path(plugin_root, charter):
-    skill_dir = _CHARTER_SKILL_DIRS.get(charter, charter)
-    return os.path.join(os.path.abspath(plugin_root or "."), "skills", skill_dir, "SKILL.md")
+    """The charter's SKILL.md path; the one spelling lives in compaction_directive."""
+    import compaction_directive
+    return compaction_directive.charter_skill_path(plugin_root, charter)
 
 
 def _checkpoint_file(session_id, cwd=None):

@@ -243,8 +243,12 @@ hook prints the session's directive (charter or generic) plus the checkpoint not
 the mod already delivered, and on the next SessionStart with `source: compact` the
 recovery hook re-injects a pointer to re-read the charter skill from disk. Nothing in this
 skill triggers compaction programmatically. Where the mod is present, the session resumes on
-its own after the mod's compaction or a manual `/compact`: the mod submits one prompt telling
-it to re-read its resume point and continue (the text lives in `hooks/mod/resume.ts`).
+its own after the mod's compaction or a manual `/compact`, and also after Claude Code's own
+automatic compaction in an attended session (interactive, started by the desktop app, or with
+the desktop app on the surface roster; a headless `claude -p` session never gets it): the mod
+submits one prompt telling it to re-read its resume point and continue (the text lives in
+`hooks/mod/resume.ts`). The steered summary's first next step is the same re-read: the
+charter's SKILL.md from disk (charter sessions), then the resume point.
 
 ## Common mistakes
 

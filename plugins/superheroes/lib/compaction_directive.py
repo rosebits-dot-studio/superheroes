@@ -41,6 +41,13 @@ except ImportError:        # no advisory locks (Windows): ``reap`` then deletes 
 
 MODES = tuple(charter_detect.CHARTER_NAMES) + ("generic",)
 
+# This plugin's root: the same expression hooks/session_start.py uses for its own root, so the
+# charter path spells the same when both run through the same install.
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Charter -> skill directory, where the two differ (discovery loads architect-discovery).
+CHARTER_SKILL_DIRS = {"discovery": "architect-discovery"}
+
 _SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 # The one home of how long a session's notes file is kept before ``reap`` removes it.
@@ -300,9 +307,44 @@ def _iso_utc(mtime):
         return "unknown time"
 
 
-def compose(mode, notes="", notes_path=None, notes_mtime=None, user_instructions=None):
+def charter_skill_path(plugin_root, charter):
+    """The charter's SKILL.md under ``plugin_root`` (relative roots are made absolute)."""
+    skill_dir = CHARTER_SKILL_DIRS.get(charter, charter)
+    return os.path.join(os.path.abspath(plugin_root or "."), "skills", skill_dir, "SKILL.md")
+
+
+_NEXT_STEPS_HEAD = ('NEXT STEPS — end the summary with a numbered "Next steps" list. '
+                    "Its first item is this one, word for word:\n")
+_NEXT_STEPS_TAIL = "\nThe session's own next steps follow, from item 2."
+
+
+def next_steps(mode, notes_path=None, plugin_root=None):
+    """The closing block of every composed directive: the summary's first next step is to re-read
+    the charter (charter modes) and the resume point from disk. Unknown modes are generic.
+    ``plugin_root=None`` is this plugin's own root. Pure."""
+    root = PLUGIN_ROOT if plugin_root is None else plugin_root
+    if isinstance(notes_path, str) and notes_path:
+        file_part = "its checkpoint notes file, %s, if it exists" % notes_path
+    else:
+        file_part = "its checkpoint notes file, if one exists"
+    if mode in charter_detect.CHARTER_NAMES:
+        resume = (file_part + ", and the resume point its charter keeps "
+                  "(such as the top of the session's ledger), if one exists")
+        item = ("1. Before any other action, read the %s charter's SKILL.md in full from disk: %s. "
+                "Then re-read this session's resume point: %s. "
+                "The summary is a paraphrase; the files on disk are the authority."
+                % (mode, charter_skill_path(root, mode), resume))
+    else:
+        item = ("1. Before any other action, re-read this session's resume point: %s. "
+                "The summary is a paraphrase; the file on disk is the authority." % file_part)
+    return _NEXT_STEPS_HEAD + item + _NEXT_STEPS_TAIL
+
+
+def compose(mode, notes="", notes_path=None, notes_mtime=None, user_instructions=None,
+            plugin_root=None):
     """The directive for ``mode`` (unknown → generic), then the checkpoint notes section when
-    ``notes`` is non-empty, then the owner's own instructions when non-empty. Pure."""
+    ``notes`` is non-empty, then the owner's own instructions when non-empty, then the next-steps
+    block (always, last). Pure."""
     parts = [DIRECTIVES.get(mode) or DIRECTIVES["generic"]]
     if notes and notes.strip():
         header = _NOTES_HEADER % (_iso_utc(notes_mtime) if notes_mtime is not None
@@ -310,6 +352,7 @@ def compose(mode, notes="", notes_path=None, notes_mtime=None, user_instructions
         parts.append(header + "\n" + notes.strip("\n") + "\n")
     if user_instructions and user_instructions.strip():
         parts.append(_OWNER_HEADER + "\n" + user_instructions.strip("\n") + "\n")
+    parts.append(next_steps(mode, notes_path, plugin_root))
     return "\n".join(p if p.endswith("\n") else p + "\n" for p in parts)
 
 
