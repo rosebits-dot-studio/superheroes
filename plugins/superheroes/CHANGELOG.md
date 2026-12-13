@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.53.0](https://github.com/rosebits-dot-studio/superheroes/compare/superheroes-v0.52.2...superheroes-v0.53.0) (2026-12-13)
+
+
+### Features
+
+* **superheroes:** let Claude Code's auto-compaction decide when; resume and re-read after it ([#2688](https://github.com/rosebits-dot-studio/superheroes/issues/2688)) ([2c51d48](https://github.com/rosebits-dot-studio/superheroes/commit/2c51d4822171997851d5a623694705fedb513bf7))
+
+
+### Chores
+
+* **superheroes:** name the new organization in install lines and manifests ([#2684](https://github.com/rosebits-dot-studio/superheroes/issues/2684)) ([cb3a66e](https://github.com/rosebits-dot-studio/superheroes/commit/cb3a66eef59a583e511b51a31b37c58c4c26e2ec))
+
 ## [0.52.2](https://github.com/zwrose/superheroes/compare/superheroes-v0.52.1...superheroes-v0.52.2) (2026-12-02)
 
 
