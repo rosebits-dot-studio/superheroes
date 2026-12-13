@@ -29,6 +29,21 @@ switches: it moves to a new version only when the advisor relaunches it after ad
 before-switching step therefore binds the advisor's seat and every lane it launches after
 switching, never a lane already running.
 
+## 0.53.0
+
+### Before you upgrade
+
+Check these in a consuming project when it adopts 0.53.0. Each step names the note it comes from.
+
+- **After switching.** **Nothing is owed by a caller: the plugin's `autoCheckpointMode` setting now defaults to `click-only`, so a session no longer checkpoints and compacts itself ahead of Claude Code's own auto-compaction; set the mode to `auto` to keep the old behaviour.** See [Compaction: click-only by default, a resume after Claude Code's own compaction, and a re-read as the summary's first step](#compaction-click-only-by-default-a-resume-after-claude-codes-own-compaction-and-a-re-read-as-the-summarys-first-step).
+
+### Compaction: click-only by default, a resume after Claude Code's own compaction, and a re-read as the summary's first step
+
+- **The change.** The `autoCheckpointMode` setting (`auto`, `click-only`, `off`) now defaults to `click-only`. Before, the default `auto` made the session save its checkpoint notes and compact itself at the earlier of `autoCheckpointTokens` (500,000 by default) and `autoCheckpointAllowance` (120,000 by default) tokens before Claude Code's own auto-compaction. That trigger was never below 50,000 tokens, and with Claude Code's auto-compaction off, or its threshold unknown, it was `autoCheckpointTokens` alone. With the new default and Claude Code's auto-compaction on, the session runs to Claude Code's own window instead, which the owner resizes with `/autocompact <size>`. With Claude Code's auto-compaction off, nothing compacts the session until the owner clicks **Now** or runs `/compact`; an owner who keeps it off and wants the plugin to compact on its own sets `autoCheckpointMode` to `auto`. The heads-up band still offers **Now** and **Snooze** near the threshold, and **Now** still checkpoints and compacts at the owner's click. `off` and `auto` keep their meanings.
+- **Resume after Claude Code's own compaction.** After a completed compaction of the main conversation, the mod submits one resume prompt for the mod's own compaction and a manual `/compact` (as before), and now also for Claude Code's own automatic compaction, but only in an attended session: interactive, started by the desktop app, or with the desktop app on the surface roster. After Claude Code's automatic compaction a headless `claude -p` session never gets it. No prompt is sent while an earlier resume prompt is still waiting to enter, none follows an automatic compaction that happens inside the resume turn itself, and a `precompute` compaction gets none. The prompt's text is unchanged.
+- **The summary's first next step.** Every steered compaction directive (the mod's and the PreCompact fallback's) now ends with a numbered next-steps instruction whose first item is to re-read, before any other action, the session's charter `SKILL.md` from disk (charter sessions only) and its resume point: the checkpoint notes file, if it exists, and the resume point its charter keeps, such as the top of the session's ledger. A session with no charter is told to re-read its checkpoint notes file. The summary is a paraphrase; the files on disk are the authority.
+- **Replacement.** To get the old behaviour back, set `autoCheckpointMode` to `auto` in `/config` or with `claude plugin configure superheroes`. A setting the owner already chose keeps its value; only an owner who never set it sees the new default.
+
 ## 0.52.2
 
 ### Before you upgrade
