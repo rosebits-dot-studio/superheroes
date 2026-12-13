@@ -13,7 +13,7 @@ const test = ((name: string, configOrFn: unknown, maybeFn?: unknown) => {
   }
   const config = configOrFn as { options?: Record<string, unknown> }
   return kitTest(name, { ...config, options: { autoCheckpointMode: 'auto', ...config.options } } as never, maybeFn as never)
-}) as typeof kitTest
+}) as unknown as typeof kitTest
 
 const THRESHOLD = 167000
 
@@ -2383,8 +2383,9 @@ test('an auto compaction during an ordinary active turn (not the resume turn) su
 // test can read neither the manifest (the runner loads only code files) nor the disk, so the manifest
 // stub these two tests give the mod is a pass-through schema: limits that accept any value, so the
 // shipped defaults drive the behaviour unclipped, and a fallback mode of `off`, so a mode the mod drops
-// instead of applying shows as no band and no checkpoint. The shipped bounds and default are pinned
-// by lib/tests/test_user_config_1814.py.
+// instead of applying shows as no band and no checkpoint. lib/tests/test_user_config_1814.py pins the
+// shipped mode default (`click-only`) exactly, and checks the shipped numeric defaults only within
+// their bounds (each default between its min and max), not the bounds' values.
 const PASS_THROUGH_MANIFEST = JSON.stringify({
   userConfig: {
     autoCheckpointTokens: { default: 1, min: 0, max: Number.MAX_SAFE_INTEGER },
