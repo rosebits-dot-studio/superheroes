@@ -163,7 +163,12 @@ RUN_STATUSES = ("ran", "timed-out", "not-started")
 RERUN_DECISIONS = ("went-on", "head-moved", "tree-changed", "failed")
 SOURCE_KINDS = ("reviewer", "sweep")
 # The optional account keys the record carries whole, when the account has them.
-_ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare", "sliceRecoveries", "provenCopies")
+_ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare", "sliceRecoveries", "provenCopies",
+                "reviewSettings", "sweepCandidates")
+# The review settings an account may name as on, each the JSON `true`; the heading over the findings a no-sweep session
+# recorded in place of a repository sweep, the one phrase the gardening read searches for.
+REVIEW_SETTING_NAMES = ("noRepositorySweep", "ciVerifyGate")
+SWEEP_NOT_RUN_HEADING = "Sweep not run (off by setting)"
 
 
 class Refusal(Exception):
@@ -238,6 +243,22 @@ def _gh_json(*args):
 def _read_pages(path, key=None):
     """Every row of a GitHub REST list by page number (gh_pages.read), or None."""
     return gh_pages.read(lambda endpoint: _run(["gh", "api", endpoint]), path, key=key)
+
+
+SEARCH_PAGE_SIZE = 100
+SEARCH_RESULT_CEILING = 1000  # GitHub's search returns at most this many results for one query
+
+
+def _search_issues(query, page):
+    """One page of GitHub's issue search for `query` (`gh api -X GET search/issues`), parsed, or None when the call
+    fails or its output is not a JSON object. Never raises."""
+    out = _run(["gh", "api", "-X", "GET", "search/issues", "-f", "q=" + query,
+                "-f", f"per_page={SEARCH_PAGE_SIZE}", "-f", f"page={page}"])
+    try:
+        got = None if out is None else json.loads(out)
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
 
 
 def _repo_name(repo_root):
@@ -571,6 +592,7 @@ def _readers(overrides):
             "changed_paths": changed_paths, "commit_paths": commit_paths, "resolve_commit": _resolve_commit, "withheld_paths": _withheld_paths, "decision_sources": finding_outcomes.decision_sources,
             "owner_ruling_comment": _owner_ruling_comment, "returning_decide": returning_review.decide,
             "finding_risk": _finding_risk,
+            "search": _search_issues, "read_all": lambda pr, repo: read_all(pr, repo, overrides),
             **(overrides or {})}
 
 
@@ -805,6 +827,31 @@ def _hit_fault(h):
         if not _nb(h.get(k)):
             return f".{k}"
     return None if _int_or_none(h.get("line")) else ".line"
+
+
+def _review_settings_fault(v):
+    """"" or a path suffix when `v` is not a dict whose keys are review setting names and whose values are all `True`."""
+    if not isinstance(v, dict):
+        return ""
+    for k, val in v.items():
+        if k not in REVIEW_SETTING_NAMES or val is not True:
+            return f".{k}" if isinstance(k, str) else ""
+    return None
+
+
+def _sweep_candidate_fault(x):
+    if not isinstance(x, dict):
+        return ""
+    for k in ("id", "severity", "searchDescription", "sweepId", "title"):
+        if not isinstance(x.get(k), str):
+            return f".{k}"
+    if not (x.get("file") is None or isinstance(x.get("file"), str)):
+        return ".file"
+    if not (x.get("line") is None or _is_int(x.get("line"))):
+        return ".line"
+    if not _is_int(x.get("round")):
+        return ".round"
+    return None
 
 
 def _outside_fault(x):
@@ -1194,6 +1241,15 @@ def _validate_optional_blocks(a):
         fault = _items_fault(a["outsideThisPR"], _outside_fault)
         # axis: an outside entry names its source, a sweep id exactly for a sweep, and at least one hit — see bite-proof record c1l1_wo_a_record_seam
         chk(fault is None, f"outsideThisPR{fault}")
+    if "reviewSettings" in a:
+        fault = _review_settings_fault(a["reviewSettings"])
+        # axis: the review settings are a dict of the two known names, each exactly true, and nothing else — see bite-proof record i2692_no_sweep
+        chk(fault is None, f"reviewSettings{fault}")
+    if "sweepCandidates" in a:
+        sc_list = a["sweepCandidates"]
+        fault = ".items" if not isinstance(sc_list, list) else _items_fault(sc_list, _sweep_candidate_fault)
+        # axis: a sweep candidate names its id, severity, one-line description and sweep id as text, its place as text or null and its round as a number — see bite-proof record i2692_no_sweep
+        chk(fault is None, f"sweepCandidates{fault}")
     if "unreadShare" in a:
         fault = _unread_fault(a["unreadShare"])
         # axis: the unread lines are part of the countable lines, and every range is a real span — see bite-proof record c1l1_wo_a_record_seam
@@ -3264,6 +3320,20 @@ def _outside_lines(outside, compact):
     return [*lines, "For the advisor to sort at the vet."]
 
 
+def _sweep_candidate_lines(candidates, compact):
+    """The no-sweep session's recorded sweep candidates: a heading with the count, then one bullet each
+    (`` `<sweepId>` · <id> · <severity> · <searchDescription> ``); only the heading in the compact form. No line when
+    the record carries none (a record without the part reads as it always did)."""
+    entries = [c for c in candidates if isinstance(c, dict)] if isinstance(candidates, list) else []
+    if not entries:
+        return []
+    if compact:
+        return [f"{SWEEP_NOT_RUN_HEADING} ({len(entries)}) {LISTED}."]
+    return [f"{SWEEP_NOT_RUN_HEADING} ({len(entries)})",
+            *[f"- `{c['sweepId']}` · {c['id']} · {c['severity']} · {' '.join(str(c['searchDescription']).split())}"
+              for c in entries]]
+
+
 def _proven_copies_lines(copies, compact):
     if not copies:
         return []
@@ -3451,11 +3521,12 @@ def _summary(r, level):
     rerun_line = _rerun_line(r.get("rerunChecks"), compact)
     findings_lines = _findings_lines(r.get("findings"), compact)
     outside_lines = _outside_lines(r.get("outsideThisPR"), compact)
+    candidate_lines = _sweep_candidate_lines(r.get("sweepCandidates"), compact)
     proven_lines = _proven_copies_lines(r.get("provenCopies"), compact)
     unread_line = _unread_line(r.get("unreadShare"))
     recovery_line = _recovery_line(r.get("sliceRecoveries"))
     # the lines that carry reviewer or session text, left out of the claim check by the line objects built here
-    quoted_lines = [*findings_lines, *outside_lines, *proven_lines, *([roles_line] if roles_line else [])]
+    quoted_lines = [*findings_lines, *outside_lines, *candidate_lines, *proven_lines, *([roles_line] if roles_line else [])]
     refused = r.get("refused") or []
     withheld_line = _withheld_line(r.get("withheldFromReviewers"), level)
     transit_line = _transit_line(r.get("transitDamage"), level)
@@ -3491,6 +3562,7 @@ def _summary(r, level):
         *wider_lines,
         *findings_lines,
         *outside_lines,
+        *candidate_lines,
         *proven_lines,
         *([unread_line] if unread_line else []),
         *([recovery_line] if recovery_line else [])]
@@ -4120,6 +4192,80 @@ def read_all(pr, repo=None, readers=None):
     return _guarded(go)
 
 
+_SINCE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _search_prs(rd, query):
+    """The PR numbers one issue search finds, every page read: a page of fewer than 100 items ends the read. Refuses
+    `search-unreadable` for a page that fails or is malformed, `search-incomplete` when GitHub says the results are
+    incomplete, `search-truncated` when the read reaches GitHub's 1000-result ceiling."""
+    numbers, page = [], 1
+    while True:
+        got = rd["search"](query, page)
+        items = got.get("items") if isinstance(got, dict) else None
+        if not isinstance(items, list) or not all(isinstance(i, dict) and _is_int(i.get("number")) for i in items):
+            raise Refusal("search-unreadable", f"page {page} of the search could not be read")
+        # axis: a search GitHub calls incomplete is refused, never read as the whole list — see bite-proof record i2692_no_sweep
+        if got.get("incomplete_results") is True:
+            raise Refusal("search-incomplete", f"GitHub marked page {page} of the search incomplete")
+        numbers += [i["number"] for i in items]
+        if len(items) < SEARCH_PAGE_SIZE:
+            return sorted(set(numbers))
+        if page * SEARCH_PAGE_SIZE >= SEARCH_RESULT_CEILING:
+            raise Refusal("search-truncated", f"the search reached GitHub's {SEARCH_RESULT_CEILING}-result ceiling")
+        page += 1
+
+
+def sweep_candidates(repo, since=None, readers=None):
+    """The sweep candidates the no-sweep reviews of `repo` recorded: one issue search for the record heading, then every
+    record on each PR found read, each record's `sweepCandidates` kept linked to its PR and the record's final commit
+    (`finalCommit.sha`), deduplicated by (pr, id, searchDescription), the first seen kept. A PR with a record that cannot
+    be read is named under `unreadable` and makes the result not ok; nothing is dropped silently."""
+    def go():
+        if not (isinstance(repo, str) and _REPO_RE.fullmatch(repo)):
+            raise Refusal("sweep-candidates-bad-repo", "--repo must be <owner>/<name>")
+        if since is not None and not (isinstance(since, str) and _SINCE_RE.fullmatch(since)):
+            raise Refusal("sweep-candidates-bad-since", "--since must be YYYY-MM-DD")
+        rd = _readers(readers)
+        query = f'repo:{repo} is:pr "{SWEEP_NOT_RUN_HEADING}" in:comments' + (f" updated:>={since}" if since else "")
+        prs = _search_prs(rd, query)
+        candidates, unreadable, seen = [], [], set()
+        for pr in prs:
+            got = rd["read_all"](pr, repo)
+            if not (isinstance(got, dict) and got.get("ok") is True and isinstance(got.get("records"), list)):
+                reason = got.get("reason") if isinstance(got, dict) else None
+                # axis: a PR whose records cannot be read is named, never skipped — see bite-proof record i2692_no_sweep
+                unreadable.append({"pr": pr, "detail": reason if isinstance(reason, str) else "the records could not be read"})
+                continue
+            for bad in got.get("unreadable") if isinstance(got.get("unreadable"), list) else []:
+                unreadable.append({"pr": pr, "detail": str(bad.get("detail") if isinstance(bad, dict) else bad)})
+            # axis: every record on the PR is read, the earlier ones too, so a candidate an older record holds is not lost to a newer record that holds none — see bite-proof record i2692_no_sweep
+            for rec in got["records"]:
+                held = rec.get("sweepCandidates") if isinstance(rec, dict) else None
+                if held is None:
+                    continue
+                if not isinstance(held, list) or _items_fault(held, _sweep_candidate_fault) is not None:
+                    unreadable.append({"pr": pr, "detail": f"{rec.get('url')}: sweepCandidates is malformed"})
+                    continue
+                final = rec.get("finalCommit")
+                commit = final.get("sha") if isinstance(final, dict) else None
+                for c in held:
+                    key = (pr, c["id"], c["searchDescription"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    candidates.append({"pr": pr, "id": c["id"], "severity": c["severity"],
+                                       "searchDescription": c["searchDescription"], "title": c["title"],
+                                       "file": c["file"], "line": c["line"], "sweepId": c["sweepId"],
+                                       "recordCommit": commit})
+        out = {"ok": not unreadable, "repo": repo, "since": since, "prs": prs, "candidates": candidates,
+               "unreadable": unreadable}
+        if unreadable:
+            out["reason"] = "records-unreadable"
+        return out
+    return _guarded(go)
+
+
 def _shows_reading(run):
     obs = run.get("observation") if isinstance(run, dict) else None
     # the record writer credits a run only when it is a graded review: hold the reading to the same rule
@@ -4195,6 +4341,9 @@ def main(argv=None):
     a = sub.add_parser("read-all")
     a.add_argument("--pr", type=int, required=True)
     a.add_argument("--repo", default=None)
+    s = sub.add_parser("sweep-candidates")
+    s.add_argument("--repo", required=True)
+    s.add_argument("--since", default=None)
     n = sub.add_parser("reading-next")
     n.add_argument("--run-dir", action="append", default=[], dest="run_dirs")
     n.add_argument("--seat-map", default=None, dest="seat_map")
@@ -4208,6 +4357,8 @@ def main(argv=None):
         result = write(args.account, args.repo_root)
     elif args.command == "read-all":
         result = read_all(args.pr, args.repo)
+    elif args.command == "sweep-candidates":
+        result = sweep_candidates(args.repo, args.since)
     else:
         result = read(args.pr, args.repo)
     print(json.dumps(result))

@@ -977,11 +977,19 @@ def _record_outside(state, drops):
     a target and its hits are never counted to a reviewer, but they number the new ids (`O-<n>` is 1 +
     every hit already on the list). A hit already under that reviewer's entry (same file, line, title)
     adds nothing, so a re-fold never doubles it. No cap: every distinct hit is kept. The list is created
-    when the first hit is added, so a session with no outside finding has no key."""
+    when the first hit is added, so a session with no outside finding has no key. With the project's no-sweep
+    review setting on (read from the session's pin), an outside drop is still taken out of the returned list but
+    is not listed: it is counted in `state["_outsideNotListed"]` and nothing is added to `outsideThisPR`."""
     rest = []
+    not_listed = calibration_pin.review_setting(state.get("calibrationPin"), calibration_pin.NO_SWEEP)
     for drop in drops or []:
         if not (isinstance(drop, dict) and drop.get("reason") == COMPILE_DROP_OUTSIDE):
             rest.append(drop)
+            continue
+        # axis: with the no-sweep setting on, an outside-scope drop builds no "Outside this PR" list; it is only counted — see bite-proof record i2692_no_sweep
+        if not_listed:
+            counted = state.get("_outsideNotListed")
+            state["_outsideNotListed"] = (counted if _is_plain_int(counted) else 0) + 1
             continue
         entries = state.get("outsideThisPR")
         if not isinstance(entries, list):
@@ -5065,6 +5073,7 @@ SWEEP_NOT_RUN_AUTHOR_INELIGIBLE = "search-description-author-ineligible"
 SWEEP_NOT_RUN_NO_CELL = "no-searcher-cell"
 SWEEP_NOT_RUN_NO_FILE_LIST = "no-file-list"
 SWEEP_NOT_RUN_NO_DIFF = "no-reviewed-diff"
+SWEEP_NOT_RUN_OFF_BY_SETTING = "off-by-setting"
 SWEEP_UNGRADED_REASON = "a repository-sweep hit the verifier did not grade"
 # the state keys one sweep pass holds; the pass pops them when it restages
 _SWEEP_PASS_KEYS = ("_sweepPass", "_sweepPending", "_sweepParts", "_sweepSearcher", "_sweepHitKeys")
@@ -5157,6 +5166,14 @@ def _sweep_file_parts(session_dir, state, config):
     return _sweep_split_files(entries), None
 
 
+def _one_line_search_description(desc):
+    """`"<kind>: <looksLike>"` of a cleaned search description on one line (whitespace runs collapsed, stripped,
+    the author stamp never shown); just the kind when `looksLike` is empty."""
+    kind, looks = desc.get("kind") or "", desc.get("looksLike") or ""
+    text = "%s: %s" % (kind, looks) if looks.strip() else kind
+    return " ".join(text.split())
+
+
 def _begin_sweep(state, config, session_dir):
     """The trigger, at the point a verifier fold routes to synthesis. In round 1 of a session that is not a returning
     review, the first time it is reached, each qualifying verified finding (``_sweep_qualifies``) is given a sweep id and
@@ -5175,10 +5192,12 @@ def _begin_sweep(state, config, session_dir):
         return False
     swept = state.get("_swept")
     swept = state["_swept"] = swept if isinstance(swept, list) else []
-    searcher = _sweep_searcher(state)
+    # axis: with the project's no-sweep setting on, no searcher cell is read and no file list is listed — see bite-proof record i2692_no_sweep
+    off = calibration_pin.review_setting(state.get("calibrationPin"), calibration_pin.NO_SWEEP)
+    searcher = None if off else _sweep_searcher(state)
     makers = receipt_disclosures.accumulated_maker_families(state)
     parts, parts_reason = None, None
-    if searcher is not None and isinstance(state.get("reviewedDiff"), str):
+    if not off and searcher is not None and isinstance(state.get("reviewedDiff"), str):
         parts, parts_reason = _sweep_file_parts(session_dir, state, config)
     records, pending = [], []
     for row in rows:
@@ -5198,6 +5217,11 @@ def _begin_sweep(state, config, session_dir):
         # axis: the description's author must still be outside every maker family when the sweep is due — see bite-proof record c4_wo2a_sweep
         elif author.get("family") in makers:
             reason = SWEEP_NOT_RUN_AUTHOR_INELIGIBLE
+        # axis: with the no-sweep setting on, every other qualifying row is recorded off-by-setting, with its severity and a one-line description, and no sweep is staged — see bite-proof record i2692_no_sweep
+        elif off:
+            reason = SWEEP_NOT_RUN_OFF_BY_SETTING
+            record["severity"] = circuit_breaker.canonical_severity(row.get("severity"))
+            record["searchDescription"] = _one_line_search_description(desc)
         # axis: a host with no searcher cell runs no sweep and emits no order — see bite-proof record c4_wo2a_sweep
         elif searcher is None:
             reason = SWEEP_NOT_RUN_NO_CELL

@@ -678,6 +678,12 @@ advisor run together to keep calibration honest.
      proposal to tighten it.** A tightening: "make database changes a risk area", resting on two
      escapes seen and left. A loosening: "drop a risk area no escape and no catch has touched in its
      window".
+   - **A project with the no-sweep review setting on has sweep candidates to bring.** The sweep
+     candidates the window's reviews recorded are listed by
+     `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <last gardening record's date>`,
+     and the advisor brings them to the owner as one list, asking for each whether to file a
+     sweep-and-fix follow-up. A result that is not `ok` (a refused search, or a PR under `unreadable`)
+     is said as incomplete, never read as a short list.
    - **The counts come from `lib/review_learning.py tally`.** It reads review records and logged
      escapes only, and decides nothing. Its input is every review record of each PR, as the
      record writer reads each (the same records the measures row reads). The records come from
