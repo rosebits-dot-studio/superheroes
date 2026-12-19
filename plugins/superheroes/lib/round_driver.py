@@ -18252,8 +18252,12 @@ class _VerifyCi(object):
     def _read_timeout(self):
         if self.read_deadline is None:
             return CI_VERIFY_STEP_SECONDS
-        # axis: a page request is given no more time than is left before the bound — see bite-proof record i2692_ci_verify (H19)
-        return max(1, min(CI_VERIFY_STEP_SECONDS, int(self.read_deadline - self.clock())))
+        left = self.read_deadline - self.clock()
+        # axis: no page request starts once the bound has passed — see bite-proof record i2692_ci_verify (H21)
+        if left <= 0:
+            raise RuntimeError("the wait's bound has passed; no page request starts")
+        # axis: a page request is given exactly the time left before the bound, fractions kept — see bite-proof record i2692_ci_verify (H19, H21)
+        return min(CI_VERIFY_STEP_SECONDS, left)
 
     def list_runs(self, cwd, sha, page):
         done = self._run(["gh", "api", "repos/{owner}/{repo}/actions/runs?head_sha=%s&per_page=%d&page=%d"

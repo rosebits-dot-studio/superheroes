@@ -542,14 +542,26 @@ class _ClockedStub(RD._VerifyCi):
 
 
 @pytest.mark.parametrize("read_deadline, expected", [(None, RD.CI_VERIFY_STEP_SECONDS), (1007.0, 7),
-                                                     (5000.0, RD.CI_VERIFY_STEP_SECONDS), (999.0, 1)],
-                         ids=["no-bound", "bound-near", "bound-far", "bound-passed"])
+                                                     (5000.0, RD.CI_VERIFY_STEP_SECONDS), (1000.25, 0.25),
+                                                     (1001.9, 1.9)],
+                         ids=["no-bound", "bound-near", "bound-far", "a-quarter-second-left",
+                              "one-point-nine-seconds-left"])
 def test_the_real_seam_gives_a_page_request_no_more_time_than_is_left(read_deadline, expected):
-    # axis: a page request is given no more time than is left before the bound — see bite-proof record i2692_ci_verify (H19)
+    # axis: a page request is given exactly the time left before the bound, fractions kept — see bite-proof record i2692_ci_verify (H19, H21)
     seam = _ClockedStub(1000.0)
     seam.read_deadline = read_deadline
     assert seam.list_runs("/r", "a" * 40, 1) == {"workflow_runs": []}
-    assert seam.timeouts == [expected]
+    assert seam.timeouts == [pytest.approx(expected)]
+
+
+@pytest.mark.parametrize("read_deadline", [1000.0, 999.0], ids=["at-the-bound", "past-the-bound"])
+def test_the_real_seam_starts_no_page_request_once_the_bound_has_passed(read_deadline):
+    # axis: no page request starts once the bound has passed — see bite-proof record i2692_ci_verify (H21)
+    seam = _ClockedStub(1000.0)
+    seam.read_deadline = read_deadline
+    with pytest.raises(RuntimeError):
+        seam.list_runs("/r", "a" * 40, 1)
+    assert seam.timeouts == []
 
 
 # =============================================================================================
@@ -928,3 +940,31 @@ def test_t6_off_a_skipped_result_with_no_verify_command_still_advances(tmp_path,
     assert folded["ok"] is True and folded.get("terminal") != "halted", folded
     assert "verify-skipped" in w.kinds() and UNRESOLVED not in w.kinds()
     assert w.state().get("terminal") != "halted"
+
+
+def test_the_documented_recovery_after_a_stale_ci_pass_folds_a_fresh_run_for_the_new_head(
+        tmp_path, adapters, monkeypatch):
+    # axis: a stale driver-written CI pass stays in the slot until removed; the documented recovery (remove it, run-verify, advance) folds the new head — see bite-proof record i2692_ci_verify (H22)
+    w = World(tmp_path)
+    landed, payload = w.land([w.run()])
+    assert landed["result"] == "pass" and payload["ci"]["headSha"] == w.sha
+    new_head = ("b" if w.sha[0] == "a" else "a") * 40
+    monkeypatch.setattr(RD, "_verified_head_at_fold", lambda session_dir, state: (new_head, None))
+
+    # the driver never folds or replaces the stale pass on its own
+    for _ in range(2):
+        folded = w.advance()
+        assert folded["ok"] is False and folded["detail"] == "ci-verify-sha-mismatch", folded
+    again = w.verb(FakeCi(new_head, [run(new_head, 21)]))
+    assert again["ok"] is False and again["reason"] == "run-verify-already-landed", again
+    assert w.round_row().get("verifyResult") is None
+
+    # the recovery: remove the stale bare landing, run run-verify for the current head, then advance
+    os.remove(landed["landingPath"])
+    fresh = w.verb(FakeCi(new_head, [run(new_head, 21)]))
+    assert fresh["ok"] is True and fresh["result"] == "pass", fresh
+    assert w.payload(fresh)["ci"]["headSha"] == new_head
+    folded = w.advance()
+    assert folded["ok"] is True, folded
+    assert w.round_row().get("verifyResult") == "pass"
+    assert w.round_row()["verifyVia"]["headSha"] == new_head
