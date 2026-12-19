@@ -9244,10 +9244,12 @@ def _carried_history_only(state, finding):
     that predicate. It holds when (i) the finding's identity key is the key of a carried row of
     ``config["returningCarried"]``, (ii) that carried row holds no test block (the record writer keeps a
     finding's runs but never its test block), and (iii) the run that carries this copy's change reason
-    (`_changed_why_run`) is one of the carried row's own runs. Every in-session test change goes through
-    ``cmd_break_it_change``, which appends a new run with the reason to each copy it rewrites, so the
-    reading is per copy: a rewritten copy reads its new run as this session's change, while a copy the
-    change did not rewrite (a staged ``_toVerify`` row) still reads only the record's history."""
+    (`_changed_why_run`) sits in the copy's leading runs, and those leading runs are the carried row's own runs.
+    A copy starts as a copy of its carried row, and every in-session test change goes through
+    ``cmd_break_it_change``, which appends a new run with the reason to each copy it rewrites. So the reading
+    is per copy and by place, not by value: a rewritten copy reads its appended run as this session's change,
+    even when that run equals a record run, while a copy the change did not rewrite (a staged ``_toVerify``
+    row) still reads only the record's history."""
     key = _finding_identity_key(finding)
     carried = (state.get("config") or {}).get("returningCarried")
     # axis: only a finding whose key a carried row holds can read its change reason as carried history — see bite-proof record i2690_seeded_rereview
@@ -9258,10 +9260,14 @@ def _carried_history_only(state, finding):
     # axis: a carried row that holds a test block is not the record writer's shape, so its change reason is never history — see bite-proof record i2690_seeded_rereview
     if break_it.carried_block(row)[0] is not None:
         return False
-    history = row.get(break_it.RUNS_FIELD)
+    history, runs = row.get(break_it.RUNS_FIELD), finding.get(break_it.RUNS_FIELD)
     reason_run = _changed_why_run(finding)
-    # axis: a change reason is history only on a copy whose reason-bearing run is one of the record's own runs; a run a break-it-change appended to this copy is this session's change — see bite-proof record i2690_seeded_rereview
-    return reason_run is not None and isinstance(history, list) and reason_run in history
+    if reason_run is None or not isinstance(history, list) or not isinstance(runs, list):
+        return False
+    # the run's place on this copy, found by identity: an appended run can equal a record run in every field
+    place = next((i for i, run in enumerate(runs) if run is reason_run), None)
+    # axis: a change reason is history only when its run sits in this copy's leading copy of the record's runs; a run a break-it-change appended to this copy is this session's change, even when it equals a record run — see bite-proof record i2690_seeded_rereview
+    return place is not None and place < len(history) and runs[:len(history)] == history
 
 
 def _session_changed_why(state, finding):

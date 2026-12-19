@@ -9,8 +9,9 @@ Pins, each at the place the rule is enforced:
 
 T1  the field shape (a writer-shaped carried finding) runs past its first step on both reads, to a real terminal;
 T2  the census of what counts as carried history, on `_holds_change_without_kept_original` and
-    `_finish_saved_previous_release`, and the stores that function reads; history is read per copy, by
-    whether the run carrying the copy's change reason is one of the record's own runs;
+    `_finish_saved_previous_release`, and the stores that function reads; history is read per copy and by
+    place, by whether the run carrying the copy's change reason sits in the copy's leading copy of the record's
+    runs, so an appended run equal to a record run is still this session's;
 T3  a test a reviewer attaches to a carried finding in this session is that finding's baseline;
 T4  a session the driver would hand back is handed back at its first `next`, before any order goes out;
 T5  the control: a session that is not handed back emits the order it always emitted;
@@ -172,6 +173,36 @@ def test_t2_b_a_rewritten_copy_with_its_original_kept_beside_a_staged_copy_holdi
     assert _hands_back(state) is False
 
 
+def test_t2_b_an_appended_run_equal_to_a_record_run_is_still_this_sessions():
+    # axis: leg (iii) by place, not value — a run a change appended after the record's runs is this session's even when
+    # it equals a record run in every field (a repeated correction with the same reason on the same head)
+    finding = _writer_shaped(KEY)
+    runs = finding[RD.break_it.RUNS_FIELD]
+    finding[RD.break_it.RUNS_FIELD] = runs + [copy.deepcopy(runs[-1])]
+    assert finding[RD.break_it.RUNS_FIELD][-1] == runs[-1]
+    state = _state(carried=[_writer_shaped(KEY)], findings=[finding])
+    assert RD._session_changed_why(state, finding) == "the draft missed an import"
+    assert RD._holds_change_without_kept_original(state) is True
+    assert _hands_back(state) is True
+    # with the original kept beside the change, the same copy is not handed back
+    kept = dict(finding, **{RD.REVIEWER_TEST_FIELD: "def test_x():\n    assert False\n"})
+    state = _state(carried=[_writer_shaped(KEY)], findings=[kept])
+    assert RD._session_changed_why(state, kept) == "the draft missed an import"
+    assert _hands_back(state) is False
+
+
+def test_t2_b_a_copy_whose_leading_runs_are_not_the_records_carries_this_sessions_change():
+    # axis: leg (iii) — the copy's leading runs must be the record's runs; a reason run in the record's place that is
+    # not the record's run is this session's change
+    finding = _writer_shaped(KEY)
+    finding[RD.break_it.RUNS_FIELD] = [_record_run("changed in this session")]
+    row = _writer_shaped(KEY)
+    row[RD.break_it.RUNS_FIELD] = [_record_run("the earlier review's reason")]
+    state = _state(carried=[row], findings=[finding])
+    assert RD._session_changed_why(state, finding) == "changed in this session"
+    assert _hands_back(state) is True
+
+
 def test_t2_c_a_finding_no_carried_row_names_counts_as_before():
     # axis: leg (i) — a non-carried finding with a change reason and no original is handed back, as it always was
     state = _state(findings=[_writer_shaped(OTHER_KEY)])
@@ -237,6 +268,23 @@ def test_t3_a_test_a_reviewer_attaches_to_a_carried_finding_here_is_its_baseline
     # and a finding no carried row names keeps today's reading
     facts = RD._break_it_target_facts({}, config, finding, head)
     assert facts["match"] == "changed-unexplained" and facts["reviewerTest"] is None, facts
+
+
+def test_t3_a_repeated_correction_whose_run_equals_the_records_audits_as_changed_explained(tmp_path):
+    # axis: I2 by place — a rewrite that kept the original and appended a run equal to the record's run still gives
+    # the audit its reason, so the committed rewrite reads changed-explained, not changed-unexplained
+    root, head = C10._repo_with(tmp_path, C10.FIXED_TEST)
+    config = {"repoRoot": str(root)}
+    record_run = {"test": C10.TEST_PATH, "changedWhy": C10.WHY}
+    finding = C10._finding(content=C10.FIXED_TEST, reviewer_test=C10.ROLE_TEST)
+    finding[SC.FINDING_KEY_FIELD] = KEY
+    finding[RD.break_it.RUNS_FIELD] = [copy.deepcopy(record_run), copy.deepcopy(record_run)]
+    writer_row = {"title": finding["title"], "file": finding["file"], "line": finding["line"],
+                  SC.FINDING_KEY_FIELD: KEY, RD.break_it.RUNS_FIELD: [copy.deepcopy(record_run)]}
+    state = {"config": {"returningCarried": [writer_row]}, "rounds": {"1": {}}}
+    facts = RD._break_it_target_facts(state, config, finding, head)
+    assert facts["match"] == "changed-explained" and facts["changedWhy"] == C10.WHY, facts
+    assert facts["reviewerTest"] == C10.ROLE_TEST and facts["committedTest"] == C10.FIXED_TEST, facts
 
 
 # --- T4: a session the driver would hand back is handed back before any order goes out -------------------------------
