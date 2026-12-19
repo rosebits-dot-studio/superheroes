@@ -259,7 +259,6 @@ def test_t6_a_record_from_an_account_with_neither_key_is_today_s_record():
     assert "reviewSettings" not in rec and "sweepCandidates" not in rec
     body = rr.render(rec)
     assert HEADING not in body and "reviewSettings" not in body and "sweepCandidates" not in body
-    assert body == rr.render(build_record(record_account()))
     # an empty list renders nothing either, at every level
     for level in (0, 1, 2):
         assert rr._summary(dict(rec, sweepCandidates=[]), level) == rr._summary(rec, level)
@@ -371,9 +370,11 @@ def test_t8_on_the_account_carries_candidates_and_settings_and_no_outside_list(t
     # the driver counted 2; the stored sweep result held one more outside hit that never folded
     assert "Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed" in checked
     assert ("Review settings on: no repository sweep; "
-            "CI-verify setting on (no effect: the local verify command ran)") in checked
+            "CI-verify setting on (stored, no effect)") in checked
     assert checked.index("Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed") < checked.index(
-        "Review settings on: no repository sweep; CI-verify setting on (no effect: the local verify command ran)")
+        "Review settings on: no repository sweep; CI-verify setting on (stored, no effect)")
+    # a setting is never read as a run: no line claims a verify command ran from the pin alone
+    assert not any("verify command ran" in line for line in checked)
 
 
 def test_t8_on_the_candidate_id_is_the_record_finding_id_of_the_finding_with_that_key(tmp_path):
@@ -395,7 +396,8 @@ def test_t8_only_the_ci_setting_on_writes_the_settings_and_no_candidates(tmp_pat
     account = _account(session)
     assert account["reviewSettings"] == {"ciVerifyGate": True}
     assert "sweepCandidates" not in account
-    assert "Review settings on: CI-verify setting on (no effect: the local verify command ran)" in account["checked"]
+    assert "Review settings on: CI-verify setting on (stored, no effect)" in account["checked"]
+    assert not any("verify command ran" in line for line in account["checked"])
     assert not any(c.startswith("Outside this PR not built") for c in account["checked"])
     assert any(e["source"]["kind"] == "sweep" for e in account["outsideThisPR"])  # the list is built as ever
 

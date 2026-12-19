@@ -276,8 +276,8 @@ action that owns it, leaving the rest of the calibration untouched:
 
 - **Store the CI-verify setting (item 23; no effect)** → write only item 23, with `true` or
   `false` on stdin. Off by default. The setting is stored and read into each review session's pin,
-  but it has no effect: the verify gate runs the project's verify command locally whether it is on
-  or off, and a review with it on says so in its record.
+  but it has no effect: the verify gate behaves the same whether it is on or off, and a review with
+  it on names it in its record as stored with no effect, never as proof of how the change was verified.
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"

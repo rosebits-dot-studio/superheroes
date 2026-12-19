@@ -244,6 +244,17 @@ record only when its `sweepCandidates` key is absent (a present null block is un
 - **Restore:** the probe tree was put back with git (`checkout --` and `clean` of the copied files), status clean.
 - **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1425 passed in 52.74s`.
 
+## G8. Review round 1 fixes: the CI-verify label claims no run
+
+The guard: the `checked` line for the CI-verify setting reads `CI-verify setting on (stored, no effect)` and never says a
+verify command ran, which only a round's own verify result and `checked` lines say.
+
+- **Red:** the test role's two break-it tests (`test_i2692_verify_disclosure.py`, `test_review_verify_claim_2692.py`) and
+  this change's `test_review_no_sweep_2692.py`, copied alone into a clean detached worktree at `e6f942e5` (before this
+  fix): `5 failed, 116 passed in 4.10s`; the failing nodes are the three break-it nodes and the two T8 settings-line tests.
+- **Restore:** the probe tree was put back with git, status clean.
+- **Green:** the same tests with the fix, inside the scoped run: `1428 passed in 52.51s`.
+
 ## Guards with tests but no bite-proof (outside the declared set G1 to G6)
 
 The order declared G1 to G6 and a 12-run bite-proof budget, so these guards this change also adds carry a test that targets

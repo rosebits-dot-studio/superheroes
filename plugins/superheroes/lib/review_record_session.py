@@ -1824,7 +1824,8 @@ OUTSIDE_NOT_BUILT_CHECKED = "Outside this PR not built (off by setting): %d outs
 SETTINGS_ON_CHECKED = "Review settings on: %s"
 _SETTING_NAMES = ((review_settings.RECORD_NO_SWEEP, review_settings.PIN_NO_SWEEP, "no repository sweep"),
                   (review_settings.RECORD_CI_VERIFY, review_settings.PIN_CI_VERIFY,
-                   "CI-verify setting on (no effect: the local verify command ran)"))
+                   # the label names the setting's state only; what verified the change is the verify lines' to say
+                   "CI-verify setting on (stored, no effect)"))
 
 
 def _review_settings_on(state):
