@@ -3,9 +3,11 @@
 T1-T4 the driver's sweep trigger, T5 the outside list, T6-T7 the review record, T8 the session writer, T9 the
 gardening read. A review session reads the setting from its own calibration pin only, never from the live core.md.
 """
+import ast
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -253,12 +255,28 @@ CANDIDATES = [
 ]
 
 
-def test_t6_a_record_from_an_account_with_neither_key_is_today_s_record():
+class _TickingClock(datetime):
+    """A clock that moves one second at every read, so two record builds never share a writtenAt."""
+    ticks = 0
+
+    @classmethod
+    def now(cls, tz=None):
+        cls.ticks += 1
+        return datetime(2026, 12, 5, 10, 0, 0, tzinfo=tz) + timedelta(seconds=cls.ticks)
+
+
+def test_t6_a_record_from_an_account_with_neither_key_is_today_s_record(monkeypatch):
     # axis: with neither key the record carries no part, no line and no heading
+    monkeypatch.setattr(rr, "datetime", _TickingClock)
     rec = build_record(record_account())
     assert "reviewSettings" not in rec and "sweepCandidates" not in rec
     body = rr.render(rec)
     assert HEADING not in body and "reviewSettings" not in body and "sweepCandidates" not in body
+    # a second build renders the same body once its own writtenAt is set aside; the clock has moved between the
+    # builds, so a comparison that kept each build's writtenAt would fail every time, never only at a second boundary
+    again = build_record(record_account())
+    assert again["writtenAt"] != rec["writtenAt"]
+    assert rr.render(dict(again, writtenAt=rec["writtenAt"])) == body
     # an empty list renders nothing either, at every level
     for level in (0, 1, 2):
         assert rr._summary(dict(rec, sweepCandidates=[]), level) == rr._summary(rec, level)
@@ -441,6 +459,10 @@ def _cand(pr_id, desc="unchecked retry: a retry with no cap", **over):
     return dict(CANDIDATES[0], id=pr_id, searchDescription=desc, **over)
 
 
+NOW = datetime(2026, 12, 10, 12, 30, 0, tzinfo=timezone.utc)
+NEXT_SINCE = "2026-12-10T11:30:00Z"  # NOW less the one-hour margin
+
+
 def _record(url, commit, candidates=None, written="2026-12-05T10:00:00Z"):
     out = {"url": url, "finalCommit": {"sha": commit, "source": "head"}, "writtenAt": written}
     if candidates is not None:
@@ -453,9 +475,14 @@ class _World:
 
     def __init__(self, pages, histories):
         self.pages, self.histories, self.queries = pages, histories, []
+        self.clock_reads_before_search = []  # how many searches had run at each clock read
 
     def readers(self):
-        return {"search": self.search, "read_all": self.read_all}
+        return {"search": self.search, "read_all": self.read_all, "now": self.now}
+
+    def now(self):
+        self.clock_reads_before_search.append(len(self.queries))
+        return NOW
 
     def search(self, query, page):
         self.queries.append((query, page))
@@ -511,7 +538,10 @@ def test_t9_an_older_record_s_duplicate_does_not_win_over_one_inside_the_window(
     assert [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "b" * 40)]
 
 
-@pytest.mark.parametrize("written", [_MISSING, None, "", "yesterday", 20261201], ids=["absent", "null", "blank", "word", "number"])
+@pytest.mark.parametrize("written", [_MISSING, None, "", "yesterday", 20261201, "2026-11-00T09:00:00Z",
+                                     "2026-02-30T09:00:00Z", "2026-12-05T25:00:00Z", "2026-12-05", "2026-12-05T10:00:00"],
+                         ids=["absent", "null", "blank", "word", "number", "day-zero", "feb-30", "hour-25", "date-only",
+                              "no-zone"])
 def test_t9_under_a_window_a_record_whose_written_date_cannot_be_read_is_unreadable(written):
     rec = _record("u1", "a" * 40, [_cand("F-1")])
     if written is _MISSING:
@@ -533,6 +563,50 @@ def test_t9_a_reused_display_id_at_two_places_keeps_both_and_a_true_repeat_is_li
     assert out["ok"] is True
     assert [(c["findingKey"], c["file"], c["recordCommit"]) for c in out["candidates"]] == [
         ("rk-aaa", "a.py", "a" * 40), ("rk-bbb", "b.py", "b" * 40)]
+
+
+@pytest.mark.parametrize("order", ["keyless-first", "keyed-first"])
+def test_t9_a_keyed_copy_of_a_keyless_candidate_is_listed_once(order):
+    # axis: a keyed copy of a candidate an older keyless record held is the same candidate, listed once
+    keyless = _cand("F-1", file="a.py", line=1)
+    keyed = dict(keyless, findingKey="rk-aaa")
+    first, second = (keyless, keyed) if order == "keyless-first" else (keyed, keyless)
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [first]), _record("u2", "b" * 40, [second]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert out["ok"] is True and [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "a" * 40)]
+
+
+def test_t9_two_keyed_candidates_at_one_place_with_different_keys_are_both_kept():
+    a = _cand("F-1", findingKey="rk-aaa", file="a.py", line=1)
+    b = dict(a, findingKey="rk-bbb")
+    out = rr.sweep_candidates("o/r", None, _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [a, b]))}).readers())
+    assert [c["findingKey"] for c in out["candidates"]] == ["rk-aaa", "rk-bbb"]
+
+
+def test_t9_a_time_cutoff_takes_only_records_written_at_or_after_it_on_the_same_day():
+    # axis: a time cutoff keeps a candidate the last read on the same day already brought out of the next read
+    before, at, after = _cand("F-1"), _cand("F-2", "k2: l2"), _cand("F-3", "k3: l3")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [before], written="2026-12-05T09:00:00Z"),
+                                       _record("u2", "b" * 40, [at], written="2026-12-05T14:00:00Z"),
+                                       _record("u3", "c" * 40, [after], written="2026-12-05T16:00:00Z"))})
+    out = rr.sweep_candidates("o/r", "2026-12-05T14:00:00Z", world.readers())
+    assert out["ok"] is True and [c["id"] for c in out["candidates"]] == ["F-2", "F-3"]
+    # the search still filters PRs by the cutoff's date, which GitHub's search reads
+    assert world.queries == [('repo:o/r is:pr "Sweep not run (off by setting)" in:comments updated:>=2026-12-05', 1)]
+    # a date cutoff reads as that day's midnight, so the whole day counts
+    assert [c["id"] for c in rr.sweep_candidates("o/r", "2026-12-05", world.readers())["candidates"]] == ["F-1", "F-2", "F-3"]
+
+
+def test_t9_the_next_cutoff_is_an_hour_before_the_read_began_and_is_taken_before_the_search():
+    # axis: the next read's cutoff is the read's start less the margin, read off the clock before any search
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [_cand("F-1")]))})
+    out = rr.sweep_candidates("o/r", "2026-12-01", world.readers())
+    assert out["nextSince"] == NEXT_SINCE and rr.SWEEP_CUTOFF_MARGIN == timedelta(hours=1)
+    assert world.clock_reads_before_search == [0]
+    # the next pass that passes it back reads a record written after it, and none written before it
+    world.histories[5] = _ok(_record("u1", "a" * 40, [_cand("F-1")], written="2026-12-10T11:29:59Z"),
+                             _record("u2", "b" * 40, [_cand("F-2", "k2: l2")], written=NEXT_SINCE))
+    assert [c["id"] for c in rr.sweep_candidates("o/r", out["nextSince"], world.readers())["candidates"]] == ["F-2"]
 
 
 def test_t9_without_a_finding_key_the_identity_is_the_id_and_its_place():
@@ -630,13 +704,15 @@ def test_t9_a_read_that_returns_nothing_usable_is_unreadable_not_empty():
 
 def test_t9_no_pr_found_is_an_ok_empty_list():
     out = rr.sweep_candidates("o/r", None, _World([_page()], {}).readers())
-    assert out == {"ok": True, "repo": "o/r", "since": None, "prs": [], "candidates": [], "unreadable": []}
+    assert out == {"ok": True, "repo": "o/r", "since": None, "prs": [], "candidates": [], "unreadable": [],
+                   "nextSince": NEXT_SINCE}
 
 
 @pytest.mark.parametrize("repo, since, reason", [
     ("o", None, "sweep-candidates-bad-repo"), (None, None, "sweep-candidates-bad-repo"), ("a b/c", None, "sweep-candidates-bad-repo"),
     ("o/r", "yesterday", "sweep-candidates-bad-since"), ("o/r", "2026-1-1", "sweep-candidates-bad-since"),
-    ("o/r", '2026-01-01" OR', "sweep-candidates-bad-since")])
+    ("o/r", '2026-01-01" OR', "sweep-candidates-bad-since"), ("o/r", "2026-02-30", "sweep-candidates-bad-since"),
+    ("o/r", "2026-12-05T10:00:00", "sweep-candidates-bad-since"), ("o/r", "2026-12-05T24:00:00Z", "sweep-candidates-bad-since")])
 def test_t9_a_malformed_repo_or_date_is_refused_before_any_search(repo, since, reason):
     world = _World([_page(5)], {})
     out = rr.sweep_candidates(repo, since, world.readers())
@@ -695,11 +771,24 @@ def test_every_module_reads_the_setting_names_from_their_one_home():
     assert dict(calibration_pin._SETTING_SLUGS) == {RS.PIN_NO_SWEEP: RS.NO_SWEEP_SLUG, RS.PIN_CI_VERIFY: RS.CI_VERIFY_SLUG}
     assert rr.REVIEW_SETTING_NAMES is RS.RECORD_SETTING_NAMES
     assert RD.SWEEP_NOT_RUN_OFF_BY_SETTING is RS.SWEEP_OFF_BY_SETTING and rs.SWEEP_OFF_BY_SETTING is RS.SWEEP_OFF_BY_SETTING
-    for path, literals in (("project_config.py", ('"reviewNoSweep"', '"reviewCiVerify"')),
-                           ("calibration_pin.py", ('"reviewNoSweep"', '"reviewCiVerify"', '"noSweep"', '"ciVerify"')),
-                           ("review_record.py", ('"noRepositorySweep"', '"ciVerifyGate"')),
-                           ("review_record_session.py", ('"noRepositorySweep"', '"ciVerifyGate"', '"off-by-setting"')),
-                           ("round_driver.py", ('"off-by-setting"',))):
-        with open(os.path.join(_LIB, path), encoding="utf-8") as fh:
-            text = fh.read()
-        assert [s for s in literals if s in text] == [], path
+    # every string constant in each reading module, however it is quoted or built (an f-string's literal parts too):
+    # none may spell a name review_settings holds, so a copy cannot slip back in under another quote style
+    names = {RS.NO_SWEEP_SLUG, RS.CI_VERIFY_SLUG, RS.PIN_NO_SWEEP, RS.PIN_CI_VERIFY, *RS.RECORD_SETTING_NAMES,
+             RS.SWEEP_OFF_BY_SETTING}
+    for path in ("project_config.py", "calibration_pin.py", "review_record.py", "review_record_session.py",
+                 "round_driver.py"):
+        assert _string_constants(path) & names == set(), path
+
+
+def _string_constants(path):
+    with open(os.path.join(_LIB, path), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), path)
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+
+
+@pytest.mark.parametrize("copy", ["'reviewNoSweep'", '"reviewNoSweep"', "f'reviewNoSweep'", '"""reviewNoSweep"""'])
+def test_the_one_home_scan_finds_a_copy_in_any_quote_style(tmp_path, monkeypatch, copy):
+    # the scan reads parsed constants, so the quote style a copy is written in does not hide it
+    (tmp_path / "m.py").write_text(f"ITEMS = [{{'slug': {copy}}}]\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_LIB", str(tmp_path))
+    assert "reviewNoSweep" in _string_constants("m.py")

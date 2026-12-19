@@ -35,7 +35,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 _LIB_DIR = os.path.dirname(os.path.abspath(__file__))
 if _LIB_DIR not in sys.path:
@@ -594,6 +594,7 @@ def _readers(overrides):
             "owner_ruling_comment": _owner_ruling_comment, "returning_decide": returning_review.decide,
             "finding_risk": _finding_risk,
             "search": _search_issues, "read_all": lambda pr, repo: read_all(pr, repo, overrides),
+            "now": lambda: datetime.now(timezone.utc),
             **(overrides or {})}
 
 
@@ -4196,7 +4197,22 @@ def read_all(pr, repo=None, readers=None):
     return _guarded(go)
 
 
-_SINCE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_SINCE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?")
+_STAMP = "%Y-%m-%dT%H:%M:%SZ"
+# how far before a candidate read's start the next read's cutoff sits, so a record GitHub's search had not yet
+# indexed when the read ran is not lost; a candidate in that hour can come back once
+SWEEP_CUTOFF_MARGIN = timedelta(hours=1)
+
+
+def _parse_stamp(text):
+    """A `YYYY-MM-DD` date (its midnight, UTC) or a `YYYY-MM-DDTHH:MM:SSZ` time as a UTC datetime, else None —
+    a real calendar date only, so `2026-11-00` or `2026-02-30` reads as None."""
+    if not (isinstance(text, str) and _SINCE_RE.fullmatch(text)):
+        return None
+    try:
+        return datetime.strptime(text, _STAMP if "T" in text else "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def _search_prs(rd, query):
@@ -4223,21 +4239,27 @@ def _search_prs(rd, query):
 def sweep_candidates(repo, since=None, readers=None):
     """The sweep candidates the no-sweep reviews of `repo` recorded: one issue search for the record heading, then every
     record on each PR found read, each record's `sweepCandidates` kept linked to its PR and the record's final commit
-    (`finalCommit.sha`), deduplicated by (pr, identity, searchDescription), the first seen kept: the identity is the
-    candidate's record-safe `findingKey`, or its (id, file, line) when it carries none, never the display id alone.
-    With `since`, only records written on or after that date (`writtenAt`) give candidates, so a later update to a PR
-    does not bring back what an earlier record held; a candidate-holding record whose `writtenAt` cannot be read is
-    unreadable. A PR with a record that cannot be read, or whose `sweepCandidates` is present but null or malformed, is
-    named under `unreadable` and makes the result not ok; nothing is dropped silently."""
+    (`finalCommit.sha`), deduplicated per PR and searchDescription, the first seen kept: the identity is the
+    candidate's record-safe `findingKey`, or its (id, file, line) when it carries none, never the display id alone, and
+    a keyed candidate whose (id, file, line) an older keyless record already held is that same candidate.
+    With `since` (a date, read as its midnight UTC, or a `YYYY-MM-DDTHH:MM:SSZ` time), only records written at or after
+    it (`writtenAt`) give candidates, so a later update to a PR does not bring back what an earlier record held; a
+    candidate-holding record whose `writtenAt` is not a real time is unreadable. `nextSince` is the cutoff the next
+    read takes: this read's start less SWEEP_CUTOFF_MARGIN. A PR with a record that cannot be read, or whose
+    `sweepCandidates` is present but null or malformed, is named under `unreadable` and makes the result not ok;
+    nothing is dropped silently."""
     def go():
         if not (isinstance(repo, str) and _REPO_RE.fullmatch(repo)):
             raise Refusal("sweep-candidates-bad-repo", "--repo must be <owner>/<name>")
-        if since is not None and not (isinstance(since, str) and _SINCE_RE.fullmatch(since)):
-            raise Refusal("sweep-candidates-bad-since", "--since must be YYYY-MM-DD")
+        cutoff = None if since is None else _parse_stamp(since)
+        if since is not None and cutoff is None:
+            raise Refusal("sweep-candidates-bad-since", "--since must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ")
         rd = _readers(readers)
-        query = f'repo:{repo} is:pr "{SWEEP_NOT_RUN_HEADING}" in:comments' + (f" updated:>={since}" if since else "")
+        # the next read's cutoff is taken before the search, so a record written while this read runs is not lost
+        next_since = (rd["now"]() - SWEEP_CUTOFF_MARGIN).strftime(_STAMP)
+        query = f'repo:{repo} is:pr "{SWEEP_NOT_RUN_HEADING}" in:comments' + (f" updated:>={since[:10]}" if since else "")
         prs = _search_prs(rd, query)
-        candidates, unreadable, seen = [], [], set()
+        candidates, unreadable, seen, keyless = [], [], set(), set()
         for pr in prs:
             got = rd["read_all"](pr, repo)
             if not (isinstance(got, dict) and got.get("ok") is True and isinstance(got.get("records"), list)):
@@ -4256,30 +4278,39 @@ def sweep_candidates(repo, since=None, readers=None):
                 if not isinstance(held, list) or _items_fault(held, _sweep_candidate_fault) is not None:
                     unreadable.append({"pr": pr, "detail": f"{rec.get('url')}: sweepCandidates is malformed"})
                     continue
-                if since is not None:
+                if cutoff is not None:
                     written = rec.get("writtenAt")
-                    # axis: the window filters each record by its own writtenAt, never only the PR by its update date — see bite-proof record i2692_no_sweep
-                    if not (isinstance(written, str) and _SINCE_RE.match(written)):
+                    written_at = _parse_stamp(written) if isinstance(written, str) and "T" in written else None
+                    # axis: the window filters each record by its own writtenAt, never only the PR by its update date; a writtenAt that is not a real time is unreadable — see bite-proof record i2692_no_sweep
+                    if written_at is None:
                         unreadable.append({"pr": pr, "detail": f"{rec.get('url')}: writtenAt cannot be read, so the "
                                                                "record cannot be placed in the window"})
                         continue
-                    if written[:10] < since:
+                    if written_at < cutoff:
                         continue
                 final = rec.get("finalCommit")
                 commit = final.get("sha") if isinstance(final, dict) else None
                 for c in held:
                     # axis: the identity is the record-safe findingKey, never a display id that can repeat across reviews — see bite-proof record i2692_no_sweep
-                    ident = c.get("findingKey") or (c["id"], c["file"], c["line"])
-                    key = (pr, ident, c["searchDescription"])
-                    if key in seen:
-                        continue
-                    seen.add(key)
+                    fk = c.get("findingKey")
+                    alias = (pr, "place", c["id"], c["file"], c["line"], c["searchDescription"])
+                    # axis: a keyed copy of a candidate an older keyless record held is the same candidate, listed once — see bite-proof record i2692_no_sweep
+                    if fk:
+                        key = (pr, "key", fk, c["searchDescription"])
+                        if key in seen or alias in keyless:
+                            continue
+                        seen.add(key)
+                    else:
+                        if alias in seen:
+                            continue
+                        keyless.add(alias)
+                    seen.add(alias)
                     candidates.append({"pr": pr, "id": c["id"], "findingKey": c.get("findingKey"), "severity": c["severity"],
                                        "searchDescription": c["searchDescription"], "title": c["title"],
                                        "file": c["file"], "line": c["line"], "sweepId": c["sweepId"],
                                        "recordCommit": commit})
         out = {"ok": not unreadable, "repo": repo, "since": since, "prs": prs, "candidates": candidates,
-               "unreadable": unreadable}
+               "unreadable": unreadable, "nextSince": next_since}
         if unreadable:
             out["reason"] = "records-unreadable"
         return out

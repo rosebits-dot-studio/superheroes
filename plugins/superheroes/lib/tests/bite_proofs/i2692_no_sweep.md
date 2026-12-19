@@ -255,6 +255,28 @@ verify command ran, which only a round's own verify result and `checked` lines s
 - **Restore:** the probe tree was put back with git, status clean.
 - **Green:** the same tests with the fix, inside the scoped run: `1428 passed in 52.51s`.
 
+## G9. Review round 2 fixes: a time cutoff, a real writtenAt, one identity across record formats, tests that bite
+
+Applied by the build session at the review loop's round-2 fix step. The guards: `sweep_candidates` takes `--since` as a
+date or a `YYYY-MM-DDTHH:MM:SSZ` time and compares each record's `writtenAt` as a parsed time, so a record written
+earlier on the cutoff day is left out and a `writtenAt` that is not a real time (day zero, 30 February, hour 25, a date
+alone, no zone) is unreadable; it returns `nextSince`, read off the clock before the search, an hour before the read
+began; a keyed candidate whose id, file and line an older keyless record held is listed once, whichever record comes
+first. Two test-only guards: the one-home check reads every parsed string constant of the five modules, whatever its
+quote style, and the default-record test builds twice under a clock that moves at every read, so a comparison that kept
+each build's own `writtenAt` fails every time.
+
+- **Red (code guards):** this change's `test_review_no_sweep_2692.py` copied alone into a clean detached worktree at the
+  unfixed head `900335f2`, the code left as it was there: `11 failed, 124 passed in 57.52s`. The failing nodes: five
+  written-date cases (`day-zero`, `feb-30`, `hour-25`, `date-only`, `no-zone`), both orders of
+  `test_t9_a_keyed_copy_of_a_keyless_candidate_is_listed_once`, the same-day time-cutoff test, the next-cutoff test, the
+  `2026-02-30` bad-since case, and `test_t9_no_pr_found_is_an_ok_empty_list` (the `nextSince` key).
+- **Red (test guards, by mutation in the same probe tree):** the default-record test with its comparison put back to
+  `rr.render(again) == body`: `1 failed`; `project_config.py` item 22's slug written as the single-quoted literal
+  `'reviewNoSweep'`: `test_every_module_reads_the_setting_names_from_their_one_home` `1 failed`.
+- **Restore:** the probe tree was put back with git (`checkout --` of the two mutated files), status clean.
+- **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1445 passed in 50.75s`.
+
 ## Guards with tests but no bite-proof (outside the declared set G1 to G6)
 
 The order declared G1 to G6 and a 12-run bite-proof budget, so these guards this change also adds carry a test that targets

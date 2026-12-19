@@ -683,11 +683,16 @@ advisor run together to keep calibration honest.
      since turned the setting off can still hold candidates from the window; the read is the same
      either way, and an empty list simply means there are none. The sweep
      candidates the window's reviews recorded are listed by
-     `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <last gardening record's date>`,
-     which takes only records written on or after that date, so a candidate an earlier pass already
+     `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <sweep-candidate cutoff>`,
+     which takes only records written at or after the cutoff, so a candidate an earlier pass already
      brought does not come back when its PR is updated; and the advisor brings them to the owner as one list, asking for each whether to file a
-     sweep-and-fix follow-up. A result that is not `ok` (a refused search, or a PR under `unreadable`)
-     is said as incomplete, never read as a short list.
+     sweep-and-fix follow-up. The cutoff is the `nextSince` of the last read that came back `ok`, as
+     the gardening record carries it (while no record carries one, the last gardening record's date,
+     or the calibration date before the first record); `nextSince` sits an hour before that read began, so a candidate written in that hour can
+     come back once, and the advisor drops one the last pass's list already holds. A result that is
+     not `ok` (a refused search, or a PR under `unreadable`) is said as incomplete, never read as a
+     short list, and leaves the cutoff where it was: the next pass reads again from the same cutoff
+     until a read comes back `ok`, so a candidate the incomplete read missed is not lost.
    - **The counts come from `lib/review_learning.py tally`.** It reads review records and logged
      escapes only, and decides nothing. Its input is every review record of each PR, as the
      record writer reads each (the same records the measures row reads). The records come from
@@ -887,6 +892,8 @@ proposals per pass with more only on the owner's word, so nothing shortens the p
 - the guardian staleness read and any pending triage;
 - **the pending items**: what the sitting left unfinished, each of which keeps the pass owed, or
   **None**;
+- **the sweep-candidate cutoff**: the `nextSince` of the last sweep-candidate read that came back
+  `ok`, carried forward unchanged when this pass's read did not;
 - **the owed prep**: for each piece of prep the last record left owed, whether it was done before
   this pass, or that the last record left none;
 - the reviewer-pass line, or lines, from duty 8 with any `Renew now` mark, for a project with a cloud setup;
