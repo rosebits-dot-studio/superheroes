@@ -14018,15 +14018,25 @@ def _ci_verify_run_refusal(session_dir, state, artifact, resolution):
     return None
 
 
-def _ci_setting_verify_refusal(session_dir, artifact, rnd, attempt, landed_payload_sha256):
+def _ci_setting_verify_refusal(session_dir, artifact, rnd, attempt, landed_payload_sha256, resolution):
     """(token, detail) when a verify submission cannot stand under the project's CI-verify setting; None
-    when it can. A pass must rest on the driver's own CI observation (`via: ci-exact-head`), and every
-    submission, a hand `submit` included, must match the landing the driver wrote itself."""
+    when it can. A pass must rest on the driver's own CI observation (`via: ci-exact-head`) of the head
+    this fold advances (`resolution`), and every submission, a hand `submit` included, must match the
+    landing the driver wrote itself."""
     result = artifact.get("result") if isinstance(artifact, dict) else None
     # axis: under the setting a pass that does not rest on CI on the exact head is refused, never folded — see bite-proof record i2692_ci_verify
     if result == "pass" and artifact.get("via") != CI_VERIFY_VIA:
         return CI_VERIFY_LOCAL_PASS, ("the project's CI-verify setting is on: a pass folds only when the "
                                       "driver observed CI on the exact pushed head (`via: ci-exact-head`)")
+    if result == "pass":
+        verified_head, head_err = resolution
+        ci_head = artifact["ci"]["headSha"].lower()
+        # axis: under the setting a CI pass folds only for the head this fold advances; an unresolved head is refused, never compared — see bite-proof record i2692_ci_verify (H10)
+        if head_err or not verified_head:
+            return "ci-verify-run-unreadable", head_err or "verified head unresolvable"
+        if ci_head != verified_head:
+            return "ci-verify-sha-mismatch", ("CI passed on %s, not the verified head %s"
+                                              % (ci_head, verified_head))
     landed_sha = (landed_payload_sha256 if landed_payload_sha256 is not None
                   else round_records.payload_sha256(artifact))
     # axis: under the setting every verify submission matches the driver's own landed row, a hand submit included — see bite-proof record i2692_ci_verify
@@ -14104,9 +14114,10 @@ def cmd_submit(session_dir, phase, attempt, state_hash_arg, artifact, _via_advan
                 ci_setting = calibration_pin.review_setting(state.get("calibrationPin"),
                                                             calibration_pin.CI_VERIFY)
                 if ci_setting:
-                    # the driver's own CI observation is the evidence: a landing it wrote is not fetched again
+                    # the driver's own CI observation is the evidence: a landing it wrote is not fetched
+                    # again, and its head must still be the head this fold advances
                     refusal = _ci_setting_verify_refusal(session_dir, artifact, round_no, attempt,
-                                                         _landed_payload_sha256)
+                                                         _landed_payload_sha256, resolution)
                 else:
                     # axis: the run check is called at the one submit chokepoint — see bite-proof record wo_b_2072_ci_verify
                     refusal = _ci_verify_run_refusal(session_dir, state, artifact, resolution)
@@ -18187,11 +18198,29 @@ class _VerifyCi(object):
         return (remote, merge) if remote and merge else None
 
     def remote_repo(self, cwd, remote):
-        done = self._run(["git", "remote", "get-url", remote], cwd)
-        if done.returncode != 0:
+        """The one GitHub repository every fetch URL and every push URL of `remote` names, or None. `git
+        push` writes to the push URLs (`remote.<name>.pushurl`, else the fetch URL), so a remote whose
+        push destination names another repository than its fetch URL is unreadable here, never matched."""
+        repos = {}
+        # axis: the repository check covers the push destination `git push` writes to, never only the fetch URL — see bite-proof record i2692_ci_verify (H11)
+        for argv in (["git", "remote", "get-url", "--all", remote],
+                     ["git", "remote", "get-url", "--push", "--all", remote]):
+            done = self._run(argv, cwd)
+            if done.returncode != 0:
+                return None
+            urls = [line.strip() for line in self._text(done.stdout).splitlines() if line.strip()]
+            if not urls:
+                return None
+            for url in urls:
+                found = _CI_GITHUB_REMOTE.match(url)
+                if not found:
+                    return None
+                name = "%s/%s" % (found.group(1), found.group(2))
+                # GitHub repository names are case-insensitive, as the step's own comparison is
+                repos.setdefault(name.casefold(), name)
+        if len(repos) != 1:
             return None
-        found = _CI_GITHUB_REMOTE.match(self._text(done.stdout).strip())
-        return "%s/%s" % (found.group(1), found.group(2)) if found else None
+        return next(iter(repos.values()))
 
     def api_repo(self, cwd):
         done = self._run(["gh", "api", "repos/{owner}/{repo}", "--jq", ".full_name"], cwd)
@@ -18315,7 +18344,8 @@ def _ci_pre_push(ci, cwd, claim, log, found):
     remote, merge_ref = upstream
     remote_repo, api_repo = ci.remote_repo(cwd, remote), ci.api_repo(cwd)
     if not (isinstance(remote_repo, str) and remote_repo and isinstance(api_repo, str) and api_repo):
-        return "the remote repository or the API repository could not be read"
+        return ("the remote repository (one GitHub repository named by every fetch and push URL of the "
+                "remote) or the API repository could not be read")
     if remote_repo.casefold() != api_repo.casefold():
         return "the remote %r names %s but the API repository is %s" % (remote, remote_repo, api_repo)
     _ci_push_argv(remote, sha, merge_ref)

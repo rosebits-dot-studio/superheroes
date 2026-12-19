@@ -464,11 +464,14 @@ def test_t6_a_read_that_fails_after_runs_were_seen_keeps_the_last_readable_set(t
 
 
 def test_t6_a_kept_run_with_no_readable_status_is_an_unreadable_poll(tmp_path, adapters):
+    # axis: a readable success beside a malformed kept run never passes on the readable subset — see bite-proof record i2692_ci_verify (H12)
     w = World(tmp_path)
     broken = w.run(run_id=11)
     del broken["status"]
-    out = w.verb(w.ci([broken]), timeout=60)
-    assert out["result"] == "unverified"
+    out = w.verb(w.ci([w.run(run_id=10), broken]), timeout=60)
+    assert out["result"] == "unverified", out
+    payload = w.payload(out)
+    assert "via" not in payload and "ciRuns" not in payload
 
 
 # =============================================================================================
@@ -495,9 +498,14 @@ def test_t7_a_page_that_cannot_be_read_makes_the_poll_unreadable(tmp_path, adapt
                 raise RuntimeError("page 2 unreadable")
             return super().list_runs(cwd, sha, page)
 
-    ci = SecondPageFails(w.sha, [w.run(OTHER_SHA, 1000 + n, name="Other") for n in range(100)] + [w.run(run_id=5)])
+    # axis: a success on the readable first page never passes when a later page cannot be read — see bite-proof record i2692_ci_verify (H12)
+    first_page = [w.run(run_id=5)] + [w.run(OTHER_SHA, 1000 + n, name="Other") for n in range(99)]
+    ci = SecondPageFails(w.sha, first_page + [w.run(run_id=6)])
     out = w.verb(ci, timeout=60)
-    assert out["result"] == "unverified"
+    assert out["result"] == "unverified", out
+    assert 2 in ci.pages
+    payload = w.payload(out)
+    assert "via" not in payload and "ciRuns" not in payload
 
 
 # =============================================================================================
@@ -654,9 +662,38 @@ def test_the_real_seam_reads_the_upstream_from_the_branch_config():
     ("ssh://git@github.com/o/r.git", "o/r"), ("https://gitlab.com/o/r.git", None),
     ("file:///srv/repo", None), ("https://github.com/o", None)])
 def test_the_real_seam_parses_a_github_remote_url(url, expected):
-    table = {("git", "remote", "get-url", "origin"): (0, url.encode() + b"\n")}
+    table = {("git", "remote", "get-url", "--all", "origin"): (0, url.encode() + b"\n"),
+             ("git", "remote", "get-url", "--push", "--all", "origin"): (0, url.encode() + b"\n")}
     assert _GitStub(table).remote_repo("/r", "origin") == expected
     assert _GitStub({}).remote_repo("/r", "origin") is None
+
+
+FETCH_ARGV = ("git", "remote", "get-url", "--all", "origin")
+PUSH_ARGV = ("git", "remote", "get-url", "--push", "--all", "origin")
+
+
+@pytest.mark.parametrize("fetch,push", [
+    (b"https://github.com/o/r.git\n", b"https://github.com/o/mirror.git\n"),
+    (b"https://github.com/o/r.git\n", b"https://github.com/o/r.git\nhttps://github.com/o/mirror.git\n"),
+    (b"https://github.com/o/r.git\n", b"https://gitlab.com/o/r.git\n"),
+    (b"https://github.com/o/r.git\n", b""),
+])
+def test_the_real_seam_refuses_a_push_destination_that_is_not_the_fetch_repository(fetch, push):
+    # axis: a remote whose push URLs name another repository (or none) than its fetch URL is unreadable, so nothing is pushed
+    stub = _GitStub({FETCH_ARGV: (0, fetch), PUSH_ARGV: (0, push)})
+    assert stub.remote_repo("/r", "origin") is None
+    assert list(PUSH_ARGV) in stub.argvs
+    assert _GitStub({FETCH_ARGV: (0, fetch)}).remote_repo("/r", "origin") is None
+
+
+def test_the_real_seam_accepts_matching_fetch_and_push_urls_of_one_repository():
+    same = _GitStub({FETCH_ARGV: (0, b"https://github.com/o/r.git\n"),
+                     PUSH_ARGV: (0, b"git@github.com:o/r.git\nssh://git@github.com/o/r.git\n")})
+    assert same.remote_repo("/r", "origin") == "o/r"
+    # GitHub names are case-insensitive: a case-only difference is the same repository
+    cased = _GitStub({FETCH_ARGV: (0, b"https://github.com/o/r.git\n"),
+                      PUSH_ARGV: (0, b"git@github.com:O/R.git\n")})
+    assert cased.remote_repo("/r", "origin") == "o/r"
 
 
 def test_the_real_seam_reads_a_clean_tree_from_the_diff_exit_code():
