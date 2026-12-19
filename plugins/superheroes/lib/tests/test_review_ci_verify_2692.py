@@ -338,17 +338,22 @@ def test_t4_one_failed_run_among_successes_fails_and_the_runs_ride_to_the_rerun(
 # T5 — the re-run: ask for the failed runs' jobs again, wait for the later attempt
 # =============================================================================================
 
-def _first_failure(w):
+def _first_failure(w, route="bare"):
     first = [w.run(run_id=11), w.run(run_id=12, conclusion="failure")]
     out = w.verb(w.ci(first))
     assert out["result"] == "fail", out
+    if route == "seat":
+        w.to_seat_record(out)
     assert w.advance()["ok"] is True
     return first
 
 
-def test_t5_the_rerun_asks_for_the_failed_run_only_and_waits_for_its_second_attempt(tmp_path, adapters):
+@pytest.mark.parametrize("route", ["bare", "seat"])
+def test_t5_the_rerun_asks_for_the_failed_run_only_and_waits_for_its_second_attempt(
+        tmp_path, real_verify_assembly, route):
+    # axis: on the durable seat path both CI attempts fold through the real verify assembly and are still runs that ran — see bite-proof record i2692_ci_verify (H20)
     w = World(tmp_path)
-    first = _first_failure(w)
+    first = _first_failure(w, route)
     ci = w.ci(first,
               [w.run(run_id=11), w.run(run_id=12, status="in_progress", conclusion=None, attempt=2)],
               [w.run(run_id=11), w.run(run_id=12, attempt=2)])
@@ -362,6 +367,8 @@ def test_t5_the_rerun_asks_for_the_failed_run_only_and_waits_for_its_second_atte
     assert payload["ciRuns"] == [{"id": 11, "attempt": 1, "conclusion": "success"},
                                  {"id": 12, "attempt": 2, "conclusion": "success"}]
     assert payload["ciWaitSeconds"] == 60
+    if route == "seat":
+        w.to_seat_record(out)
     assert w.advance()["ok"] is True
     entry = w.round_row()["rerunChecks"][-1]
     assert entry["decision"] == "went-on"
@@ -429,9 +436,9 @@ def test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command(tmp_
     out = w.verb(ci, timeout=100)
     assert out["result"] == "unverified", out
     payload = w.payload(out)
-    # the last wait is clamped to the bound: polls at 0, 30, 60, 90 and 100, never at 120
+    # the last wait is clamped to the bound and no poll starts at it: polls at 0, 30, 60 and 90, never at 100 or 120
     assert "ciRuns" not in payload and "via" not in payload and payload["ciWaitSeconds"] == 100
-    assert ci.polls == 5
+    assert ci.polls == 4
     folded = w.advance()
     assert folded["ok"] is True and folded.get("terminal") == "halted", folded
     assert UNRESOLVED in w.kinds()
@@ -463,7 +470,7 @@ def test_t6_an_unreadable_answer_is_unverified_and_is_retried_until_the_bound(tm
     ci = w.ci(answer)
     out = w.verb(ci, timeout=100)
     assert out["result"] == "unverified", out
-    assert ci.polls == 5
+    assert ci.polls == 4
     assert w.advance().get("terminal") == "halted" and UNRESOLVED in w.kinds()
 
 
@@ -484,6 +491,62 @@ def test_t6_a_kept_run_with_no_readable_status_is_an_unreadable_poll(tmp_path, a
     assert out["result"] == "unverified", out
     payload = w.payload(out)
     assert "via" not in payload and "ciRuns" not in payload
+
+
+def test_t6_a_success_that_would_first_show_at_the_bound_is_never_read(tmp_path, adapters):
+    # axis: no poll starts at or after the bound — see bite-proof record i2692_ci_verify (H19)
+    w = World(tmp_path)
+    pending = [w.run(run_id=11, status="in_progress", conclusion=None)]
+    ci = w.ci(pending, pending, pending, pending, [w.run(run_id=11)])
+    out = w.verb(ci, timeout=100)
+    assert out["result"] == "timeout", out
+    assert ci.polls == 4
+    assert "via" not in w.payload(out)
+
+
+def test_t6_no_further_page_is_asked_for_once_the_bound_has_passed(tmp_path, adapters):
+    # axis: no page is asked for at or after the bound — see bite-proof record i2692_ci_verify (H19)
+    w = World(tmp_path)
+
+    class SlowFirstPage(FakeCi):
+        def list_runs(self, cwd, sha, page):
+            answer = super().list_runs(cwd, sha, page)
+            if page == 1:
+                self.now += 100
+            return answer
+
+    first_page = [w.run(OTHER_SHA, 1000 + n, name="Other") for n in range(100)]
+    ci = SlowFirstPage(w.sha, first_page + [w.run(run_id=6)])
+    out = w.verb(ci, timeout=60)
+    assert out["result"] == "unverified", out
+    assert ci.pages == [1]
+    assert "via" not in w.payload(out)
+
+
+class _ClockedStub(RD._VerifyCi):
+    """The real seam with a fixed clock that records the timeout each process call is given."""
+
+    def __init__(self, now):
+        self.now = now
+        self.timeouts = []
+
+    def _run(self, argv, cwd, timeout=0):
+        self.timeouts.append(timeout)
+        return subprocess.CompletedProcess(argv, 0, stdout=b'{"workflow_runs": []}', stderr=b"")
+
+    def clock(self):
+        return self.now
+
+
+@pytest.mark.parametrize("read_deadline, expected", [(None, RD.CI_VERIFY_STEP_SECONDS), (1007.0, 7),
+                                                     (5000.0, RD.CI_VERIFY_STEP_SECONDS), (999.0, 1)],
+                         ids=["no-bound", "bound-near", "bound-far", "bound-passed"])
+def test_the_real_seam_gives_a_page_request_no_more_time_than_is_left(read_deadline, expected):
+    # axis: a page request is given no more time than is left before the bound — see bite-proof record i2692_ci_verify (H19)
+    seam = _ClockedStub(1000.0)
+    seam.read_deadline = read_deadline
+    assert seam.list_runs("/r", "a" * 40, 1) == {"workflow_runs": []}
+    assert seam.timeouts == [expected]
 
 
 # =============================================================================================

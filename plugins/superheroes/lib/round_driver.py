@@ -18246,9 +18246,18 @@ class _VerifyCi(object):
         done = self._run(_ci_push_argv(remote, sha, merge_ref), cwd, timeout=CI_VERIFY_PUSH_SECONDS)
         return done.returncode, self._text(done.stdout) + self._text(done.stderr)
 
+    # The wait's bound, set by `_ci_wait`; a page request never gets more time than is left before it.
+    read_deadline = None
+
+    def _read_timeout(self):
+        if self.read_deadline is None:
+            return CI_VERIFY_STEP_SECONDS
+        # axis: a page request is given no more time than is left before the bound — see bite-proof record i2692_ci_verify (H19)
+        return max(1, min(CI_VERIFY_STEP_SECONDS, int(self.read_deadline - self.clock())))
+
     def list_runs(self, cwd, sha, page):
         done = self._run(["gh", "api", "repos/{owner}/{repo}/actions/runs?head_sha=%s&per_page=%d&page=%d"
-                          % (sha, CI_VERIFY_RUNS_PER_PAGE, page)], cwd)
+                          % (sha, CI_VERIFY_RUNS_PER_PAGE, page)], cwd, timeout=self._read_timeout())
         if done.returncode != 0:
             raise RuntimeError("gh api exited %s" % done.returncode)
         return json.loads(self._text(done.stdout))
@@ -18283,11 +18292,15 @@ def _ci_run_entry(run):
             "conclusion": conclusion, "url": run.get("html_url")}
 
 
-def _ci_read_runs(ci, cwd, sha):
+def _ci_read_runs(ci, cwd, sha, deadline):
     """Every run the answers for `sha` list, read page by page until a page holds fewer than a full page, or
-    None when any page cannot be read (a raise, a non-object, no list of runs)."""
+    None when any page cannot be read (a raise, a non-object, no list of runs) or the bound has passed
+    before a page is asked for."""
     runs = []
     for page in range(1, CI_VERIFY_MAX_PAGES + 1):
+        # axis: no page is asked for at or after the bound — see bite-proof record i2692_ci_verify (H19)
+        if ci.clock() >= deadline:
+            return None
         try:
             data = ci.list_runs(cwd, sha, page)
         except Exception:  # noqa: BLE001 — the seam is a foreign call; any failure is an unreadable poll
@@ -18404,12 +18417,16 @@ def _ci_wait(ci, cwd, claim, timeout, start, log, found):
         rerun_of = None
     sha, name = found["sha"], found["workflow"]
     deadline = start + timeout
+    try:
+        ci.read_deadline = deadline
+    except Exception:  # noqa: BLE001 — a seam that keeps no bound still has every read checked below
+        pass
     polls = 0
     while True:
         polls += 1
-        answer = _ci_read_runs(ci, cwd, sha)
+        answer = _ci_read_runs(ci, cwd, sha, deadline)
         # axis: a read that finishes after the bound is never used, so no pass or fail is taken past the deadline — see bite-proof record i2692_ci_verify (H14)
-        if answer is not None and ci.clock() > deadline:
+        if answer is not None and ci.clock() >= deadline:
             log.append("poll %d: the read finished after the bound; not used" % polls)
             return "timeout" if found["runs"] else "unverified"
         if answer is None:
@@ -18435,6 +18452,10 @@ def _ci_wait(ci, cwd, claim, timeout, start, log, found):
             return "timeout" if found["runs"] else "unverified"
         # axis: the wait before the next poll never runs past the bound — see bite-proof record i2692_ci_verify (H14)
         ci.sleep(min(CI_VERIFY_POLL_SECONDS, deadline - now))
+        # axis: no poll starts at or after the bound, so a wait that reaches it ends with no pass — see bite-proof record i2692_ci_verify (H19)
+        if ci.clock() >= deadline:
+            log.append("poll %d: the bound was reached; no further poll" % polls)
+            return "timeout" if found["runs"] else "unverified"
 
 
 def _ci_verdict(ci, cwd, claim, timeout, start, log, found):
