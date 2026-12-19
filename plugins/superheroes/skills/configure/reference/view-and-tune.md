@@ -263,7 +263,8 @@ action that owns it, leaving the rest of the calibration untouched:
   stdin. Off by default. On: a review runs no repository sweep and builds no "Outside this PR" list;
   each finding the sweep would have searched for is recorded in the review record as a sweep not run
   (off by setting), for the advisor to bring to the owner at the gardening pass. Mistakes repeated
-  elsewhere in the repository wait for that pass.
+  elsewhere in the repository wait for that pass, and turning the setting off again does not drop
+  them: the pass reads what the reviews recorded, not the setting as it is now.
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
@@ -274,12 +275,10 @@ action that owns it, leaving the rest of the calibration untouched:
   was saved. A review session reads the setting once, when it starts, so a change reaches the next
   review, never one already running.
 
-- **Let CI stand in for the verify gate in a review (item 23)** → write only item 23, with `true` or
-  `false` on stdin. Off by default. On: the review loop's verify gate does not run the project's
-  verify command locally; the loop pushes the head it needs checked and waits for the declared CI
-  workflow (`ciWorkflow`, item 16) to conclude success on that exact commit. A CI failure is a gate
-  failure; missing, pending past the bound or unreadable CI never passes. Each round waits for CI,
-  and CI is the loop's only full test run. Needs item 16 declared.
+- **Store the CI-verify setting (item 23; no effect)** → write only item 23, with `true` or
+  `false` on stdin. Off by default. The setting is stored and read into each review session's pin,
+  but it has no effect: the verify gate behaves the same whether it is on or off, and a review with
+  it on names it in its record as stored with no effect, never as proof of how the change was verified.
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"

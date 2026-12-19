@@ -3,9 +3,11 @@
 T1-T4 the driver's sweep trigger, T5 the outside list, T6-T7 the review record, T8 the session writer, T9 the
 gardening read. A review session reads the setting from its own calibration pin only, never from the live core.md.
 """
+import ast
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -32,6 +34,7 @@ from test_review_record_session import Fake, extras, put_extras  # noqa: E402
 OFF_BY_SETTING = "off-by-setting"
 ONE_LINE = "unchecked retry: a retry with no cap"
 HEADING = "Sweep not run (off by setting)"
+_MISSING = object()  # a parameter value meaning "leave this key out"
 
 
 def _engine_reads_a_pin(monkeypatch):
@@ -252,13 +255,28 @@ CANDIDATES = [
 ]
 
 
-def test_t6_a_record_from_an_account_with_neither_key_is_today_s_record():
+class _TickingClock(datetime):
+    """A clock that moves one second at every read, so two record builds never share a writtenAt."""
+    ticks = 0
+
+    @classmethod
+    def now(cls, tz=None):
+        cls.ticks += 1
+        return datetime(2026, 12, 5, 10, 0, 0, tzinfo=tz) + timedelta(seconds=cls.ticks)
+
+
+def test_t6_a_record_from_an_account_with_neither_key_is_today_s_record(monkeypatch):
     # axis: with neither key the record carries no part, no line and no heading
+    monkeypatch.setattr(rr, "datetime", _TickingClock)
     rec = build_record(record_account())
     assert "reviewSettings" not in rec and "sweepCandidates" not in rec
     body = rr.render(rec)
     assert HEADING not in body and "reviewSettings" not in body and "sweepCandidates" not in body
-    assert body == rr.render(build_record(record_account()))
+    # a second build renders the same body once its own writtenAt is set aside; the clock has moved between the
+    # builds, so a comparison that kept each build's writtenAt would fail every time, never only at a second boundary
+    again = build_record(record_account())
+    assert again["writtenAt"] != rec["writtenAt"]
+    assert rr.render(dict(again, writtenAt=rec["writtenAt"])) == body
     # an empty list renders nothing either, at every level
     for level in (0, 1, 2):
         assert rr._summary(dict(rec, sweepCandidates=[]), level) == rr._summary(rec, level)
@@ -305,12 +323,21 @@ def test_t7_malformed_review_settings_are_refused(settings):
 @pytest.mark.parametrize("field, value", [
     ("id", None), ("id", 3), ("severity", None), ("searchDescription", None), ("sweepId", 1), ("title", None),
     ("file", 3), ("line", "5"), ("line", True), ("round", None), ("round", "1"), ("round", False),
-])
+    ("findingKey", ""), ("findingKey", 3), ("findingKey", None),
+    ("file", _MISSING), ("line", _MISSING),
+], ids=lambda v: "missing" if v is _MISSING else None)
 def test_t7_a_malformed_sweep_candidate_is_refused_naming_its_path(field, value):
-    bad = [dict(CANDIDATES[0], **{field: value})]
+    # axis: a nullable location key that is absent is refused like a wrong value, never read as null
+    bad = [{k: v for k, v in dict(CANDIDATES[0], **{field: value}).items() if v is not _MISSING}]
     with pytest.raises(rr.Refusal) as caught:
         rr._validate(record_account(sweepCandidates=bad))
     assert caught.value.reason == "review-account-invalid" and caught.value.detail == f"sweepCandidates[0].{field}"
+
+
+def test_t7_a_candidate_with_null_locations_and_a_finding_key_is_accepted():
+    good = dict(CANDIDATES[1], findingKey="rk-abc")
+    assert rr._sweep_candidate_fault(good) is None
+    rr._validate(record_account(sweepCandidates=[good]))  # raises on a refusal
 
 
 @pytest.mark.parametrize("value", [None, "S-1", {"id": "x"}, [None], ["S-1"]])
@@ -349,17 +376,23 @@ def test_t8_on_the_account_carries_candidates_and_settings_and_no_outside_list(t
     assert "outsideThisPR" not in account
     assert account["reviewSettings"] == {"noRepositorySweep": True, "ciVerifyGate": True}
     assert account["sweepCandidates"] == [
-        {"id": "F-9", "severity": "Important", "searchDescription": ONE_LINE, "title": "Retry without a cap",
-         "file": "p.py", "line": 5, "round": 1, "sweepId": "S-1"},
+        {"id": "F-9", "findingKey": rr._key({"findingKey": PARENT_KEY}), "severity": "Important",
+         "searchDescription": ONE_LINE, "title": "Retry without a cap", "file": "p.py", "line": 5, "round": 1,
+         "sweepId": "S-1"},
         # no listed finding carries this row's key, so the key stands in for the id
-        {"id": "zzz::orphan@L1", "severity": "Critical", "searchDescription": "k: l", "title": "Orphan",
-         "file": "q.py", "line": 1, "round": 1, "sweepId": "S-2"}]
+        {"id": "zzz::orphan@L1", "findingKey": rr._key({"findingKey": "zzz::orphan@L1"}), "severity": "Critical",
+         "searchDescription": "k: l", "title": "Orphan", "file": "q.py", "line": 1, "round": 1, "sweepId": "S-2"}]
+    # the carried identity is the record-safe opaque key, never the raw finding key
+    assert all(c["findingKey"].startswith(rr._OPAQUE_KEY) for c in account["sweepCandidates"])
     checked = account["checked"]
     # the driver counted 2; the stored sweep result held one more outside hit that never folded
     assert "Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed" in checked
-    assert "Review settings on: no repository sweep; CI stands in for the verify gate" in checked
+    assert ("Review settings on: no repository sweep; "
+            "CI-verify setting on (stored, no effect)") in checked
     assert checked.index("Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed") < checked.index(
-        "Review settings on: no repository sweep; CI stands in for the verify gate")
+        "Review settings on: no repository sweep; CI-verify setting on (stored, no effect)")
+    # a setting is never read as a run: no line claims a verify command ran from the pin alone
+    assert not any("verify command ran" in line for line in checked)
 
 
 def test_t8_on_the_candidate_id_is_the_record_finding_id_of_the_finding_with_that_key(tmp_path):
@@ -381,7 +414,8 @@ def test_t8_only_the_ci_setting_on_writes_the_settings_and_no_candidates(tmp_pat
     account = _account(session)
     assert account["reviewSettings"] == {"ciVerifyGate": True}
     assert "sweepCandidates" not in account
-    assert "Review settings on: CI stands in for the verify gate" in account["checked"]
+    assert "Review settings on: CI-verify setting on (stored, no effect)" in account["checked"]
+    assert not any("verify command ran" in line for line in account["checked"])
     assert not any(c.startswith("Outside this PR not built") for c in account["checked"])
     assert any(e["source"]["kind"] == "sweep" for e in account["outsideThisPR"])  # the list is built as ever
 
@@ -425,8 +459,12 @@ def _cand(pr_id, desc="unchecked retry: a retry with no cap", **over):
     return dict(CANDIDATES[0], id=pr_id, searchDescription=desc, **over)
 
 
-def _record(url, commit, candidates=None):
-    out = {"url": url, "finalCommit": {"sha": commit, "source": "head"}}
+NOW = datetime(2026, 12, 10, 12, 30, 0, tzinfo=timezone.utc)
+NEXT_SINCE = "2026-12-10T11:30:00Z"  # NOW less the one-hour margin
+
+
+def _record(url, commit, candidates=None, written="2026-12-05T10:00:00Z"):
+    out = {"url": url, "finalCommit": {"sha": commit, "source": "head"}, "writtenAt": written}
     if candidates is not None:
         out["sweepCandidates"] = candidates
     return out
@@ -437,9 +475,14 @@ class _World:
 
     def __init__(self, pages, histories):
         self.pages, self.histories, self.queries = pages, histories, []
+        self.clock_reads_before_search = []  # how many searches had run at each clock read
 
     def readers(self):
-        return {"search": self.search, "read_all": self.read_all}
+        return {"search": self.search, "read_all": self.read_all, "now": self.now}
+
+    def now(self):
+        self.clock_reads_before_search.append(len(self.queries))
+        return NOW
 
     def search(self, query, page):
         self.queries.append((query, page))
@@ -470,9 +513,137 @@ def test_t9_every_record_of_a_pr_is_read_not_only_the_latest_and_a_duplicate_is_
     assert out["unreadable"] == []
     assert [(c["pr"], c["id"], c["recordCommit"]) for c in out["candidates"]] == [
         (5, "F-1", "a" * 40), (5, "F-2", "a" * 40), (6, "F-3", "d" * 40), (6, "F-1", "d" * 40)]  # F-1 of PR 6 is its own PR's
-    assert set(out["candidates"][0]) == {"pr", "id", "severity", "searchDescription", "title", "file", "line", "sweepId",
-                                         "recordCommit"}
+    assert set(out["candidates"][0]) == {"pr", "id", "findingKey", "severity", "searchDescription", "title", "file",
+                                         "line", "sweepId", "recordCommit"}
     assert world.queries == [('repo:o/r is:pr "Sweep not run (off by setting)" in:comments updated:>=2026-12-01', 1)]
+
+
+def test_t9_the_window_filters_each_record_by_its_own_written_date_not_the_pr_s_update():
+    # axis: a record written before --since gives no candidates even when its PR matched the update-date search
+    old, new = _cand("F-1"), _cand("F-2", "k2: l2")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [old], written="2026-11-20T09:00:00Z"),
+                                       _record("u2", "b" * 40, [new], written="2026-12-01T00:00:01Z"))})
+    out = rr.sweep_candidates("o/r", "2026-12-01", world.readers())
+    assert out["ok"] is True
+    assert [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-2", "b" * 40)]
+    # with no window every record counts
+    assert [c["id"] for c in rr.sweep_candidates("o/r", None, world.readers())["candidates"]] == ["F-1", "F-2"]
+
+
+def test_t9_an_older_record_s_duplicate_does_not_win_over_one_inside_the_window():
+    same = _cand("F-1")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [same], written="2026-11-20T09:00:00Z"),
+                                       _record("u2", "b" * 40, [dict(same)], written="2026-12-02T00:00:00Z"))})
+    out = rr.sweep_candidates("o/r", "2026-12-01", world.readers())
+    assert [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "b" * 40)]
+
+
+@pytest.mark.parametrize("written", [_MISSING, None, "", "yesterday", 20261201, "2026-11-00T09:00:00Z",
+                                     "2026-02-30T09:00:00Z", "2026-12-05T25:00:00Z", "2026-12-05", "2026-12-05T10:00:00"],
+                         ids=["absent", "null", "blank", "word", "number", "day-zero", "feb-30", "hour-25", "date-only",
+                              "no-zone"])
+def test_t9_under_a_window_a_record_whose_written_date_cannot_be_read_is_unreadable(written):
+    rec = _record("u1", "a" * 40, [_cand("F-1")])
+    if written is _MISSING:
+        del rec["writtenAt"]
+    else:
+        rec["writtenAt"] = written
+    world = _World([_page(5)], {5: _ok(rec)})
+    out = rr.sweep_candidates("o/r", "2026-12-01", world.readers())
+    assert out["ok"] is False and out["reason"] == "records-unreadable"
+    assert [u["pr"] for u in out["unreadable"]] == [5] and out["candidates"] == []
+
+
+def test_t9_a_reused_display_id_at_two_places_keeps_both_and_a_true_repeat_is_listed_once():
+    # axis: candidates are told apart by their record-safe findingKey, never by a display id two reviews can both use
+    a = _cand("code-reviewer-001", findingKey="rk-aaa", file="a.py", line=1)
+    b = _cand("code-reviewer-001", findingKey="rk-bbb", file="b.py", line=9)
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [a]), _record("u2", "b" * 40, [b, dict(a)]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert out["ok"] is True
+    assert [(c["findingKey"], c["file"], c["recordCommit"]) for c in out["candidates"]] == [
+        ("rk-aaa", "a.py", "a" * 40), ("rk-bbb", "b.py", "b" * 40)]
+
+
+@pytest.mark.parametrize("order", ["keyless-first", "keyed-first"])
+def test_t9_a_keyed_copy_of_a_keyless_candidate_is_listed_once(order):
+    # axis: a keyed copy of a candidate an older keyless record held is the same candidate, listed once
+    keyless = _cand("F-1", file="a.py", line=1)
+    keyed = dict(keyless, findingKey="rk-aaa")
+    first, second = (keyless, keyed) if order == "keyless-first" else (keyed, keyless)
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [first]), _record("u2", "b" * 40, [second]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert out["ok"] is True and [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "a" * 40)]
+
+
+def test_t9_an_older_keyless_candidate_absorbs_one_keyed_copy_and_never_a_second_key():
+    # axis: a keyless candidate stands for one finding, so it absorbs only the first keyed copy at its place; a second key there is listed
+    keyless = _cand("F-1", file="a.py", line=1)
+    k1, k2 = dict(keyless, findingKey="rk-aaa"), dict(keyless, findingKey="rk-bbb")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [keyless]), _record("u2", "b" * 40, [k1, k2]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert out["ok"] is True
+    assert [(c["findingKey"], c["recordCommit"]) for c in out["candidates"]] == [(None, "a" * 40), ("rk-bbb", "b" * 40)]
+
+
+def test_t9_a_keyed_copy_absorbed_by_a_keyless_candidate_still_counts_as_seen():
+    # a third record with the absorbed key, under another display id, is the same finding and is not listed again
+    keyless = _cand("F-1", file="a.py", line=1)
+    keyed = dict(keyless, findingKey="rk-aaa")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [keyless]), _record("u2", "b" * 40, [keyed]),
+                                       _record("u3", "c" * 40, [dict(keyed, id="F-2")]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "a" * 40)]
+
+
+def test_t9_a_keyless_candidate_with_another_title_absorbs_no_keyed_candidate():
+    # the finding identity reads the title, so a keyed candidate whose title differs is another finding
+    keyless = _cand("F-1", file="a.py", line=1, title="Retry without a cap")
+    keyed = dict(keyless, findingKey="rk-aaa", title="Retry that swallows the error")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [keyless]), _record("u2", "b" * 40, [keyed]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert [c["findingKey"] for c in out["candidates"]] == [None, "rk-aaa"]
+
+
+def test_t9_two_keyed_candidates_at_one_place_with_different_keys_are_both_kept():
+    a = _cand("F-1", findingKey="rk-aaa", file="a.py", line=1)
+    b = dict(a, findingKey="rk-bbb")
+    out = rr.sweep_candidates("o/r", None, _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [a, b]))}).readers())
+    assert [c["findingKey"] for c in out["candidates"]] == ["rk-aaa", "rk-bbb"]
+
+
+def test_t9_a_time_cutoff_takes_only_records_written_at_or_after_it_on_the_same_day():
+    # axis: a time cutoff keeps a candidate the last read on the same day already brought out of the next read
+    before, at, after = _cand("F-1"), _cand("F-2", "k2: l2"), _cand("F-3", "k3: l3")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [before], written="2026-12-05T09:00:00Z"),
+                                       _record("u2", "b" * 40, [at], written="2026-12-05T14:00:00Z"),
+                                       _record("u3", "c" * 40, [after], written="2026-12-05T16:00:00Z"))})
+    out = rr.sweep_candidates("o/r", "2026-12-05T14:00:00Z", world.readers())
+    assert out["ok"] is True and [c["id"] for c in out["candidates"]] == ["F-2", "F-3"]
+    # the search still filters PRs by the cutoff's date, which GitHub's search reads
+    assert world.queries == [('repo:o/r is:pr "Sweep not run (off by setting)" in:comments updated:>=2026-12-05', 1)]
+    # a date cutoff reads as that day's midnight, so the whole day counts
+    assert [c["id"] for c in rr.sweep_candidates("o/r", "2026-12-05", world.readers())["candidates"]] == ["F-1", "F-2", "F-3"]
+
+
+def test_t9_the_next_cutoff_is_an_hour_before_the_read_began_and_is_taken_before_the_search():
+    # axis: the next read's cutoff is the read's start less the margin, read off the clock before any search
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [_cand("F-1")]))})
+    out = rr.sweep_candidates("o/r", "2026-12-01", world.readers())
+    assert out["nextSince"] == NEXT_SINCE and rr.SWEEP_CUTOFF_MARGIN == timedelta(hours=1)
+    assert world.clock_reads_before_search == [0]
+    # the next pass that passes it back reads a record written after it, and none written before it
+    world.histories[5] = _ok(_record("u1", "a" * 40, [_cand("F-1")], written="2026-12-10T11:29:59Z"),
+                             _record("u2", "b" * 40, [_cand("F-2", "k2: l2")], written=NEXT_SINCE))
+    assert [c["id"] for c in rr.sweep_candidates("o/r", out["nextSince"], world.readers())["candidates"]] == ["F-2"]
+
+
+def test_t9_without_a_finding_key_the_identity_is_the_id_and_its_place():
+    a = _cand("F-1", file="a.py", line=1)
+    b = _cand("F-1", file="b.py", line=2)
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [a, b, dict(a)]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert [(c["file"], c["findingKey"]) for c in out["candidates"]] == [("a.py", None), ("b.py", None)]
 
 
 def test_t9_a_search_with_no_since_names_no_date_and_a_missing_commit_reads_null():
@@ -544,8 +715,12 @@ def test_t9_a_pr_whose_records_cannot_be_read_is_named_and_makes_the_result_not_
     assert [(c["pr"], c["id"]) for c in out["candidates"]] == [(5, "F-1"), (7, "F-7")]
 
 
-def test_t9_a_record_with_a_malformed_candidate_list_is_named_unreadable():
-    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [{"id": "F-1"}]))})
+@pytest.mark.parametrize("held", [[{"id": "F-1"}], None, "x", [None]], ids=["partial", "null-block", "string", "null-item"])
+def test_t9_a_record_with_a_malformed_candidate_list_is_named_unreadable(held):
+    # axis: only an absent key skips a record; a present null block is named like any other malformed one
+    rec = _record("u1", "a" * 40)
+    rec["sweepCandidates"] = held
+    world = _World([_page(5)], {5: _ok(rec)})
     out = rr.sweep_candidates("o/r", None, world.readers())
     assert out["ok"] is False and out["unreadable"][0]["pr"] == 5 and out["candidates"] == []
 
@@ -558,13 +733,15 @@ def test_t9_a_read_that_returns_nothing_usable_is_unreadable_not_empty():
 
 def test_t9_no_pr_found_is_an_ok_empty_list():
     out = rr.sweep_candidates("o/r", None, _World([_page()], {}).readers())
-    assert out == {"ok": True, "repo": "o/r", "since": None, "prs": [], "candidates": [], "unreadable": []}
+    assert out == {"ok": True, "repo": "o/r", "since": None, "prs": [], "candidates": [], "unreadable": [],
+                   "nextSince": NEXT_SINCE}
 
 
 @pytest.mark.parametrize("repo, since, reason", [
     ("o", None, "sweep-candidates-bad-repo"), (None, None, "sweep-candidates-bad-repo"), ("a b/c", None, "sweep-candidates-bad-repo"),
     ("o/r", "yesterday", "sweep-candidates-bad-since"), ("o/r", "2026-1-1", "sweep-candidates-bad-since"),
-    ("o/r", '2026-01-01" OR', "sweep-candidates-bad-since")])
+    ("o/r", '2026-01-01" OR', "sweep-candidates-bad-since"), ("o/r", "2026-02-30", "sweep-candidates-bad-since"),
+    ("o/r", "2026-12-05T10:00:00", "sweep-candidates-bad-since"), ("o/r", "2026-12-05T24:00:00Z", "sweep-candidates-bad-since")])
 def test_t9_a_malformed_repo_or_date_is_refused_before_any_search(repo, since, reason):
     world = _World([_page(5)], {})
     out = rr.sweep_candidates(repo, since, world.readers())
@@ -612,3 +789,35 @@ def test_the_pin_names_this_work_reads_are_the_pin_modules_own():
     assert tuple(n for n, _, _ in rs._SETTING_NAMES) == rr.REVIEW_SETTING_NAMES
     assert RD.SWEEP_NOT_RUN_OFF_BY_SETTING == rs.SWEEP_OFF_BY_SETTING == OFF_BY_SETTING
     assert os.path.exists(os.path.join(_LIB, "review_record.py"))
+
+
+def test_every_module_reads_the_setting_names_from_their_one_home():
+    # axis: the slugs, pin fields, record names and skip reason are spelled once, in review_settings, and read from there
+    import project_config as PC
+    import review_settings as RS
+    assert (PC.REVIEW_NO_SWEEP_SLUG, PC.REVIEW_CI_VERIFY_SLUG) == (RS.NO_SWEEP_SLUG, RS.CI_VERIFY_SLUG)
+    assert {i["slug"] for i in PC.ITEMS if i["number"] in (22, 23)} == {RS.NO_SWEEP_SLUG, RS.CI_VERIFY_SLUG}
+    assert dict(calibration_pin._SETTING_SLUGS) == {RS.PIN_NO_SWEEP: RS.NO_SWEEP_SLUG, RS.PIN_CI_VERIFY: RS.CI_VERIFY_SLUG}
+    assert rr.REVIEW_SETTING_NAMES is RS.RECORD_SETTING_NAMES
+    assert RD.SWEEP_NOT_RUN_OFF_BY_SETTING is RS.SWEEP_OFF_BY_SETTING and rs.SWEEP_OFF_BY_SETTING is RS.SWEEP_OFF_BY_SETTING
+    # every string constant in each reading module, however it is quoted or built (an f-string's literal parts too):
+    # none may spell a name review_settings holds, so a copy cannot slip back in under another quote style
+    names = {RS.NO_SWEEP_SLUG, RS.CI_VERIFY_SLUG, RS.PIN_NO_SWEEP, RS.PIN_CI_VERIFY, *RS.RECORD_SETTING_NAMES,
+             RS.SWEEP_OFF_BY_SETTING}
+    for path in ("project_config.py", "calibration_pin.py", "review_record.py", "review_record_session.py",
+                 "round_driver.py"):
+        assert _string_constants(path) & names == set(), path
+
+
+def _string_constants(path):
+    with open(os.path.join(_LIB, path), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), path)
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+
+
+@pytest.mark.parametrize("copy", ["'reviewNoSweep'", '"reviewNoSweep"', "f'reviewNoSweep'", '"""reviewNoSweep"""'])
+def test_the_one_home_scan_finds_a_copy_in_any_quote_style(tmp_path, monkeypatch, copy):
+    # the scan reads parsed constants, so the quote style a copy is written in does not hide it
+    (tmp_path / "m.py").write_text(f"ITEMS = [{{'slug': {copy}}}]\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_LIB", str(tmp_path))
+    assert "reviewNoSweep" in _string_constants("m.py")

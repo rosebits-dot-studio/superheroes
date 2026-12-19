@@ -678,12 +678,23 @@ advisor run together to keep calibration honest.
      proposal to tighten it.** A tightening: "make database changes a risk area", resting on two
      escapes seen and left. A loosening: "drop a risk area no escape and no catch has touched in its
      window".
-   - **A project with the no-sweep review setting on has sweep candidates to bring.** The sweep
+   - **Sweep candidates are brought at every pass, whatever the no-sweep review setting is now.** A
+     review records them under the setting its session pinned when it started, so a project that has
+     since turned the setting off can still hold candidates from the window; the read is the same
+     either way, and an empty list simply means there are none. The sweep
      candidates the window's reviews recorded are listed by
-     `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <last gardening record's date>`,
-     and the advisor brings them to the owner as one list, asking for each whether to file a
-     sweep-and-fix follow-up. A result that is not `ok` (a refused search, or a PR under `unreadable`)
-     is said as incomplete, never read as a short list.
+     `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <sweep-candidate cutoff>`,
+     which takes only records written at or after the cutoff, so a candidate an earlier pass already
+     brought does not come back when its PR is updated; and the advisor brings them to the owner as one list, asking for each whether to file a
+     sweep-and-fix follow-up. The cutoff is the one the last gardening record carries; while no
+     record carries one, it is the last gardening record's date, or the calibration date before the
+     first record. After a read that came back `ok` the record carries that read's `nextSince`,
+     which sits an hour before the read began, so a candidate written in that hour can come back
+     once, and the advisor drops one the last pass's list already holds. A result that is not `ok` (a
+     refused search, or a PR under `unreadable`) is said as incomplete, never read as a short list,
+     and the record carries the cutoff that read used, unchanged: the next pass reads again from the
+     same cutoff until a read comes back `ok`, so a candidate the incomplete read missed is not lost,
+     on the first pass as on any later one.
    - **The counts come from `lib/review_learning.py tally`.** It reads review records and logged
      escapes only, and decides nothing. Its input is every review record of each PR, as the
      record writer reads each (the same records the measures row reads). The records come from
@@ -883,6 +894,8 @@ proposals per pass with more only on the owner's word, so nothing shortens the p
 - the guardian staleness read and any pending triage;
 - **the pending items**: what the sitting left unfinished, each of which keeps the pass owed, or
   **None**;
+- **the sweep-candidate cutoff**: the `nextSince` of this pass's sweep-candidate read when it came
+  back `ok`, else the cutoff that read used, unchanged;
 - **the owed prep**: for each piece of prep the last record left owed, whether it was done before
   this pass, or that the last record left none;
 - the reviewer-pass line, or lines, from duty 8 with any `Renew now` mark, for a project with a cloud setup;

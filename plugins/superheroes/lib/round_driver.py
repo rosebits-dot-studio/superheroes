@@ -91,6 +91,7 @@ import review_memory  # noqa: E402
 import risk_areas  # noqa: E402
 import review_round_policy  # noqa: E402
 import review_seats  # noqa: E402
+import review_settings  # noqa: E402
 import pr_body_stage  # noqa: E402
 import receipt_disclosures  # noqa: E402
 import repeat_marks  # noqa: E402
@@ -5073,7 +5074,7 @@ SWEEP_NOT_RUN_AUTHOR_INELIGIBLE = "search-description-author-ineligible"
 SWEEP_NOT_RUN_NO_CELL = "no-searcher-cell"
 SWEEP_NOT_RUN_NO_FILE_LIST = "no-file-list"
 SWEEP_NOT_RUN_NO_DIFF = "no-reviewed-diff"
-SWEEP_NOT_RUN_OFF_BY_SETTING = "off-by-setting"
+SWEEP_NOT_RUN_OFF_BY_SETTING = review_settings.SWEEP_OFF_BY_SETTING
 SWEEP_UNGRADED_REASON = "a repository-sweep hit the verifier did not grade"
 # the state keys one sweep pass holds; the pass pops them when it restages
 _SWEEP_PASS_KEYS = ("_sweepPass", "_sweepPending", "_sweepParts", "_sweepSearcher", "_sweepHitKeys")

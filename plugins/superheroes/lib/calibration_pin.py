@@ -20,6 +20,7 @@ import calibration_read  # noqa: E402
 import core_md  # noqa: E402
 import engine_pref  # noqa: E402
 import mode_registry  # noqa: E402
+import review_settings  # noqa: E402
 import round_orders  # noqa: E402
 
 PIN_DIR = "calibration-pin"
@@ -33,11 +34,11 @@ REASON_NO_SESSION_FOLDER = "no-session-folder"
 REASON_UNREADABLE = "unreadable"
 _PREFIX = "calibration-pin: "
 REVIEW_SETTINGS_KEY = "reviewSettings"
-NO_SWEEP = "noSweep"
-CI_VERIFY = "ciVerify"
-# pin field -> the project_config registry slug it reads (a test pins these to project_config's own constants);
-# the slugs are spelled here so this module does not import project_config and its guardian_sweep chain
-_SETTING_SLUGS = ((NO_SWEEP, "reviewNoSweep"), (CI_VERIFY, "reviewCiVerify"))
+NO_SWEEP = review_settings.PIN_NO_SWEEP
+CI_VERIFY = review_settings.PIN_CI_VERIFY
+# pin field -> the project_config registry slug it reads, both from review_settings, the one home project_config reads
+# too, so this module does not import project_config and its guardian_sweep chain
+_SETTING_SLUGS = ((NO_SWEEP, review_settings.NO_SWEEP_SLUG), (CI_VERIFY, review_settings.CI_VERIFY_SLUG))
 
 
 def load(session_dir):

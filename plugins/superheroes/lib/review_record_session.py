@@ -43,6 +43,7 @@ import receipt_disclosures  # noqa: E402
 import record_paths  # noqa: E402
 import review_findings_schema  # noqa: E402
 import review_record  # noqa: E402
+import review_settings  # noqa: E402
 import round_adapters  # noqa: E402
 import round_phases  # noqa: E402
 import round_records  # noqa: E402
@@ -1636,7 +1637,7 @@ def account_from_session(session_dir, extras, readers=None, raw_dir=None, abando
     decisions = [d for d in state.get("decisions") or [] if isinstance(d, dict)]
     findings, merged = _findings_and_merges(state)
     settings = _review_settings_on(state)  # the review settings this session's pin holds on (empty: the record is today's)
-    no_sweep = "noRepositorySweep" in settings
+    no_sweep = review_settings.RECORD_NO_SWEEP in settings
     # axis: with the no-sweep setting on the account carries no "Outside this PR" list, built from the state or from recovered hits — see bite-proof record i2692_no_sweep
     outside_listed = not no_sweep
     recovered_outside = []  # outside hits found in stored seat results the loop never folded (abandoned or attested sessions)
@@ -1818,11 +1819,13 @@ def account_from_session(session_dir, extras, readers=None, raw_dir=None, abando
     return account
 
 
-SWEEP_OFF_BY_SETTING = "off-by-setting"  # the sweep record's `notRun` reason the driver writes under the no-sweep setting
+SWEEP_OFF_BY_SETTING = review_settings.SWEEP_OFF_BY_SETTING  # the sweep record's `notRun` reason the driver writes under the no-sweep setting
 OUTSIDE_NOT_BUILT_CHECKED = "Outside this PR not built (off by setting): %d outside-scope finding(s) not listed"
 SETTINGS_ON_CHECKED = "Review settings on: %s"
-_SETTING_NAMES = (("noRepositorySweep", calibration_pin.NO_SWEEP, "no repository sweep"),
-                  ("ciVerifyGate", calibration_pin.CI_VERIFY, "CI stands in for the verify gate"))
+_SETTING_NAMES = ((review_settings.RECORD_NO_SWEEP, review_settings.PIN_NO_SWEEP, "no repository sweep"),
+                  (review_settings.RECORD_CI_VERIFY, review_settings.PIN_CI_VERIFY,
+                   # the label names the setting's state only; what verified the change is the verify lines' to say
+                   "CI-verify setting on (stored, no effect)"))
 
 
 def _review_settings_on(state):
@@ -1833,10 +1836,11 @@ def _review_settings_on(state):
 
 
 def _sweep_candidates(rounds, findings):
-    """One `{id, severity, searchDescription, title, file, line, round, sweepId}` per sweep record whose `notRun` is
-    `off-by-setting`, across the rounds in order. `id` is the record finding id the findings list gives that
-    row's `findingKey` (the same `_id` mapping `_findings_and_merges` writes), the key itself when no listed
-    finding carries it."""
+    """One `{id, findingKey, severity, searchDescription, title, file, line, round, sweepId}` per sweep record whose
+    `notRun` is `off-by-setting`, across the rounds in order. `id` is the record finding id the findings list gives
+    that row's `findingKey` (the same `_id` mapping `_findings_and_merges` writes), the key itself when no listed
+    finding carries it; `findingKey` is the record-safe opaque identity of that row's key (`review_record._key`), the
+    identity the gardening read deduplicates on, since a display id can repeat across reviews."""
     ids = {f.get("findingKey"): f.get("id") for f in findings if isinstance(f, dict)}
     out = []
     for n in sorted((n for n in rounds if str(n).isdigit()), key=int):
@@ -1846,7 +1850,9 @@ def _sweep_candidates(rounds, findings):
                 continue
             key = sw.get("findingKey")
             line = sw.get("line")
-            out.append({"id": _text(ids.get(key), key) or "", "severity": _text(sw.get("severity")) or "",
+            stored = review_record._key({"findingKey": key}) if isinstance(key, str) and key.strip() else None
+            out.append({"id": _text(ids.get(key), key) or "", **({"findingKey": stored} if stored else {}),
+                        "severity": _text(sw.get("severity")) or "",
                         "searchDescription": _text(sw.get("searchDescription")) or "",
                         "title": _text(sw.get("title")) or "", "file": _text(sw.get("file")),
                         "line": line if _int(line) else None, "round": int(n),
@@ -1857,7 +1863,7 @@ def _sweep_candidates(rounds, findings):
 def _review_settings_checked(settings, outside_not_listed):
     """The `checked` lines the review settings add: what was not built under the no-sweep setting, then the settings on."""
     out = []
-    if settings.get("noRepositorySweep") and outside_not_listed > 0:
+    if settings.get(review_settings.RECORD_NO_SWEEP) and outside_not_listed > 0:
         out.append(OUTSIDE_NOT_BUILT_CHECKED % outside_not_listed)
     if settings:
         out.append(SETTINGS_ON_CHECKED % "; ".join(label for name, _, label in _SETTING_NAMES if name in settings))

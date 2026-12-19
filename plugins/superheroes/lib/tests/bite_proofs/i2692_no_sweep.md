@@ -221,6 +221,75 @@ FAILED ...::test_t9_every_record_of_a_pr_is_read_not_only_the_latest_and_a_dupli
 neutralization left): `plugins/superheroes/lib/review_record.py`, `plugins/superheroes/lib/review_record_session.py`,
 `plugins/superheroes/lib/round_driver.py`. The final multi-file run after all six restores: `859 passed in 13.74s`.
 
+## G7. Review round 1 fixes: candidate shape, gardening window and identity, one home for the setting names
+
+Applied by the build session at the review loop's round-1 fix step. The guards: `_sweep_candidate_fault` requires the
+`file` and `line` keys (null still allowed) and refuses a blank or non-string `findingKey`; `sweep_candidates` skips a
+record only when its `sweepCandidates` key is absent (a present null block is unreadable), filters records by their own
+`writtenAt` under `--since` (an unreadable `writtenAt` is unreadable), and deduplicates on the record-safe `findingKey`
+(else id, file and line); and `review_settings.py` is the one home of the slugs, pin fields, record names and skip reason.
+
+- **Red:** the fixed tests (the two break-it tests the test role attached, `test_i2692_candidate_locations.py` and
+  `test_sweep_candidate_nullable_2692.py`, and this change's `test_review_no_sweep_2692.py`) copied alone into a clean
+  detached worktree at the unfixed head `062de932`, the code left as it was there:
+
+```
+23 failed, 100 passed in 4.28s
+```
+
+  The failing nodes cover every guard above: the two break-it tests (5 nodes), `test_t7_a_malformed_sweep_candidate_is_refused_naming_its_path`
+  (`file-missing`, `line-missing`, three `findingKey` values), the four window and identity tests of T9, the null-block case
+  of `test_t9_a_record_with_a_malformed_candidate_list_is_named_unreadable`, the written-date cases, the T8 account test
+  (the carried `findingKey`), and `test_every_module_reads_the_setting_names_from_their_one_home`.
+- **Restore:** the probe tree was put back with git (`checkout --` and `clean` of the copied files), status clean.
+- **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1425 passed in 52.74s`.
+
+## G8. Review round 1 fixes: the CI-verify label claims no run
+
+The guard: the `checked` line for the CI-verify setting reads `CI-verify setting on (stored, no effect)` and never says a
+verify command ran, which only a round's own verify result and `checked` lines say.
+
+- **Red:** the test role's two break-it tests (`test_i2692_verify_disclosure.py`, `test_review_verify_claim_2692.py`) and
+  this change's `test_review_no_sweep_2692.py`, copied alone into a clean detached worktree at `e6f942e5` (before this
+  fix): `5 failed, 116 passed in 4.10s`; the failing nodes are the three break-it nodes and the two T8 settings-line tests.
+- **Restore:** the probe tree was put back with git, status clean.
+- **Green:** the same tests with the fix, inside the scoped run: `1428 passed in 52.51s`.
+
+## G9. Review round 2 fixes: a time cutoff, a real writtenAt, one identity across record formats, tests that bite
+
+Applied by the build session at the review loop's round-2 fix step. The guards: `sweep_candidates` takes `--since` as a
+date or a `YYYY-MM-DDTHH:MM:SSZ` time and compares each record's `writtenAt` as a parsed time, so a record written
+earlier on the cutoff day is left out and a `writtenAt` that is not a real time (day zero, 30 February, hour 25, a date
+alone, no zone) is unreadable; it returns `nextSince`, read off the clock before the search, an hour before the read
+began; a keyed candidate whose id, file and line an older keyless record held is listed once, whichever record comes
+first. Two test-only guards: the one-home check reads every parsed string constant of the five modules, whatever its
+quote style, and the default-record test builds twice under a clock that moves at every read, so a comparison that kept
+each build's own `writtenAt` fails every time.
+
+- **Red (code guards):** this change's `test_review_no_sweep_2692.py` copied alone into a clean detached worktree at the
+  unfixed head `900335f2`, the code left as it was there: `11 failed, 124 passed in 57.52s`. The failing nodes: five
+  written-date cases (`day-zero`, `feb-30`, `hour-25`, `date-only`, `no-zone`), both orders of
+  `test_t9_a_keyed_copy_of_a_keyless_candidate_is_listed_once`, the same-day time-cutoff test, the next-cutoff test, the
+  `2026-02-30` bad-since case, and `test_t9_no_pr_found_is_an_ok_empty_list` (the `nextSince` key).
+- **Red (test guards, by mutation in the same probe tree):** the default-record test with its comparison put back to
+  `rr.render(again) == body`: `1 failed`; `project_config.py` item 22's slug written as the single-quoted literal
+  `'reviewNoSweep'`: `test_every_module_reads_the_setting_names_from_their_one_home` `1 failed`.
+- **Restore:** the probe tree was put back with git (`checkout --` of the two mutated files), status clean.
+- **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1445 passed in 50.75s`.
+
+## G10. Review bounded pass: a keyless candidate absorbs one keyed copy only
+
+Applied at the review loop's bounded fix step. The guard: in `sweep_candidates` a keyless candidate stands for one
+finding, so it absorbs only the first keyed candidate with its id, file, line and title; a second key at that place is
+listed, the absorbed key still counts as seen (a later copy under another display id is not listed again), and a keyed
+candidate whose title differs is another finding.
+
+- **Red:** this change's `test_review_no_sweep_2692.py` copied alone into a clean detached worktree at the unfixed head
+  `6d3e493c`: `3 failed, 135 passed in 60.67s`; the failing nodes are the three new T9 tests
+  (`..._absorbs_one_keyed_copy_and_never_a_second_key`, `..._still_counts_as_seen`, `..._with_another_title_absorbs_no_keyed_candidate`).
+- **Restore:** the probe tree was put back with git (`checkout --` of the copied file), status clean.
+- **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1448 passed in 50.48s`.
+
 ## Guards with tests but no bite-proof (outside the declared set G1 to G6)
 
 The order declared G1 to G6 and a 12-run bite-proof budget, so these guards this change also adds carry a test that targets
