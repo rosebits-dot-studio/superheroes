@@ -96,6 +96,28 @@ def _break_it_interpreter_value(record):
     return ""
 
 
+def _ci_verify_ready(cwd):
+    """True only when the CI gate can stand in for a local verify command: the project's CI-verify
+    setting is the JSON boolean true and the project declares a readable CI workflow. Both are read
+    the way the round driver reads them (the setting from the core.md the storage mode selects, as
+    the calibration pin does; the workflow through the same reader the CI gate uses), so Setup lets
+    a review through only when the driver will run the CI gate. Any failure reads False."""
+    try:
+        import calibration_pin
+        import review_record
+        import review_settings
+        path = calibration_pin._mode_core(cwd)
+        if not path:
+            return False
+        got = core_md.read_project_config_value(cwd, review_settings.CI_VERIFY_SLUG, path=path)
+        if not (isinstance(got, dict) and got.get("present") is True and got.get("value") is True):
+            return False
+        kind, name = review_record._ci_workflow(cwd)
+        return kind == "declared" and bool(name)
+    except Exception:
+        return False
+
+
 def resolve(cwd, root=None):
     verify = None
     profile = None
@@ -146,6 +168,7 @@ def resolve(cwd, root=None):
     except Exception:
         overrides = {}
     configured = verify_command_configured(verify)
+    ci_verify = False if configured else _ci_verify_ready(cwd)
     if not configured:
         verify = "none"
     try:
@@ -154,10 +177,12 @@ def resolve(cwd, root=None):
         tiers = resolve_tiers({})
     return {
         "verifyCommand": verify,
-        "verifyRefusal": None if configured else {
+        # axis: with no local command, only the CI-verify setting on and a declared CI workflow lift the refusal — see bite-proof record i2692_ci_verify (H16)
+        "verifyRefusal": None if (configured or ci_verify) else {
             "reason": VERIFY_REFUSAL_REASON,
             "message": VERIFY_REFUSAL_MESSAGE,
         },
+        "ciVerify": ci_verify,
         "tiers": tiers,
         "calibrationRefusal": refusal,
         "breakItInterpreter": break_it_interpreter,

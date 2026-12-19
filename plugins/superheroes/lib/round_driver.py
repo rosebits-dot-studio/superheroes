@@ -18184,11 +18184,15 @@ class _VerifyCi(object):
 
     def tree_clean(self, cwd):
         done = self._run(["git", "diff", "HEAD", "--quiet"], cwd)
-        if done.returncode == 0:
-            return True
         if done.returncode == 1:
             return False
-        raise RuntimeError("git diff HEAD --quiet exited %s" % done.returncode)
+        if done.returncode != 0:
+            raise RuntimeError("git diff HEAD --quiet exited %s" % done.returncode)
+        # axis: an untracked, non-ignored file is uncommitted work, so the tree is not clean — see bite-proof record i2692_ci_verify (H15)
+        others = self._run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd)
+        if others.returncode != 0:
+            raise RuntimeError("git ls-files --others exited %s" % others.returncode)
+        return not others.stdout
 
     def _config(self, cwd, key):
         done = self._run(["git", "config", key], cwd)

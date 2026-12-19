@@ -710,10 +710,20 @@ def test_the_real_seam_accepts_matching_fetch_and_push_urls_of_one_repository():
 
 def test_the_real_seam_reads_a_clean_tree_from_the_diff_exit_code():
     argv = ("git", "diff", "HEAD", "--quiet")
-    assert _GitStub({argv: (0, b"")}).tree_clean("/r") is True
-    assert _GitStub({argv: (1, b"")}).tree_clean("/r") is False
+    others = ("git", "ls-files", "--others", "--exclude-standard", "-z")
+    assert _GitStub({argv: (0, b""), others: (0, b"")}).tree_clean("/r") is True
+    assert _GitStub({argv: (1, b""), others: (0, b"")}).tree_clean("/r") is False
     with pytest.raises(RuntimeError):
-        _GitStub({argv: (128, b"")}).tree_clean("/r")
+        _GitStub({argv: (128, b""), others: (0, b"")}).tree_clean("/r")
+
+
+def test_the_real_seam_reads_an_untracked_file_as_a_dirty_tree():
+    # axis: tracked files that match HEAD do not make a clean tree while an untracked, non-ignored file exists — see bite-proof record i2692_ci_verify (H15)
+    argv = ("git", "diff", "HEAD", "--quiet")
+    others = ("git", "ls-files", "--others", "--exclude-standard", "-z")
+    assert _GitStub({argv: (0, b""), others: (0, b"new.py\0")}).tree_clean("/r") is False
+    with pytest.raises(RuntimeError):
+        _GitStub({argv: (0, b""), others: (128, b"")}).tree_clean("/r")
 
 
 # =============================================================================================
