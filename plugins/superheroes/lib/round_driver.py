@@ -9233,6 +9233,39 @@ def _changed_why(finding):
     return None
 
 
+def _carried_history_only(state, finding):
+    """True when the finding's change reason is carried history, not this session's own: the one home of
+    that predicate. It holds when (i) the finding's identity key is the key of a carried row of
+    ``config["returningCarried"]``, (ii) that carried row holds no test block (the record writer keeps a
+    finding's runs but never its test block), and (iii) no round record of this session holds a
+    ``breakItRuns`` entry for that key with a non-blank ``changedWhy`` (every in-session test change goes
+    through ``cmd_break_it_change``, which appends exactly such an entry)."""
+    key = _finding_identity_key(finding)
+    carried = (state.get("config") or {}).get("returningCarried")
+    # axis: only a finding whose key a carried row holds can read its change reason as carried history — see bite-proof record i2690_seeded_rereview
+    row = next((c for c in carried if isinstance(c, dict) and _finding_identity_key(c) == key), None) \
+        if key and isinstance(carried, list) else None
+    if row is None:
+        return False
+    # axis: a carried row that holds a test block is not the record writer's shape, so its change reason is never history — see bite-proof record i2690_seeded_rereview
+    if break_it.carried_block(row)[0] is not None:
+        return False
+    rounds = state.get("rounds")
+    for record in rounds.values() if isinstance(rounds, dict) else ():
+        for run in (record.get("breakItRuns") if isinstance(record, dict) else None) or []:
+            # axis: a change reason recorded in this session (a round record entry for the key) is this session's own, never history — see bite-proof record i2690_seeded_rereview
+            if (isinstance(run, dict) and run.get("findingKey") == key
+                    and isinstance(run.get("changedWhy"), str) and run["changedWhy"].strip()):
+                return False
+    return True
+
+
+def _session_changed_why(state, finding):
+    """The change reason that belongs to THIS session: None when the finding's is carried history
+    (`_carried_history_only`), else `_changed_why`."""
+    return None if _carried_history_only(state, finding) else _changed_why(finding)
+
+
 def _audit_head(state, config):
     """The post-fix head the round audits: the fix round's recorded `fixFoldHead`, else the head the
     repository names now; None when neither can be read."""
@@ -9321,7 +9354,8 @@ def _break_it_target_facts(state, config, finding, head):
     kept = finding.get(REVIEWER_TEST_FIELD)
     if isinstance(kept, str):
         reviewer = kept
-    elif _changed_why(finding) is not None:
+    elif _session_changed_why(state, finding) is not None:
+        # axis: a change reason carried in from an earlier record is no change of this session, so a test a reviewer attaches here is the baseline — see bite-proof record i2690_seeded_rereview
         # axis: a recorded change without the kept original is never read against its own rewritten text — it has no baseline
         reviewer = None
     else:
@@ -9334,7 +9368,7 @@ def _break_it_target_facts(state, config, finding, head):
             committed = raw.decode("utf-8") if raw is not None else None
         except UnicodeDecodeError:
             committed = None
-    why = _changed_why(finding)
+    why = _session_changed_why(state, finding)
     diff_files = []
 
     def held_as(version):
@@ -10258,14 +10292,21 @@ def _audit_targets_lack_break_it_facts(state):
 def _holds_change_without_kept_original(state):
     """True when any finding the state holds records a build-session test change (`_changed_why`) and
     carries no kept `REVIEWER_TEST_FIELD`: the previous release did not keep the reviewer's original.
-    It reads every list a later test change reads or rewrites: the findings, the fix batch, the audit
-    targets, the staged `_toVerify` findings and the disposition ledger."""
-    stores = [state.get(key) for key in ("findings", "fixBatch", "_auditTargets", "_toVerify")]
+    A change reason carried in from an earlier record is no such change (`_session_changed_why`). It
+    reads every list a later test change reads or rewrites (`_reviewer_test_rows`): the findings, the
+    fix batch and its live slice and remainder, the audit targets, the staged `_toVerify` findings,
+    the carried findings held past the compile step and those under a returning audit, and the
+    disposition ledger."""
+    # axis: every list a break-it-change reads or rewrites is read here, the carried findings' two stores too — see bite-proof record i2690_seeded_rereview
+    stores = [state.get(key) for key in ("findings", "fixBatch", "_fixBatch", "_fixQueue", "_auditTargets",
+                                         "_toVerify", "_carriedToVerify")]
+    audited = state.get("_carriedAudited")
+    stores.append(list(audited.values()) if isinstance(audited, dict) else None)
     ledger, _fault = session_contract.read_disposition_ledger(state)
     stores.append(ledger)
     for rows in stores:
         for finding in rows if isinstance(rows, list) else []:
-            if (isinstance(finding, dict) and _changed_why(finding) is not None
+            if (isinstance(finding, dict) and _session_changed_why(state, finding) is not None
                     and not isinstance(finding.get(REVIEWER_TEST_FIELD), str)):
                 return True
     return False
@@ -13004,6 +13045,10 @@ def _cmd_next_locked(session_dir, config_overrides=None):
                                           "attempt": None, "outcome": "refused-fix-batch-cap",
                                           "reason": refusal.reason})
             return {"ok": False, "reason": refusal.reason, "value": refusal.value}
+        held = state.get("step")
+        # axis: a fresh session the driver would hand back is handed back at this first `next`, before any order goes out — see bite-proof record i2690_seeded_rereview
+        if _finish_saved_previous_release(state):
+            _journal_previous_release_hand_back(session_dir, "next", state, held)
     else:
         state = loaded
         if config_overrides and config_overrides.get("recordsPath") is not None:
@@ -14856,6 +14901,12 @@ def _hand_back_saved_previous_release(session_dir, cmd):
     if not _finish_saved_previous_release(state):
         return
     save_state(session_dir, state)
+    _journal_previous_release_hand_back(session_dir, cmd, state, held)
+
+
+def _journal_previous_release_hand_back(session_dir, cmd, state, held):
+    """The one home of the `previous-release-hand-back` journal row: ``held`` is the step the state held
+    before `_finish_saved_previous_release` handed it back."""
     _journal_append(session_dir, {"cmd": cmd, "phase": held if isinstance(held, str) else None,
                                   "round": state["round"], "attempt": 0,
                                   "outcome": "previous-release-hand-back"})
