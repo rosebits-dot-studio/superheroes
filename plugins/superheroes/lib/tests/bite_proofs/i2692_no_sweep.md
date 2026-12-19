@@ -254,6 +254,9 @@ verify command ran, which only a round's own verify result and `checked` lines s
   fix): `5 failed, 116 passed in 4.10s`; the failing nodes are the three break-it nodes and the two T8 settings-line tests.
 - **Restore:** the probe tree was put back with git, status clean.
 - **Green:** the same tests with the fix, inside the scoped run: `1428 passed in 52.51s`.
+- **Layer 2 (issue 2696).** With the CI-verify setting's behaviour built, the label reads `CI stands in for the verify
+  gate` again (order D reverted); the guard is unchanged: the label names the setting and never says a verify command
+  ran, and the same three tests assert it with the new label.
 
 ## G9. Review round 2 fixes: a time cutoff, a real writtenAt, one identity across record formats, tests that bite
 
