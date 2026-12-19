@@ -498,18 +498,21 @@ def test_a_later_change_in_a_new_area_against_a_floor_only_basis_reads_full(tmp_
     assert got["read"] == "full" and tokens(got)[-1] == R.WHY_NEW_AREA and got["newAreas"] == ["Customer data"]
 
 
+_COUNT, _NAMES, _SHED = R.FLOOR_TOUCHED_COUNT, R.FLOOR_TOUCHED_NAMES, R.BASIS_SHED_FIELD
+
+
 @pytest.mark.parametrize("over", [
-    {"touchedCount": True},
-    {"touchedCount": 1.0},
-    {"touchedCount": -1, "touchedNames": []},
-    {"touchedNames": [""]},
-    {"touchedNames": ["  "]},
-    {"touchedNames": ["Payments", "Payments"], "touchedCount": 2},
-    {"touchedCount": 60},
-    {"touchedNames": "Payments"},
-    {"touchedNames": [1]},
-    {"basisShed": _DROP},
-    {"basisShed": "unmatchable"},
+    {_COUNT: True},
+    {_COUNT: 1.0},
+    {_COUNT: -1, _NAMES: []},
+    {_NAMES: [""]},
+    {_NAMES: ["  "]},
+    {_NAMES: ["Payments", "Payments"], _COUNT: 2},
+    {_COUNT: 60},
+    {_NAMES: "Payments"},
+    {_NAMES: [1]},
+    {_SHED: _DROP},
+    {_SHED: "unmatchable"},
 ], ids=["bool-count", "float-count", "negative-count", "blank-name", "spaces-name", "duplicate-names",
         "area-capped-count", "names-not-a-list", "name-not-a-string", "no-basisShed", "other-basisShed"])
 def test_a_floor_only_basis_whose_names_are_malformed_or_incomplete_reads_full(tmp_path, over):
@@ -538,10 +541,26 @@ def test_the_floor_only_basis_the_record_writer_makes_reads_changed_and_without_
     assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE
 
 
-def test_the_floor_only_tag_and_fields_keep_their_posted_spelling():
-    # axis: the one shared spelling is the posted record's format, so renaming it would orphan every record already posted
-    assert (R.BASIS_SHED_FIELD, R.FLOOR_ONLY_SHED, R.FLOOR_TOUCHED_COUNT, R.FLOOR_TOUCHED_NAMES) == (
-        "basisShed", "floor-only", "touchedCount", "touchedNames")
+# A floor-only laneBasis exactly as a posted review record carries it: the JSON text a reader parses back.
+_POSTED_FLOOR_BASIS = (
+    '{"basisShed": "floor-only", "floor": null, "lane": "full", "matchedCount": 1, "proposalTaken": true,'
+    ' "source": "lane rule over the PR\'s changed files", "touchedCount": 1, "touchedNames": ["Payments"],'
+    ' "unmatchableCount": 0, "why": ["no-floor: the risk is clear and no risk area is touched"], "whyCount": 1}')
+
+
+def test_a_posted_floor_only_record_is_what_the_writer_makes_and_reads_changed(tmp_path):
+    # axis: renaming the shared tag or fields would stop the reader taking a record already posted, and stop the writer making one
+    import review_record as rr
+    posted = json.loads(_POSTED_FLOOR_BASIS)
+    bounded = {"floor": None, "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+               "why": ["no-floor: the risk is clear and no risk area is touched"],
+               "touched": [{"name": "Payments", "matched": ["src/payments/charge.py"]}], "unmatchable": []}
+    assert rr._shed_to_floor(bounded) == posted
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, basis=posted)
+    _one_line_in_app(repo)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "changed" and tokens(got) == [R.WHY_CHANGED_ONLY]
 
 
 def test_a_diff_git_cannot_produce_reads_full(tmp_path):
