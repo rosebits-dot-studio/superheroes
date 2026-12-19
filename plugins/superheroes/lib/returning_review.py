@@ -72,6 +72,13 @@ WHY_TOKENS = (WHY_NO_EARLIER, WHY_EARLIER_UNUSABLE, WHY_NOT_ANCESTOR, WHY_NOT_CO
               WHY_DIFF_UNREADABLE, WHY_OVER_BAR, WHY_UNSETTLED, WHY_NEW_AREA, WHY_RISK_UNCLEAR, WHY_BASIS_UNUSABLE, WHY_OVERLAP,
               WHY_UNCLEAR_AS_BEFORE, WHY_CHANGED_ONLY, WHY_CI_SETTLED)
 
+# The floor-only risk basis a review record sheds to under its size cap. The writer (review_record) and
+# this reader both spell its tag and fields through these names, so the two can never drift apart.
+BASIS_SHED_FIELD = "basisShed"
+FLOOR_ONLY_SHED = "floor-only"
+FLOOR_TOUCHED_COUNT = "touchedCount"
+FLOOR_TOUCHED_NAMES = "touchedNames"
+
 _SHA_RE = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 _UNCLEAR_PREFIXES = (lane_call.WHY_NOT_SET, lane_call.WHY_UNMATCHABLE, lane_call.WHY_NO_PATHS)
 _MISSING_RECORD = "review-record-missing"
@@ -252,10 +259,32 @@ def _covers_final_commit(earlier):
     return any(isinstance(row, dict) and row.get("coversFinalCommit") is True for row in reviewers)
 
 
-def _basis_areas(basis):
-    """The set of area names an earlier risk basis touched, or None when the basis cannot be read."""
-    if not isinstance(basis, dict) or basis.get("source") == "unavailable" or "touchedCount" in basis:
+def _floor_names(basis):
+    """The set of area names a floor-only basis kept, or None unless the list is whole and well formed."""
+    if basis.get(BASIS_SHED_FIELD) != FLOOR_ONLY_SHED:
         return None
+    count = basis.get(FLOOR_TOUCHED_COUNT)
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        return None
+    names = basis.get(FLOOR_TOUCHED_NAMES)
+    if not isinstance(names, list):
+        return None
+    if not all(isinstance(n, str) and n.strip() for n in names):
+        return None
+    # Axis: an area list the writer's cap cut (fewer names than the count) is never a complete list.
+    if len(set(names)) != len(names) or len(names) != count:
+        return None
+    return set(names)
+
+
+def _basis_areas(basis):
+    """The set of area names an earlier risk basis touched, or None when the basis cannot be read.
+
+    A floor-only basis (it carries ``touchedCount``) is read through the names it kept, and only when they are whole."""
+    if not isinstance(basis, dict) or basis.get("source") == "unavailable":
+        return None
+    if FLOOR_TOUCHED_COUNT in basis:
+        return _floor_names(basis)
     touched = basis.get("touched")
     if not isinstance(touched, list):
         return None
@@ -461,6 +490,11 @@ def _decide(result, repo_root, base, head, earlier, proven, git, ci_state=None):
     result["newAreas"] = sorted(delta_areas - earlier_areas)
     if result["newAreas"]:
         return _full(result, WHY_NEW_AREA, "the change touches risk area(s) the earlier review did not: %s" % ", ".join(result["newAreas"]))
+    earlier_basis = earlier.get("laneBasis")
+    # Axis: a floor-only basis cannot scope a change in an area it touched, so that reads full.
+    if isinstance(earlier_basis, dict) and earlier_basis.get(BASIS_SHED_FIELD) == FLOOR_ONLY_SHED and delta_areas & earlier_areas:
+        return _full(result, WHY_BASIS_UNUSABLE, "the earlier review's risk basis was shed to its floor, so a change in an area it touched (%s) cannot be scoped against it"
+                     % ", ".join(sorted(delta_areas & earlier_areas)))
     if _is_unclear(delta_basis["why"]):
         # Axis: an unclear risk reads full, unless the earlier review's risk was unclear as well.
         if not _is_unclear(earlier["laneBasis"].get("why")):

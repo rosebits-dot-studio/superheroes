@@ -1441,7 +1441,7 @@ def _bound_basis(basis):
         touched.append(item)
     out = dict(basis, touched=touched)
     if len(basis["touched"]) > BASIS_AREAS_MAX:
-        out["touchedCount"] = len(basis["touched"])
+        out[returning_review.FLOOR_TOUCHED_COUNT] = len(basis["touched"])
         out["matchedTotal"] = sum(len(t["matched"]) for t in basis["touched"])
     if len(basis["unmatchable"]) > cap:
         out.update(unmatchable=[_clip(u) for u in basis["unmatchable"][:cap]],
@@ -2847,33 +2847,43 @@ def _shed_why_paths(basis):
     """Step 1: the sampled paths leave the reason lines (``name (a, b, c)`` becomes ``name``)."""
     names = [t["name"] for t in basis["touched"]]
     why = [lane_call.why_line_paths_stripped(w, names) for w in basis["why"]]
-    return dict(basis, why=why, whyCount=basis.get("whyCount", len(basis["why"])), basisShed="why-paths")
+    return dict(basis, why=why, whyCount=basis.get("whyCount", len(basis["why"])),
+                **{returning_review.BASIS_SHED_FIELD: "why-paths"})
 
 
 def _shed_matched(basis):
     """Step 2: the matched path lists go; each area keeps its name and its matchedCount."""
     touched = [dict(t, matched=[], matchedCount=t.get("matchedCount", len(t["matched"])))
                for t in basis["touched"]]
-    return dict(basis, touched=touched, basisShed="matched")
+    return dict(basis, touched=touched, **{returning_review.BASIS_SHED_FIELD: "matched"})
 
 
 def _shed_unmatchable(basis):
     """Step 3: the unmatchable list goes; unmatchableCount stays."""
     return dict(basis, unmatchable=[],
                 unmatchableCount=basis.get("unmatchableCount", len(basis["unmatchable"])),
-                basisShed="unmatchable")
+                **{returning_review.BASIS_SHED_FIELD: "unmatchable"})
 
 
 def _shed_to_floor(basis):
-    """Last resort: the floor, the lane, the first reason line and the counts."""
+    """Last resort: the floor, the lane, the first reason line, the counts and the names of the areas touched."""
     out = {k: basis[k] for k in ("floor", "lane", "proposalTaken", "source") if k in basis}
     out.update(why=basis["why"][:1], whyCount=basis.get("whyCount", len(basis["why"])),
-               touchedCount=basis.get("touchedCount", len(basis["touched"])),
                matchedCount=basis["matchedTotal"] if "matchedTotal" in basis
                else sum(t.get("matchedCount", len(t["matched"])) for t in basis["touched"]),
-               unmatchableCount=basis.get("unmatchableCount", len(basis["unmatchable"])),
-               basisShed="floor-only")
+               unmatchableCount=basis.get("unmatchableCount", len(basis["unmatchable"])))
+    # The floor-only tag and fields are spelled once, in returning_review, which reads them back.
+    out[returning_review.FLOOR_TOUCHED_COUNT] = basis.get(returning_review.FLOOR_TOUCHED_COUNT, len(basis["touched"]))
+    out[returning_review.FLOOR_TOUCHED_NAMES] = [t["name"] for t in basis["touched"]]
+    out[returning_review.BASIS_SHED_FIELD] = returning_review.FLOOR_ONLY_SHED
     return out
+
+
+def _shed_floor_names(basis):
+    """The writer's very last resort, tried in ``render_plan`` only after the basis steps and the reviewer steps, and kept
+    only when the record then fits one comment: the floor-only basis without ``touchedNames``. That is the 0.53.0
+    floor-only shape, which the returning-review decider reads as unusable (full review)."""
+    return {k: v for k, v in basis.items() if k != returning_review.FLOOR_TOUCHED_NAMES}
 
 
 _SHED_STEPS = (_shed_why_paths, _shed_matched, _shed_unmatchable, _shed_to_floor)
@@ -3650,6 +3660,13 @@ def render_plan(record):
         body = single(r)
     if len(body) <= MAX_BODY_CHARS:
         return _Plan([], lambda part_ids=None: body)
+    # The area names of a floor-only basis go only when dropping them is the one thing that keeps the record in one
+    # comment, after every other step has run; a record that still does not fit goes to parts with its names.
+    basis = r.get("laneBasis")
+    if isinstance(basis, dict) and returning_review.FLOOR_TOUCHED_NAMES in basis:
+        nameless_body = single(dict(r, laneBasis=_shed_floor_names(basis)))
+        if len(nameless_body) <= MAX_BODY_CHARS:
+            return _Plan([], lambda part_ids=None, b=nameless_body: b)
     # Still over the cap after every step: the JSON text goes to part comments, never cut and never refused.
     r = _flag_redactions(r)  # the parts text and the head's summary carry the flag too
     text = _record_json(dict(r, sentSha256=_sent_sha(r)))  # same stamp as the whole record: the hash of the object the text is built from
