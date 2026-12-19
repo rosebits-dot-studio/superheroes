@@ -502,6 +502,9 @@ def test_t6_a_success_that_would_first_show_at_the_bound_is_never_read(tmp_path,
     assert out["result"] == "timeout", out
     assert ci.polls == 4
     assert "via" not in w.payload(out)
+    with open(out["outputPath"], "rb") as fh:
+        log = fh.read().decode("utf-8")
+    assert "poll 4: the bound was reached; no further poll" in log and "poll 5" not in log
 
 
 def test_t6_no_further_page_is_asked_for_once_the_bound_has_passed(tmp_path, adapters):
