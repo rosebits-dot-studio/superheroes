@@ -247,6 +247,23 @@ The two fixtures now carry a readable exact-head success beside the unreadable p
 - **H14a axis:** a read that finishes after the deadline is not used. **Neutralization:** `if answer is not None and ci.clock() > deadline:` became `if False and ...`. **Nodes:** `test_i2692_ci_deadline.py::test_ci_success_received_after_the_deadline_times_out`, `test_review_ci_verify_late_poll_2692.py::test_success_first_observed_after_the_deadline_times_out` (the review's break-it tests). **Raw red** (exit 1): `FF` / both fail on `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'timeout'` / `2 failed in 9.64s`. **Raw green:** `..` / `2 passed in 3.55s`.
 - **H14b axis:** the last sleep is cut to the bound. **Neutralization:** `ci.sleep(min(CI_VERIFY_POLL_SECONDS, deadline - now))` became `ci.sleep(CI_VERIFY_POLL_SECONDS)`. **Nodes:** `test_review_ci_verify_2692.py -k "no_run or no_ci or missing"`. **Raw red** (exit 1): `F.` / `::test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command` fails on `120 == 100` (`ciWaitSeconds`) / `1 failed, 1 passed in 1.78s`. **Raw green:** `..` / `2 passed in 1.05s`.
 
+## Review round 1 additions, third fix batch (H15-H16)
+
+**Provenance:** orchestrator-typed review fixes at the loop's `apply-fixes` step (layer 2, PR 2698, review round 1, third batch), maker family anthropic; fix commit `37757915`. Same method and wrapper as H10-H14. Restore receipt: `git status --short` in the worktree printed nothing after the last restore. Redaction: none needed.
+
+### H15 — an untracked file makes the tree dirty (`_VerifyCi.tree_clean`)
+
+- **Axis:** with tracked files matching HEAD, an untracked file that is not ignored stops the CI push.
+- **Neutralization:** `return not others.stdout` became `return True`.
+- **Nodes:** `test_review_ci_verify_untracked_2692.py::test_ci_preflight_stops_for_untracked_work` (the review's break-it test, real git), `test_review_ci_verify_2692.py::test_the_real_seam_reads_an_untracked_file_as_a_dirty_tree`.
+- **Raw red** (exit 1): `FF` / `assert True is False` and `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'unverified'` / `2 failed in 3.87s`.
+- **Raw green:** `..` / `2 passed in 2.39s`.
+
+### H16 — a CI-only project can start a review (`review_code_config.resolve`, Setup's verify block)
+
+- **H16a axis:** with no local command, the setting on and a declared workflow lift the no-command refusal. **Neutralization:** `None if (configured or ci_verify) else {` became `None if (configured or False) else {`. **Node:** `test_review_ci_verify_setup_2692.py`. **Raw red** (exit 1): `....F.......` / `::test_the_setting_with_a_declared_workflow_lifts_the_no_command_refusal` fails on `assert ({'reason': 'verify-command-required', ...} is None)` / `1 failed, 11 passed in 1.95s`. **Raw green:** `12 passed in 0.76s`.
+- **H16b axis:** Setup passes `none` on when the resolver reports the CI mode. **Neutralization:** in `skills/review-code/reference/setup.md`, `= "true" ] && [ -z "$NO_VERIFY" ]` became `= "never" ] && ...`. **Node:** same file. **Raw red** (exit 1): `.......F....` / `::test_setup_goes_on_with_none_when_the_resolver_reports_the_ci_mode` fails on `assert 1 == 0` with `review-code: the verify-command resolver did not return a result...` / `1 failed, 11 passed in 0.78s`. **Raw green:** `12 passed in 0.81s`.
+
 ## Disclosures
 
 - **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, the remote-to-API repository comparison, failed push) and the re-run ask: each has a node in the test file, none has a neutralization run here. The repository check's push-URL read (H11), the pagination read (H12a) and the readability check on a kept run (H12b) were proven in review round 1, above.
