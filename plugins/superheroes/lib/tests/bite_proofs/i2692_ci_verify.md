@@ -230,6 +230,23 @@ The two fixtures now carry a readable exact-head success beside the unreadable p
 - **H12a neutralization:** in `_ci_read_runs`, the `return None` after a page raise became `return runs` (the pages read so far). **Node:** `::test_t7_a_page_that_cannot_be_read_makes_the_poll_unreadable`. **Raw red** (exit 1): `F` / `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'unverified'` / `1 failed in 1.19s`. **Raw green:** `.` / `1 passed in 1.08s`.
 - **H12b neutralization:** in `_ci_wait`, `entries = [_ci_run_entry(run) for run in kept]` became `entries = [e for e in (_ci_run_entry(run) for run in kept) if e is not None]` (a malformed kept run dropped). **Node:** `::test_t6_a_kept_run_with_no_readable_status_is_an_unreadable_poll`. **Raw red** (exit 1): `F` / `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'unverified'` / `1 failed in 1.04s`. **Raw green:** `.` / `1 passed in 1.06s`.
 
+## Review round 1 additions, second fix batch (H13-H14)
+
+**Provenance:** orchestrator-typed review fixes at the loop's `apply-fixes` step (layer 2, PR 2698, review round 1, second batch), maker family anthropic; fix commit `ec5d74ff`. Same method and wrapper as H10-H12. Restore receipt: `git status --short` in the worktree printed nothing after the last restore. Redaction: none needed.
+
+### H13 — a CI-decided verify attempt is recorded as a run that ran (`_verify_run_row`)
+
+- **Axis:** a completed CI attempt (the driver's CI payload) lands in `rerunChecks` as `ran` with the reason `ci-passed` or `ci-failed`, never as `not-started`.
+- **Neutralization:** `if "ciWaitSeconds" in artifact and result in ("pass", "fail"):` became `if False and ...`.
+- **Nodes:** `test_review_ci_verify_2692.py -k t5`.
+- **Raw red** (exit 1): `.F.F.` / `assert [('not-starte...None, 'pass')] == [('ran', None... 'ci-passed')]` and `assert ['did not sta...id not start'] == ['failed on C...failed on CI']` / `2 failed, 3 passed in 1.60s`.
+- **Raw green:** `.....` / `5 passed in 1.56s`.
+
+### H14 — the CI wait never takes an answer past its bound (`_ci_wait`)
+
+- **H14a axis:** a read that finishes after the deadline is not used. **Neutralization:** `if answer is not None and ci.clock() > deadline:` became `if False and ...`. **Nodes:** `test_i2692_ci_deadline.py::test_ci_success_received_after_the_deadline_times_out`, `test_review_ci_verify_late_poll_2692.py::test_success_first_observed_after_the_deadline_times_out` (the review's break-it tests). **Raw red** (exit 1): `FF` / both fail on `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'timeout'` / `2 failed in 9.64s`. **Raw green:** `..` / `2 passed in 3.55s`.
+- **H14b axis:** the last sleep is cut to the bound. **Neutralization:** `ci.sleep(min(CI_VERIFY_POLL_SECONDS, deadline - now))` became `ci.sleep(CI_VERIFY_POLL_SECONDS)`. **Nodes:** `test_review_ci_verify_2692.py -k "no_run or no_ci or missing"`. **Raw red** (exit 1): `F.` / `::test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command` fails on `120 == 100` (`ciWaitSeconds`) / `1 failed, 1 passed in 1.78s`. **Raw green:** `..` / `2 passed in 1.05s`.
+
 ## Disclosures
 
 - **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, the remote-to-API repository comparison, failed push) and the re-run ask: each has a node in the test file, none has a neutralization run here. The repository check's push-URL read (H11), the pagination read (H12a) and the readability check on a kept run (H12b) were proven in review round 1, above.
