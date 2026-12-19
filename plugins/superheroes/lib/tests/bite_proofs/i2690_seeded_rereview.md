@@ -10,6 +10,11 @@ neutralizations), B5 the pre-dispatch call, B6 the I2 read in `_break_it_target_
 the helper twice in `_break_it_target_facts` (the `reviewer` choice and `why`), so it was proven as two neutralizations,
 B6a and B6b. No equivalence class is used. Each element has its own neutralization and its own red.
 
+Which head each proof ran on. B2 to B7 were proven on `1dfd7983`, the build's first head; their line numbers and the
+T2(b) test names in their captures are that head's. Review round 1 then replaced leg (iii) (finding test-001), so B1 was
+proven again, as B1a and B1b, on `54f393c3`, and its first proof is not kept. The round-1 change touched only leg (iii)
+and its helper, so the B2 to B7 neutralization sites are unchanged apart from their line numbers.
+
 How each run was made. Every neutralization is one targeted `Edit` of `round_driver.py` (a one-line change, quoted below);
 the restore is the inverse `Edit`, and the restored lines are quoted back from a `grep` of the file after the last
 restore. The detector tests were never edited between a red and its green. Command for every red:
@@ -21,66 +26,80 @@ previous_release"` ran once (run 14). Those two runs are the raw green of every 
 warning line that opens each run is left out of every capture below. Nothing here is a secret, token, private URL or
 personal detail; the only paths are pytest temp directories.
 
-## B1 — leg (iii): a round record entry for the key, in any round, is this session's own change
+## B1 — leg (iii), per copy: a change reason is history only when its run is one of the record's own runs
 
-- Guarded element and axis: `round_driver.py:9257` (the `if (isinstance(run, dict) and run.get("findingKey") == key ...`
-  test inside `_carried_history_only`). Axis: a change reason recorded in this session (a `breakItRuns` entry for the key
-  with a non-blank `changedWhy`, in any round) is never carried history, so the session is handed back as before.
-- Neutralization: `if (isinstance(run, dict) and run.get("findingKey") == key` became
-  `if (False and isinstance(run, dict) and run.get("findingKey") == key`.
-- Guarding test: `test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions[1]` and `[2]`
-  (`-k "test_t2_b_an_in_session_round_entry"`, run 2).
-- Raw red:
+Review round 1 (finding test-001) replaced the first leg (iii). That version read a round record `breakItRuns`
+entry for the key as this session's change for every copy under the key, so a fix-step rewrite of one copy
+handed the review back. The leg now reads the copy itself. The first version's proof no longer applies and is
+not kept here. B1 is proven on commit `54f393c3` as two neutralizations, one per direction, in a detached probe
+worktree (`git worktree add --detach … HEAD`), made by `Edit` and restored by the inverse `Edit`.
 
-```
-FF                                                                       [100%]
-=================================== FAILURES ===================================
-_ test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions[1] _
+- Guarded element and axis: `round_driver.py:9264`,
+  `return reason_run is not None and isinstance(history, list) and reason_run in history`. Axis: a change reason is
+  history only on a copy whose reason-bearing run is one of the carried row's own runs. A run a break-it change
+  appended to the copy is this session's change.
+- Command for both reds, run from the probe worktree:
+  `timeout 600 scripts/pinned-python -B -X pycache_prefix=<scratch>/pyc-probe -m pytest plugins/superheroes/lib/tests/test_seeded_rereview_2690.py plugins/superheroes/lib/tests/test_seeded_rereview_2690_staged_history.py -q -p no:cacheprovider --basetemp=<scratch>/bt-b1r<n>`.
+  Redaction: the scratch paths are shortened to `<scratch>`. The captures below keep the progress line, the short
+  test summary and the count; the tracebacks are left out, and each failure's assertion is named in one line.
 
-round_key = '1'
+### B1a — every copy reads as carried history
 
-    @pytest.mark.parametrize("round_key", ["1", "2"])
-    def test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions(round_key):
-        # axis: leg (iii) — a round record entry for the key with a changedWhy, in any round, is this session's own change
-        rounds = {"1": {}, "2": {}}
-        rounds[round_key] = {"breakItRuns": [{"findingKey": KEY, "changedWhy": "the draft missed an import"}]}
-        state = _state(carried=[_writer_shaped(KEY)], rounds=rounds, findings=[_writer_shaped(KEY)])
->       assert RD._holds_change_without_kept_original(state) is True
-E       AssertionError: assert False is True
-E        +  where False = <function _holds_change_without_kept_original at 0x7f9803d31d00>({'schemaVersion': 5, 'sessionGeneration': 7, 'config': {'leg': 'code', 'panel': False, 'code': True, 'vendors': ['claude', 'codex'], ...}, 'round': 1, ...})
-E        +    where <function _holds_change_without_kept_original at 0x7f9803d31d00> = RD._holds_change_without_kept_original
-
-/home/user/superheroes/.claude/worktrees/b2690/plugins/superheroes/lib/tests/test_seeded_rereview_2690.py:141: AssertionError
-_ test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions[2] _
-
-round_key = '2'
-
-    @pytest.mark.parametrize("round_key", ["1", "2"])
-    def test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions(round_key):
-        # axis: leg (iii) — a round record entry for the key with a changedWhy, in any round, is this session's own change
-        rounds = {"1": {}, "2": {}}
-        rounds[round_key] = {"breakItRuns": [{"findingKey": KEY, "changedWhy": "the draft missed an import"}]}
-        state = _state(carried=[_writer_shaped(KEY)], rounds=rounds, findings=[_writer_shaped(KEY)])
->       assert RD._holds_change_without_kept_original(state) is True
-E       AssertionError: assert False is True
-E        +  where False = <function _holds_change_without_kept_original at 0x7f9803d31d00>({'schemaVersion': 5, 'sessionGeneration': 7, 'config': {'leg': 'code', 'panel': False, 'code': True, 'vendors': ['claude', 'codex'], ...}, 'round': 1, ...})
-E        +    where <function _holds_change_without_kept_original at 0x7f9803d31d00> = RD._holds_change_without_kept_original
-
-/home/user/superheroes/.claude/worktrees/b2690/plugins/superheroes/lib/tests/test_seeded_rereview_2690.py:141: AssertionError
-=========================== short test summary info ============================
-FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions[1]
-FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions[2]
-2 failed, 18 deselected in 2.36s
-```
-
-- Restore: inverse edit, `if (False and isinstance(run, dict) ...` back to `if (isinstance(run, dict) ...`.
-- Restore receipt (the restored line, read back by `grep`, `round_driver.py:9257`):
+- Neutralization: `and reason_run in history` became `and True`.
+- Raw red (3 failed):
 
 ```
-            if (isinstance(run, dict) and run.get("findingKey") == key
+...F......F.......F.....                                                 [100%]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_run_this_copy_holds_beyond_the_record_makes_the_change_reason_this_sessions
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_rewritten_copy_with_its_original_kept_beside_a_staged_copy_holding_history_is_not_handed_back
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t3_a_test_a_reviewer_attaches_to_a_carried_finding_here_is_its_baseline
+3 failed, 21 passed in 5.42s
 ```
 
-- Raw green: runs 13 and 14 (below).
+  The first two failed on `assert None == '<the in-session reason>'`; T3 failed on `'same' == 'changed-unexplained'`.
+
+### B1b — no copy reads as carried history
+
+- Neutralization: `and reason_run in history` became `and False`.
+- Raw red (13 failed):
+
+```
+FFF.FFFFFFF.......F...FF                                                 [100%]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t1_a_writer_shaped_carried_finding_with_a_recorded_change_reason_runs_to_a_real_terminal[changed]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t1_a_writer_shaped_carried_finding_with_a_recorded_change_reason_runs_to_a_real_terminal[full]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_a_carried_key_with_no_block_and_no_in_session_entry_is_not_counted
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone[1-same-key]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone[1-blank]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone[1-other-key]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone[2-same-key]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone[2-blank]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone[2-other-key]
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t2_b_a_rewritten_copy_with_its_original_kept_beside_a_staged_copy_holding_history_is_not_handed_back
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t3_a_test_a_reviewer_attaches_to_a_carried_finding_here_is_its_baseline
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t6_a_0_53_0_record_with_a_recorded_change_reason_loads_unchanged_and_the_session_goes_on
+FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690_staged_history.py::test_fix_step_rewrite_keeps_a_carried_finding_in_review
+13 failed, 11 passed in 5.22s
+```
+
+  T1 and T6 reached `terminal` where they expect the scoped finder or the panel; the T2(b) round-entry cases and the
+  staged copy read the record's reason as this session's; the staged-history test reached `terminal` before
+  `apply-fixes`.
+
+### The reviewer's break-it test on the first leg (iii)
+
+`test_seeded_rereview_2690_staged_history.py` is the test role's break-it test for test-001, committed byte for byte
+(sha256 `684023f4d7b2cfc594d829b886acd029b694a269719edc4c6c59ac984455d521`). The driver ran it on `1dfd7983`, the
+head with the first leg (iii): outcome `failed`, exit 1, `1 failed in 2.72s`, on
+`AssertionError: {'ok': True, 'action': 'terminal', …}` / `assert (True and 'terminal' == 'apply-fixes'`.
+
+- Restore: the inverse `Edit` after each red. `git status --porcelain` in the probe worktree printed nothing after the
+  last restore. The restored line, read back:
+
+```
+    return reason_run is not None and isinstance(history, list) and reason_run in history
+```
+
+- Raw green: the post-fix runs (below).
 
 ## B2 — leg (ii): a carried row that holds a test block is not the record writer's shape
 
@@ -554,7 +573,7 @@ FAILED plugins/superheroes/lib/tests/test_seeded_rereview_2690.py::test_t1_a_wri
 
 - Raw green: runs 13 and 14 (below).
 
-## Raw green (batched, after the last restore, on the final tree)
+## Raw green on `1dfd7983` (batched, after the last restore of B2 to B7)
 
 After the last restore, a `grep` of `round_driver.py` for `False and `, `stores.append(None)` and `_changed_why(finding)`
 found no neutralization left (the only `_changed_why(finding)` is the helper's own `else` arm at line 9266).
@@ -576,13 +595,25 @@ Run 14 (`test_round_driver.py -k "generation or previous_release"`):
 15 passed, 417 deselected in 3.10s
 ```
 
+## Raw green on `54f393c3` (after the B1a and B1b restores)
+
+Run from the build worktree, with `-n auto`, over the new file, the reviewer's break-it test file, and the six
+sibling suites (`test_c1l11b_carried_findings.py`, `test_c1l11b_returning_session.py`,
+`test_c1l11f_wo_b_break_it_baseline.py`, `test_break_it_change_fix_step_2460.py`, `test_c1l10_audit_checks.py`,
+`test_round_driver.py`):
+
+```
+642 passed in 30.38s
+```
+
 ## Not covered by a dedicated neutralization
 
 - The `isinstance(carried, list)` and `key` guards of the row lookup in `_carried_history_only`, and the
   `isinstance(rounds, dict)` / `isinstance(record, dict)` / `isinstance(run, dict)` shape guards: no dedicated red run.
   They fail closed (a malformed shape reads "not history", which hands back as before); the nearest guards are T2(c) and
   T2(d).
-- The blank-`changedWhy` and other-key controls of T2(b) (`test_t2_b_an_entry_with_no_reason_or_for_another_key_leaves_the_history_alone`)
-  guard the `.strip()` and the key equality in leg (iii); they have no dedicated red run here.
+- The `reason_run is not None` and `isinstance(history, list)` guards of leg (iii): no dedicated red run. A finding
+  with no change reason reads as not history and has no reason to hand back; a malformed run list reads as not
+  history, which hands back as before.
 - T5 and T6 are controls (the unchanged first order, the unchanged record read); they have no neutralization and are not
   claimed as detectors of the change.
