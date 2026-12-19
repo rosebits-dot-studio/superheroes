@@ -777,12 +777,14 @@ def _part_fault(p):
 
 def _run_fault(run):
     """Where one command run is malformed, as a path suffix, else None: a status, an exit code (an int when it
-    ran, else null), the output and a reason."""
+    ran, null when CI decided it or it did not run), the output and a reason."""
     if not isinstance(run, dict):
         return ""
     if run.get("status") not in RUN_STATUSES:
         return ".status"
-    if not (_is_int(run.get("exitCode")) if run["status"] == "ran" else run.get("exitCode") is None):
+    on_ci = run["status"] == "ran" and run.get("reason") in review_settings.CI_RUN_REASONS
+    if not (_is_int(run.get("exitCode")) if run["status"] == "ran" and not on_ci
+            else run.get("exitCode") is None):
         return ".exitCode"
     if not isinstance(run.get("output"), str):
         return ".output"
@@ -3204,6 +3206,11 @@ _TRANSIT_REDACTED_REASON = "transit-redacted"
 
 
 def _run_result(run):
+    # axis: a run CI decided reads as CI's answer, never as an exit code it does not have — see bite-proof record i2692_ci_verify (H13)
+    if run.get("status") == "ran" and run.get("reason") == review_settings.CI_RUN_PASSED:
+        return "passed on CI"
+    if run.get("status") == "ran" and run.get("reason") == review_settings.CI_RUN_FAILED:
+        return "failed on CI"
     if run.get("status") == "ran":
         return "passed" if run.get("exitCode") == 0 else f"failed (exit {run.get('exitCode')})"
     # axis: a test never run because transit redaction damaged it reads as that, not as a run that failed to start — see bite-proof record wo_a_2284_transit_redacted

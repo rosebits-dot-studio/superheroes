@@ -8374,13 +8374,19 @@ def _verify_run_output(artifact):
 
 
 def _verify_run_row(artifact):
-    """One verify run as the review record's run shape: ran with its exit code, timed out, or not
-    started (the reason names the result token)."""
+    """One verify run as the review record's run shape: ran with its exit code, ran on CI (no exit
+    code; the reason says CI passed or failed), timed out, or not started (the reason names the
+    result token)."""
     result = artifact.get("result")
     exit_code = artifact.get("exitCode")
     if result == "timeout":
         return {"status": "timed-out", "exitCode": None, "output": _verify_run_output(artifact),
                 "reason": "timeout"}
+    # axis: a CI attempt that completed (the driver's CI payload, `ciWaitSeconds` present) is a run that ran, never one that did not start — see bite-proof record i2692_ci_verify (H13)
+    if "ciWaitSeconds" in artifact and result in ("pass", "fail"):
+        return {"status": "ran", "exitCode": None, "output": _verify_run_output(artifact),
+                "reason": (review_settings.CI_RUN_PASSED if result == "pass"
+                           else review_settings.CI_RUN_FAILED)}
     if isinstance(exit_code, int) and not isinstance(exit_code, bool):
         return {"status": "ran", "exitCode": exit_code, "output": _verify_run_output(artifact),
                 "reason": None}
@@ -18394,6 +18400,10 @@ def _ci_wait(ci, cwd, claim, timeout, start, log, found):
     while True:
         polls += 1
         answer = _ci_read_runs(ci, cwd, sha)
+        # axis: a read that finishes after the bound is never used, so no pass or fail is taken past the deadline — see bite-proof record i2692_ci_verify (H14)
+        if answer is not None and ci.clock() > deadline:
+            log.append("poll %d: the read finished after the bound; not used" % polls)
+            return "timeout" if found["runs"] else "unverified"
         if answer is None:
             log.append("poll %d: the runs could not be read" % polls)
         else:
@@ -18412,9 +18422,11 @@ def _ci_wait(ci, cwd, claim, timeout, start, log, found):
                 if decided is not None:
                     return decided
         # axis: the wait ends at the bound with no pass — pending runs are a timeout, no run or an unreadable answer is unverified — see bite-proof record i2692_ci_verify
-        if ci.clock() >= deadline:
+        now = ci.clock()
+        if now >= deadline:
             return "timeout" if found["runs"] else "unverified"
-        ci.sleep(CI_VERIFY_POLL_SECONDS)
+        # axis: the wait before the next poll never runs past the bound — see bite-proof record i2692_ci_verify (H14)
+        ci.sleep(min(CI_VERIFY_POLL_SECONDS, deadline - now))
 
 
 def _ci_verdict(ci, cwd, claim, timeout, start, log, found):

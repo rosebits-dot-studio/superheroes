@@ -363,7 +363,15 @@ def test_t5_the_rerun_asks_for_the_failed_run_only_and_waits_for_its_second_atte
                                  {"id": 12, "attempt": 2, "conclusion": "success"}]
     assert payload["ciWaitSeconds"] == 60
     assert w.advance()["ok"] is True
-    assert w.round_row()["rerunChecks"][-1]["decision"] == "went-on"
+    entry = w.round_row()["rerunChecks"][-1]
+    assert entry["decision"] == "went-on"
+    # axis: both completed CI attempts are recorded as runs that ran, and the record reads them as CI's answers — see bite-proof record i2692_ci_verify (H13)
+    import review_record
+    assert [(r["status"], r["exitCode"], r["reason"]) for r in entry["runs"]] == [
+        ("ran", None, "ci-failed"), ("ran", None, "ci-passed")]
+    assert all(review_record._run_fault(r) is None for r in entry["runs"])
+    assert [review_record._run_result(r) for r in entry["runs"]] == ["failed on CI", "passed on CI"]
+    assert all(r["output"] for r in entry["runs"])
     assert w.round_row().get("verifyResult") == "pass"
     assert w.state().get("terminal") != "halted" and "verify-fail" not in w.kinds()
 
@@ -378,6 +386,9 @@ def test_t5_a_second_attempt_that_fails_halts(tmp_path, adapters):
     assert folded["ok"] is True and folded.get("terminal") == "halted", folded
     assert w.state()["terminal"] == "halted" and "verify-fail" in w.kinds()
     assert w.round_row()["rerunChecks"][-1]["decision"] == "failed"
+    import review_record
+    assert [review_record._run_result(r) for r in w.round_row()["rerunChecks"][-1]["runs"]] == [
+        "failed on CI", "failed on CI"]
 
 
 def test_t5_a_refused_ask_is_logged_and_the_wait_goes_on(tmp_path, adapters):
@@ -418,7 +429,8 @@ def test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command(tmp_
     out = w.verb(ci, timeout=100)
     assert out["result"] == "unverified", out
     payload = w.payload(out)
-    assert "ciRuns" not in payload and "via" not in payload and payload["ciWaitSeconds"] == 120
+    # the last wait is clamped to the bound: polls at 0, 30, 60, 90 and 100, never at 120
+    assert "ciRuns" not in payload and "via" not in payload and payload["ciWaitSeconds"] == 100
     assert ci.polls == 5
     folded = w.advance()
     assert folded["ok"] is True and folded.get("terminal") == "halted", folded
