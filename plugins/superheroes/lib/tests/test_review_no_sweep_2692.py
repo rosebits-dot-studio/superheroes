@@ -576,6 +576,35 @@ def test_t9_a_keyed_copy_of_a_keyless_candidate_is_listed_once(order):
     assert out["ok"] is True and [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "a" * 40)]
 
 
+def test_t9_an_older_keyless_candidate_absorbs_one_keyed_copy_and_never_a_second_key():
+    # axis: a keyless candidate stands for one finding, so it absorbs only the first keyed copy at its place; a second key there is listed
+    keyless = _cand("F-1", file="a.py", line=1)
+    k1, k2 = dict(keyless, findingKey="rk-aaa"), dict(keyless, findingKey="rk-bbb")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [keyless]), _record("u2", "b" * 40, [k1, k2]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert out["ok"] is True
+    assert [(c["findingKey"], c["recordCommit"]) for c in out["candidates"]] == [(None, "a" * 40), ("rk-bbb", "b" * 40)]
+
+
+def test_t9_a_keyed_copy_absorbed_by_a_keyless_candidate_still_counts_as_seen():
+    # a third record with the absorbed key, under another display id, is the same finding and is not listed again
+    keyless = _cand("F-1", file="a.py", line=1)
+    keyed = dict(keyless, findingKey="rk-aaa")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [keyless]), _record("u2", "b" * 40, [keyed]),
+                                       _record("u3", "c" * 40, [dict(keyed, id="F-2")]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert [(c["id"], c["recordCommit"]) for c in out["candidates"]] == [("F-1", "a" * 40)]
+
+
+def test_t9_a_keyless_candidate_with_another_title_absorbs_no_keyed_candidate():
+    # the finding identity reads the title, so a keyed candidate whose title differs is another finding
+    keyless = _cand("F-1", file="a.py", line=1, title="Retry without a cap")
+    keyed = dict(keyless, findingKey="rk-aaa", title="Retry that swallows the error")
+    world = _World([_page(5)], {5: _ok(_record("u1", "a" * 40, [keyless]), _record("u2", "b" * 40, [keyed]))})
+    out = rr.sweep_candidates("o/r", None, world.readers())
+    assert [c["findingKey"] for c in out["candidates"]] == [None, "rk-aaa"]
+
+
 def test_t9_two_keyed_candidates_at_one_place_with_different_keys_are_both_kept():
     a = _cand("F-1", findingKey="rk-aaa", file="a.py", line=1)
     b = dict(a, findingKey="rk-bbb")

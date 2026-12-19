@@ -4240,8 +4240,10 @@ def sweep_candidates(repo, since=None, readers=None):
     """The sweep candidates the no-sweep reviews of `repo` recorded: one issue search for the record heading, then every
     record on each PR found read, each record's `sweepCandidates` kept linked to its PR and the record's final commit
     (`finalCommit.sha`), deduplicated per PR and searchDescription, the first seen kept: the identity is the
-    candidate's record-safe `findingKey`, or its (id, file, line) when it carries none, never the display id alone, and
-    a keyed candidate whose (id, file, line) an older keyless record already held is that same candidate.
+    candidate's record-safe `findingKey`, or its (id, file, line) when it carries none, never the display id alone. A
+    keyless candidate stands for one finding: the first keyed candidate with its id, file, line and title is its copy
+    and is not listed again, a further key at that place is listed, and a keyless candidate a keyed one already
+    listed is not listed again.
     With `since` (a date, read as its midnight UTC, or a `YYYY-MM-DDTHH:MM:SSZ` time), only records written at or after
     it (`writtenAt`) give candidates, so a later update to a PR does not bring back what an earlier record held; a
     candidate-holding record whose `writtenAt` is not a real time is unreadable. `nextSince` is the cutoff the next
@@ -4259,7 +4261,9 @@ def sweep_candidates(repo, since=None, readers=None):
         next_since = (rd["now"]() - SWEEP_CUTOFF_MARGIN).strftime(_STAMP)
         query = f'repo:{repo} is:pr "{SWEEP_NOT_RUN_HEADING}" in:comments' + (f" updated:>={since[:10]}" if since else "")
         prs = _search_prs(rd, query)
-        candidates, unreadable, seen, keyless = [], [], set(), set()
+        # keyed: (pr, findingKey, searchDescription) seen; keyless_places: the keyless candidates' places (pr, id, file,
+        # line, searchDescription) listed; keyless: each listed keyless candidate's place and title -> the one key it absorbed
+        candidates, unreadable, keyed, keyed_aliases, keyless_places, keyless = [], [], set(), set(), set(), {}
         for pr in prs:
             got = rd["read_all"](pr, repo)
             if not (isinstance(got, dict) and got.get("ok") is True and isinstance(got.get("records"), list)):
@@ -4293,18 +4297,23 @@ def sweep_candidates(repo, since=None, readers=None):
                 for c in held:
                     # axis: the identity is the record-safe findingKey, never a display id that can repeat across reviews — see bite-proof record i2692_no_sweep
                     fk = c.get("findingKey")
-                    alias = (pr, "place", c["id"], c["file"], c["line"], c["searchDescription"])
-                    # axis: a keyed copy of a candidate an older keyless record held is the same candidate, listed once — see bite-proof record i2692_no_sweep
+                    place = (pr, c["id"], c["file"], c["line"], c["searchDescription"])
+                    alias = place + (c["title"],)
                     if fk:
-                        key = (pr, "key", fk, c["searchDescription"])
-                        if key in seen or alias in keyless:
+                        key = (pr, fk, c["searchDescription"])
+                        if key in keyed:
                             continue
-                        seen.add(key)
+                        keyed.add(key)
+                        keyed_aliases.add(alias)
+                        # axis: a keyless candidate stands for one finding, so it absorbs only the first keyed copy at its place; a second key there is listed — see bite-proof record i2692_no_sweep
+                        if keyless.get(alias, False) is None:
+                            keyless[alias] = fk
+                            continue
                     else:
-                        if alias in seen:
+                        if place in keyless_places or alias in keyed_aliases:
                             continue
-                        keyless.add(alias)
-                    seen.add(alias)
+                        keyless_places.add(place)
+                        keyless[alias] = None
                     candidates.append({"pr": pr, "id": c["id"], "findingKey": c.get("findingKey"), "severity": c["severity"],
                                        "searchDescription": c["searchDescription"], "title": c["title"],
                                        "file": c["file"], "line": c["line"], "sweepId": c["sweepId"],

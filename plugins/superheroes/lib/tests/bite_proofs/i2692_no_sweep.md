@@ -277,6 +277,19 @@ each build's own `writtenAt` fails every time.
 - **Restore:** the probe tree was put back with git (`checkout --` of the two mutated files), status clean.
 - **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1445 passed in 50.75s`.
 
+## G10. Review bounded pass: a keyless candidate absorbs one keyed copy only
+
+Applied at the review loop's bounded fix step. The guard: in `sweep_candidates` a keyless candidate stands for one
+finding, so it absorbs only the first keyed candidate with its id, file, line and title; a second key at that place is
+listed, the absorbed key still counts as seen (a later copy under another display id is not listed again), and a keyed
+candidate whose title differs is another finding.
+
+- **Red:** this change's `test_review_no_sweep_2692.py` copied alone into a clean detached worktree at the unfixed head
+  `6d3e493c`: `3 failed, 135 passed in 60.67s`; the failing nodes are the three new T9 tests
+  (`..._absorbs_one_keyed_copy_and_never_a_second_key`, `..._still_counts_as_seen`, `..._with_another_title_absorbs_no_keyed_candidate`).
+- **Restore:** the probe tree was put back with git (`checkout --` of the copied file), status clean.
+- **Green:** the same tests with the fix, in the build worktree, inside the scoped run: `1448 passed in 50.48s`.
+
 ## Guards with tests but no bite-proof (outside the declared set G1 to G6)
 
 The order declared G1 to G6 and a 12-run bite-proof budget, so these guards this change also adds carry a test that targets
