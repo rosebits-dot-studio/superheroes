@@ -109,12 +109,12 @@ def _item_by_slug(payload, slug):
 
 
 def test_registry_has_every_item_in_order():
-    assert len(PC.ITEMS) == 19
+    assert len(PC.ITEMS) == 21
     # axis: no two registry items share a configuration-item number, so a merge that lands two items on one number fails here
     numbers = [item["number"] for item in PC.ITEMS]
     duplicates = sorted({n for n in numbers if numbers.count(n) > 1})
     assert len(set(numbers)) == len(numbers), "registry items share a number: %s" % duplicates
-    assert [item["number"] for item in PC.ITEMS] == [1, 2, 5, 6, 7, 8, 9, 10, 14, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21]
+    assert [item["number"] for item in PC.ITEMS] == [1, 2, 5, 6, 7, 8, 9, 10, 14, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     assert [item["slug"] for item in PC.ITEMS] == [
         "severityLadder",
         "p0Definition",
@@ -135,29 +135,33 @@ def test_registry_has_every_item_in_order():
         "cloudDependencyHook",
         "duplicationSkip",
         "advisorIssues",
+        "reviewNoSweep",
+        "reviewCiVerify",
     ]
 
 
 def test_the_items_carrying_a_plugin_default():
-    # axis: exactly four items carry a plugin default — wo_b_1276_default-count
+    # axis: exactly six items carry a plugin default — wo_b_1276_default-count
     defaulted = [item for item in PC.ITEMS if item["plugin_default"] is not None]
-    assert len(defaulted) == 4
+    assert len(defaulted) == 6
     assert {item["slug"] for item in defaulted} == {
         "conditionWindows",
         "keepOrRetireReporting",
         "guardianStaleness",
         "cloudBuilds",
+        "reviewNoSweep",
+        "reviewCiVerify",
     }
 
 
 def test_view_lists_every_item_unstamped_profile(tmp_path):
     repo, store = _setup_repo(tmp_path, unstamped=True)
     got = PC.view(repo, root=store)
-    assert len(got["items"]) == 19
+    assert len(got["items"]) == 21
     assert [item["slug"] for item in got["items"]] == [item["slug"] for item in PC.ITEMS]
     plugin_default = [item for item in got["items"] if item["source"] == "plugin-default"]
     unset = [item for item in got["items"] if item["source"] == "unset"]
-    assert len(plugin_default) == 4
+    assert len(plugin_default) == 6
     assert len(unset) == 15
 
 
@@ -409,7 +413,7 @@ def test_cli_view(tmp_path, capsys):
     rc = PC.main(["view", "--cwd", repo, "--root", store])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert len(payload["items"]) == 19
+    assert len(payload["items"]) == 21
 
 
 def test_cli_get_and_set(tmp_path, capsys, monkeypatch):
