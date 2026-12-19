@@ -2865,10 +2865,11 @@ def _shed_unmatchable(basis):
 
 
 def _shed_to_floor(basis):
-    """Last resort: the floor, the lane, the first reason line and the counts."""
+    """Last resort: the floor, the lane, the first reason line, the counts and the names of the areas touched."""
     out = {k: basis[k] for k in ("floor", "lane", "proposalTaken", "source") if k in basis}
     out.update(why=basis["why"][:1], whyCount=basis.get("whyCount", len(basis["why"])),
                touchedCount=basis.get("touchedCount", len(basis["touched"])),
+               touchedNames=[t["name"] for t in basis["touched"]],
                matchedCount=basis["matchedTotal"] if "matchedTotal" in basis
                else sum(t.get("matchedCount", len(t["matched"])) for t in basis["touched"]),
                unmatchableCount=basis.get("unmatchableCount", len(basis["unmatchable"])),
@@ -2876,7 +2877,13 @@ def _shed_to_floor(basis):
     return out
 
 
-_SHED_STEPS = (_shed_why_paths, _shed_matched, _shed_unmatchable, _shed_to_floor)
+def _shed_floor_names(basis):
+    """The very last resort, for a record whose area names alone still overflow the cap: the floor-only basis without
+    ``touchedNames``. That is the 0.53.0 floor-only shape, which the returning-review decider reads as unusable (full review)."""
+    return {k: v for k, v in basis.items() if k != "touchedNames"}
+
+
+_SHED_STEPS = (_shed_why_paths, _shed_matched, _shed_unmatchable, _shed_to_floor, _shed_floor_names)
 
 _KEPT_OBSERVATION = ("read", "toolCalls")
 

@@ -2047,6 +2047,35 @@ def test_a_floor_only_basis_counts_the_matched_paths_of_the_areas_the_area_cap_c
     assert shed["basisShed"] == "floor-only" and shed["touchedCount"] == 60 and shed["matchedCount"] == 120
 
 
+def test_a_floor_only_basis_keeps_its_area_names_at_the_size_limit_and_drops_them_one_char_under(tmp_path, monkeypatch):
+    # axis: the floor-only basis keeps the names of the areas it touched while the record fits, and drops them as the very last step
+    areas = [dict(PAYMENTS, name="Area%02d" % n, covers=["src/area%02d/*" % n]) for n in range(3)]
+    repo = risk_repo(tmp_path, areas=areas)
+    fake = Fake()
+    fake.changed = ["src/area%02d/f%d.py" % (n, i) for n in range(3) for i in range(4)]
+    rec = build(account(repoRoot=repo), fake)
+    step3 = rr._shed_unmatchable(rr._shed_matched(rr._shed_why_paths(rec["laneBasis"])))
+    floor_body = rr.render(dict(rec, laneBasis=rr._shed_to_floor(step3)))
+    step3_body = rr.render(dict(rec, laneBasis=step3))
+    assert len(step3_body) > len(floor_body)
+
+    def parsed(body):
+        return json.loads(body.split("```json\n", 1)[1].rsplit("\n```", 1)[0])["laneBasis"]
+
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(floor_body))
+    at_limit = rr.render(rec)
+    assert len(at_limit) == len(floor_body)
+    kept = parsed(at_limit)
+    assert kept["basisShed"] == "floor-only" and kept["touchedCount"] == 3
+    assert kept["touchedNames"] == ["Area00", "Area01", "Area02"]
+
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(floor_body) - 1)
+    under = rr.render(rec)
+    assert len(under) <= len(floor_body) - 1
+    dropped = parsed(under)
+    assert dropped["basisShed"] == "floor-only" and dropped["touchedCount"] == 3 and "touchedNames" not in dropped
+
+
 def _head_moving_readers(heads):
     """Readers whose pr_meta returns the given heads in turn (the last one repeats)."""
     fake, seen = Fake(), []
