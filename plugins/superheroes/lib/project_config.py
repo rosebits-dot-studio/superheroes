@@ -42,6 +42,8 @@ REASON_DEPENDENCY_HOOK_UNWRITABLE = "dependency-hook-unwritable"
 MATERIAL_LINE_SLUG = "materialConsequenceLine"
 CLOUD_BUILDS_SLUG = "cloudBuilds"
 CI_WORKFLOW_SLUG = "ciWorkflow"
+REVIEW_NO_SWEEP_SLUG = "reviewNoSweep"
+REVIEW_CI_VERIFY_SLUG = "reviewCiVerify"
 CLOUD_SETUP_COMMANDS_SLUG = "cloudSetupCommands"
 CLOUD_SETUP_INPUTS_SLUG = "cloudSetupInputs"
 CLOUD_DEPENDENCY_HOOK_SLUG = "cloudDependencyHook"
@@ -223,6 +225,22 @@ ITEMS = (
         "home": HOME_PROJECT_CONFIGURATION,
         "shape": "advisorIssues",
         "plugin_default": None,
+    },
+    {
+        "number": 22,
+        "slug": "reviewNoSweep",
+        "name": "Review: skip the repository sweep",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "boolean",
+        "plugin_default": False,
+    },
+    {
+        "number": 23,
+        "slug": "reviewCiVerify",
+        "name": "Review: CI stands in for the verify gate",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "boolean",
+        "plugin_default": False,
     },
 )
 

@@ -32,6 +32,12 @@ REASON_ABSENT = "absent"
 REASON_NO_SESSION_FOLDER = "no-session-folder"
 REASON_UNREADABLE = "unreadable"
 _PREFIX = "calibration-pin: "
+REVIEW_SETTINGS_KEY = "reviewSettings"
+NO_SWEEP = "noSweep"
+CI_VERIFY = "ciVerify"
+# pin field -> the project_config registry slug it reads (a test pins these to project_config's own constants);
+# the slugs are spelled here so this module does not import project_config and its guardian_sweep chain
+_SETTING_SLUGS = ((NO_SWEEP, "reviewNoSweep"), (CI_VERIFY, "reviewCiVerify"))
 
 
 def load(session_dir):
@@ -121,6 +127,42 @@ def _derive(repo_root, core):
     return risk, prefs, {"storage": "store", "text": text, "provenance": prov, "failure": failure}
 
 
+def _review_settings(repo_root, core):
+    """The review settings stored as JSON ``true`` in the core entry's copy, as ``{field: True}`` (only the on ones).
+
+    Read from the pinned copy only; an entry with no ``path`` reads nothing. Any value but the JSON boolean
+    ``true``, and any failure, reads off. Never raises."""
+    on = {}
+    try:
+        path = core.get("path")
+        if not path:
+            return on
+        for field, slug in _SETTING_SLUGS:
+            try:
+                got = core_md.read_project_config_value(repo_root, slug, path=path)
+                # axis: only the JSON boolean true turns a review setting on, never a truthy string or number
+                if isinstance(got, dict) and got.get("present") is True and got.get("value") is True:
+                    on[field] = True
+            except Exception:
+                continue
+    except Exception:
+        return {}
+    return on
+
+
+def review_setting(pin, field):
+    """True only when ``pin`` is a dict whose ``reviewSettings`` is a dict whose ``field`` value is JSON ``true``.
+
+    The one place later code reads a review setting from a pin; every other input reads False."""
+    try:
+        if not isinstance(pin, dict):
+            return False
+        settings = pin.get(REVIEW_SETTINGS_KEY)
+        return isinstance(settings, dict) and settings.get(field) is True
+    except Exception:
+        return False
+
+
 def overlay_residuals(sources, residuals):
     """``sources`` (a ``finding_outcomes.decision_sources`` result) with a store-mode pinned residual read in
     place of the live one; unchanged when ``residuals`` is not a store-mode pin. The one home of the overlay:
@@ -172,6 +214,10 @@ def capture(repo_root, session_dir):
         risk, prefs, residuals = _derive(repo_root, files[LABEL_CORE] if mode_core else _absent(refusal))
         pin = {"schema": SCHEMA, "repoRoot": repo_root, "rootRefusal": refusal, "files": files,
                "riskAreas": risk, "enginePrefs": prefs, "residuals": residuals}
+        # a project that stores neither setting as true gets no key at all, so its pin is today's pin
+        settings = _review_settings(repo_root, files[LABEL_CORE]) if mode_core else {}
+        if settings:
+            pin[REVIEW_SETTINGS_KEY] = settings
         try:
             _write_manifest(session_dir, pin)
         except Exception:
