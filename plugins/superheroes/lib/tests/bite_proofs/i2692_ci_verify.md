@@ -302,6 +302,24 @@ The two fixtures now carry a readable exact-head success beside the unreadable p
 - **Raw red** (exit 1): `.F` / `[seat]` fails on `At index 0 diff: ('not-started', None, 'fail') != ('ran', None, 'ci-failed')` / `1 failed, 1 passed in 1.04s`.
 - **Raw green:** `2 passed in 0.92s`.
 
+## Review round 3 additions, the bounded fix (H21-H22)
+
+**Provenance:** orchestrator-typed review fix at the loop's bounded `apply-fixes` step (layer 2, PR 2698, review round 3), maker family anthropic; fix commit `d60e5950`. Same method and wrapper as above. Restore receipt: `git status --short` in the worktree printed nothing after the last restore. Redaction: none needed. H19c's whole-second expectations (`7`, and `1` once the bound had passed) were proven on the earlier rounding; the cap now keeps fractions and refuses a request once no time is left (H21).
+
+### H21 — a page request gets exactly the time left, and none starts once it is gone (`_VerifyCi._read_timeout`)
+
+- **H21a axis:** no page request starts once the bound has passed. **Neutralization:** `if left <= 0:` became `if False:`. **Node:** `test_review_ci_verify_2692.py -k "real_seam_starts_no_page_request or page_request_no_more_time"`. **Raw red** (exit 1): `.....FF` / `::test_the_real_seam_starts_no_page_request_once_the_bound_has_passed[at-the-bound]` and `[past-the-bound]` fail on `Failed: DID NOT RAISE RuntimeError` / `2 failed, 5 passed in 51.34s`.
+- **H21b axis:** the time left keeps its fractions. **Neutralization:** `return min(CI_VERIFY_STEP_SECONDS, left)` became `return max(1, min(CI_VERIFY_STEP_SECONDS, int(left)))`. **Node:** same. **Raw red** (exit 1): `.....FF` / `[a-quarter-second-left]` fails on `assert [1] == [0.25 ± 2.5e-07]`, `[one-point-nine-seconds-left]` on `assert [1] == [1.9 ± 1.9e-06]` / `2 failed, 5 passed in 0.84s`.
+- **Raw green** (both restored): `7 passed in 1.36s`.
+
+### H22 — the documented recovery after a stale CI pass (`cmd_run_verify`'s occupied-slot refusal, `round-driver.md` § run-verify)
+
+- **Axis:** a stale driver-written CI pass stays in the slot (`run-verify` answers `run-verify-already-landed`) until it is removed; removing it, running `run-verify` for the new head and advancing folds the new head.
+- **Neutralization:** `if _store_file_exists(landing_path) or _store_file_exists(record_path):` became `if False:`.
+- **Node:** `test_review_ci_verify_2692.py -k documented_recovery`.
+- **Raw red** (exit 1): `F` / fails on `'run-verify-slot-moved' == 'run-verify-already-landed'` / `1 failed in 1.07s`.
+- **Raw green:** `1 passed in 1.03s`.
+
 ## Disclosures
 
 - **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, the remote-to-API repository comparison, failed push) and the re-run ask: each has a node in the test file, none has a neutralization run here. The repository check's push-URL read (H11), the pagination read (H12a) and the readability check on a kept run (H12b) were proven in review round 1, above.
