@@ -9,7 +9,8 @@ Pins, each at the place the rule is enforced:
 
 T1  the field shape (a writer-shaped carried finding) runs past its first step on both reads, to a real terminal;
 T2  the census of what counts as carried history, on `_holds_change_without_kept_original` and
-    `_finish_saved_previous_release`, and the stores that function reads;
+    `_finish_saved_previous_release`, and the stores that function reads; history is read per copy, by
+    whether the run carrying the copy's change reason is one of the record's own runs;
 T3  a test a reviewer attaches to a carried finding in this session is that finding's baseline;
 T4  a session the driver would hand back is handed back at its first `next`, before any order goes out;
 T5  the control: a session that is not handed back emits the order it always emitted;
@@ -132,24 +133,43 @@ def test_t2_a_carried_key_with_no_block_and_no_in_session_entry_is_not_counted()
     assert _hands_back(state) is False
 
 
-@pytest.mark.parametrize("round_key", ["1", "2"])
-def test_t2_b_an_in_session_round_entry_for_the_key_makes_the_change_reason_this_sessions(round_key):
-    # axis: leg (iii) — a round record entry for the key with a changedWhy, in any round, is this session's own change
-    rounds = {"1": {}, "2": {}}
-    rounds[round_key] = {"breakItRuns": [{"findingKey": KEY, "changedWhy": "the draft missed an import"}]}
-    state = _state(carried=[_writer_shaped(KEY)], rounds=rounds, findings=[_writer_shaped(KEY)])
+def test_t2_b_a_run_this_copy_holds_beyond_the_record_makes_the_change_reason_this_sessions():
+    # axis: leg (iii) — a copy whose reason-bearing run is not one of the record's runs carries this session's change
+    finding = _writer_shaped(KEY)
+    finding[RD.break_it.RUNS_FIELD] = finding[RD.break_it.RUNS_FIELD] + [_record_run("changed in this session")]
+    state = _state(carried=[_writer_shaped(KEY)], findings=[finding])
+    assert RD._session_changed_why(state, finding) == "changed in this session"
     assert RD._holds_change_without_kept_original(state) is True
     assert _hands_back(state) is True
 
 
-@pytest.mark.parametrize("entry", [{"findingKey": KEY, "changedWhy": "  "}, {"findingKey": KEY, "changedWhy": None},
+@pytest.mark.parametrize("entry", [{"findingKey": KEY, "changedWhy": "the draft missed an import"},
+                                   {"findingKey": KEY, "changedWhy": "  "},
                                    {"findingKey": OTHER_KEY, "changedWhy": "another finding's change"}],
-                         ids=["blank", "none", "other-key"])
-def test_t2_b_an_entry_with_no_reason_or_for_another_key_leaves_the_history_alone(entry):
-    # axis: leg (iii) counts only a non-blank changedWhy bound to this key
-    state = _state(carried=[_writer_shaped(KEY)], rounds={"1": {"breakItRuns": [entry]}},
-                   findings=[_writer_shaped(KEY)])
+                         ids=["same-key", "blank", "other-key"])
+@pytest.mark.parametrize("round_key", ["1", "2"])
+def test_t2_b_a_round_entry_alone_leaves_a_copy_that_holds_only_the_records_runs_alone(entry, round_key):
+    # axis: leg (iii) is per copy — a round entry for the key names a change made to other copies, never this one
+    rounds = {"1": {}, "2": {}}
+    rounds[round_key] = {"breakItRuns": [entry]}
+    state = _state(carried=[_writer_shaped(KEY)], rounds=rounds, findings=[_writer_shaped(KEY)])
+    state["round"] = 2
     assert RD._holds_change_without_kept_original(state) is False
+    assert _hands_back(state) is False
+
+
+def test_t2_b_a_rewritten_copy_with_its_original_kept_beside_a_staged_copy_holding_history_is_not_handed_back():
+    # axis: leg (iii) per copy — the field case of a fix-step rewrite: the rewritten copy keeps the original, the
+    # staged copy still holds only the record's runs, and neither hands the session back
+    staged = _writer_shaped(KEY)
+    rewritten = _writer_shaped(KEY)
+    rewritten[RD.break_it.RUNS_FIELD] = rewritten[RD.break_it.RUNS_FIELD] + [_record_run("adjusted the assertion")]
+    rewritten[RD.REVIEWER_TEST_FIELD] = "def test_x():\n    assert False\n"
+    state = _state(carried=[_writer_shaped(KEY)], _toVerify=[staged], _fixBatch=[rewritten])
+    assert RD._session_changed_why(state, staged) is None
+    assert RD._session_changed_why(state, rewritten) == "adjusted the assertion"
+    assert RD._holds_change_without_kept_original(state) is False
+    assert _hands_back(state) is False
 
 
 def test_t2_c_a_finding_no_carried_row_names_counts_as_before():
@@ -207,9 +227,10 @@ def test_t3_a_test_a_reviewer_attaches_to_a_carried_finding_here_is_its_baseline
     facts = RD._break_it_target_facts(state, config, finding, head)
     assert facts["reviewerTest"] == C10.ROLE_TEST and facts["match"] == "same", facts
     assert facts["changedWhy"] is None, facts
-    # with the change made in this session (a round entry for the key) the same finding reads changed-unexplained
-    in_session = {"config": state["config"],
-                  "rounds": {"1": {"breakItRuns": [{"findingKey": KEY, "changedWhy": C10.WHY}]}}}
+    # with the change made in this session (its reason-bearing run is not one of the record's runs) the same
+    # finding reads changed-unexplained
+    record_row = dict(writer_row, **{RD.break_it.RUNS_FIELD: []})
+    in_session = {"config": {"returningCarried": [record_row]}, "rounds": {"1": {}}}
     facts = RD._break_it_target_facts(in_session, config, finding, head)
     assert facts["match"] == "changed-unexplained" and facts["reviewerTest"] is None, facts
     assert facts["changedWhy"] == C10.WHY

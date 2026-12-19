@@ -9216,11 +9216,8 @@ def _reported_unnamed_changes(state):
     return reported
 
 
-def _changed_why(finding):
-    """The build session's reason for changing the finding's break-it test: the latest non-blank
-    `changedWhy` on its run list recorded after the test role's latest version was set, else None. A
-    second test replaces the first as the test role's version, and its own run (marked `secondTest`)
-    ends the earlier test's explanations."""
+def _changed_why_run(finding):
+    """The run that carries the finding's change reason (`_changed_why`), else None."""
     runs = finding.get(break_it.RUNS_FIELD)
     runs = runs if isinstance(runs, list) else []
     # axis: an explanation counts only when it was recorded after the baseline (the second test's run) was set — see bite-proof record c1l11f_wo_b_break_it_baseline
@@ -9229,17 +9226,28 @@ def _changed_why(finding):
     for run in reversed(runs[start:]):
         why = run.get("changedWhy") if isinstance(run, dict) else None
         if isinstance(why, str) and why.strip():
-            return why.strip()
+            return run
     return None
+
+
+def _changed_why(finding):
+    """The build session's reason for changing the finding's break-it test: the latest non-blank
+    `changedWhy` on its run list recorded after the test role's latest version was set, else None. A
+    second test replaces the first as the test role's version, and its own run (marked `secondTest`)
+    ends the earlier test's explanations."""
+    run = _changed_why_run(finding)
+    return run["changedWhy"].strip() if run is not None else None
 
 
 def _carried_history_only(state, finding):
     """True when the finding's change reason is carried history, not this session's own: the one home of
     that predicate. It holds when (i) the finding's identity key is the key of a carried row of
     ``config["returningCarried"]``, (ii) that carried row holds no test block (the record writer keeps a
-    finding's runs but never its test block), and (iii) no round record of this session holds a
-    ``breakItRuns`` entry for that key with a non-blank ``changedWhy`` (every in-session test change goes
-    through ``cmd_break_it_change``, which appends exactly such an entry)."""
+    finding's runs but never its test block), and (iii) the run that carries this copy's change reason
+    (`_changed_why_run`) is one of the carried row's own runs. Every in-session test change goes through
+    ``cmd_break_it_change``, which appends a new run with the reason to each copy it rewrites, so the
+    reading is per copy: a rewritten copy reads its new run as this session's change, while a copy the
+    change did not rewrite (a staged ``_toVerify`` row) still reads only the record's history."""
     key = _finding_identity_key(finding)
     carried = (state.get("config") or {}).get("returningCarried")
     # axis: only a finding whose key a carried row holds can read its change reason as carried history — see bite-proof record i2690_seeded_rereview
@@ -9250,14 +9258,10 @@ def _carried_history_only(state, finding):
     # axis: a carried row that holds a test block is not the record writer's shape, so its change reason is never history — see bite-proof record i2690_seeded_rereview
     if break_it.carried_block(row)[0] is not None:
         return False
-    rounds = state.get("rounds")
-    for record in rounds.values() if isinstance(rounds, dict) else ():
-        for run in (record.get("breakItRuns") if isinstance(record, dict) else None) or []:
-            # axis: a change reason recorded in this session (a round record entry for the key) is this session's own, never history — see bite-proof record i2690_seeded_rereview
-            if (isinstance(run, dict) and run.get("findingKey") == key
-                    and isinstance(run.get("changedWhy"), str) and run["changedWhy"].strip()):
-                return False
-    return True
+    history = row.get(break_it.RUNS_FIELD)
+    reason_run = _changed_why_run(finding)
+    # axis: a change reason is history only on a copy whose reason-bearing run is one of the record's own runs; a run a break-it-change appended to this copy is this session's change — see bite-proof record i2690_seeded_rereview
+    return reason_run is not None and isinstance(history, list) and reason_run in history
 
 
 def _session_changed_why(state, finding):
