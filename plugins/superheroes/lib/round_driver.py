@@ -18208,12 +18208,16 @@ class _VerifyCi(object):
         return (remote, merge) if remote and merge else None
 
     def remote_repo(self, cwd, remote):
-        """The one GitHub repository every fetch URL and every push URL of `remote` names, or None. `git
-        push` writes to the push URLs (`remote.<name>.pushurl`, else the fetch URL), so a remote whose
-        push destination names another repository than its fetch URL is unreadable here, never matched."""
+        """The one GitHub repository the fetch URL and every push URL of `remote` name, or None. `git
+        push` writes to the push URLs (`remote.<name>.pushurl`, else the fetch URLs), so a remote whose
+        push destination names another repository than its fetch URL is unreadable here, never matched.
+        The fetch side reads the URL git fetches from (the first `url`); a further `url` that an
+        explicit `pushurl` keeps out of the push is not read, and with no `pushurl` every `url` is a
+        push URL and is read on the push side."""
         repos = {}
         # axis: the repository check covers the push destination `git push` writes to, never only the fetch URL — see bite-proof record i2692_ci_verify (H11)
-        for argv in (["git", "remote", "get-url", "--all", remote],
+        # axis: a further fetch URL that no push writes to does not stop the check — see bite-proof record i2692_ci_verify (H17)
+        for argv in (["git", "remote", "get-url", remote],
                      ["git", "remote", "get-url", "--push", "--all", remote]):
             done = self._run(argv, cwd)
             if done.returncode != 0:

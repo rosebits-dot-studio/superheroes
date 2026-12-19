@@ -98,19 +98,17 @@ def _break_it_interpreter_value(record):
 
 def _ci_verify_ready(cwd):
     """True only when the CI gate can stand in for a local verify command: the project's CI-verify
-    setting is the JSON boolean true and the project declares a readable CI workflow. Both are read
-    the way the round driver reads them (the setting from the core.md the storage mode selects, as
-    the calibration pin does; the workflow through the same reader the CI gate uses), so Setup lets
-    a review through only when the driver will run the CI gate. Any failure reads False."""
+    setting is on and the project declares a readable CI workflow. The setting is read by the
+    calibration pin's own reader (`calibration_pin.review_settings_at`, the one reading rule), from
+    the core.md the storage mode selects, and the workflow through the same reader the CI gate uses,
+    so Setup lets a review through only when the driver will run the CI gate. Any failure reads False."""
     try:
         import calibration_pin
         import review_record
-        import review_settings
-        path = calibration_pin._mode_core(cwd)
+        path = calibration_pin.mode_core(cwd)
         if not path:
             return False
-        got = core_md.read_project_config_value(cwd, review_settings.CI_VERIFY_SLUG, path=path)
-        if not (isinstance(got, dict) and got.get("present") is True and got.get("value") is True):
+        if calibration_pin.review_settings_at(cwd, path).get(calibration_pin.CI_VERIFY) is not True:
             return False
         kind, name = review_record._ci_workflow(cwd)
         return kind == "declared" and bool(name)

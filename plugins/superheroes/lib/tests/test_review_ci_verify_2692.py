@@ -674,13 +674,13 @@ def test_the_real_seam_reads_the_upstream_from_the_branch_config():
     ("ssh://git@github.com/o/r.git", "o/r"), ("https://gitlab.com/o/r.git", None),
     ("file:///srv/repo", None), ("https://github.com/o", None)])
 def test_the_real_seam_parses_a_github_remote_url(url, expected):
-    table = {("git", "remote", "get-url", "--all", "origin"): (0, url.encode() + b"\n"),
+    table = {("git", "remote", "get-url", "origin"): (0, url.encode() + b"\n"),
              ("git", "remote", "get-url", "--push", "--all", "origin"): (0, url.encode() + b"\n")}
     assert _GitStub(table).remote_repo("/r", "origin") == expected
     assert _GitStub({}).remote_repo("/r", "origin") is None
 
 
-FETCH_ARGV = ("git", "remote", "get-url", "--all", "origin")
+FETCH_ARGV = ("git", "remote", "get-url", "origin")
 PUSH_ARGV = ("git", "remote", "get-url", "--push", "--all", "origin")
 
 
@@ -706,6 +706,29 @@ def test_the_real_seam_accepts_matching_fetch_and_push_urls_of_one_repository():
     cased = _GitStub({FETCH_ARGV: (0, b"https://github.com/o/r.git\n"),
                       PUSH_ARGV: (0, b"git@github.com:O/R.git\n")})
     assert cased.remote_repo("/r", "origin") == "o/r"
+
+
+def _real_git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def test_a_further_fetch_url_kept_out_of_the_push_does_not_stop_the_check(tmp_path):
+    # axis: with an explicit push URL, a second fetch URL that no push writes to is not read — see bite-proof record i2692_ci_verify (H17)
+    repo = str(tmp_path)
+    _real_git("init", "-q", cwd=repo)
+    _real_git("remote", "add", "origin", "https://github.com/example/project.git", cwd=repo)
+    _real_git("config", "--add", "remote.origin.url", "https://github.com/example/mirror.git", cwd=repo)
+    _real_git("config", "remote.origin.pushurl", "https://github.com/example/project.git", cwd=repo)
+    assert RD._VerifyCi().remote_repo(repo, "origin") == "example/project"
+
+
+def test_a_further_fetch_url_with_no_push_url_is_a_push_destination_and_is_read(tmp_path):
+    # axis: with no explicit push URL, every fetch URL is a push URL, so a second repository among them stops the check
+    repo = str(tmp_path)
+    _real_git("init", "-q", cwd=repo)
+    _real_git("remote", "add", "origin", "https://github.com/example/project.git", cwd=repo)
+    _real_git("config", "--add", "remote.origin.url", "https://github.com/example/mirror.git", cwd=repo)
+    assert RD._VerifyCi().remote_repo(repo, "origin") is None
 
 
 def test_the_real_seam_reads_a_clean_tree_from_the_diff_exit_code():

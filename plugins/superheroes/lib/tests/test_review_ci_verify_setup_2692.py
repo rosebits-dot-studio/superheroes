@@ -69,6 +69,22 @@ def test_anything_short_of_both_keeps_the_no_command_refusal(repo, ci_verify, wo
     assert out["ciVerify"] is False and out["verifyCommand"] == "none"
 
 
+def test_setup_reads_the_setting_through_the_pins_own_reader(repo, monkeypatch):
+    # axis: Setup and pin capture share one reading rule for the setting, so the pin's reader decides — see bite-proof record i2692_ci_verify (H18)
+    import calibration_pin
+    _write_core(repo, ci_verify=True, workflow="CI")
+    seen = []
+
+    def reader(root, path):
+        seen.append(path)
+        return {}
+
+    monkeypatch.setattr(calibration_pin, "review_settings_at", reader)
+    out = review_code_config.resolve(repo)
+    assert seen == [calibration_pin.mode_core(repo)]
+    assert out["ciVerify"] is False and out["verifyRefusal"] is not None
+
+
 def test_a_configured_command_is_kept_and_the_ci_flag_stays_off(repo):
     _write_core(repo, ci_verify=True, workflow="CI", verify="npm test")
     out = review_code_config.resolve(repo)
