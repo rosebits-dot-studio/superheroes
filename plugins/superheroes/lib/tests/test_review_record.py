@@ -2047,6 +2047,33 @@ def test_a_floor_only_basis_counts_the_matched_paths_of_the_areas_the_area_cap_c
     assert shed["basisShed"] == "floor-only" and shed["touchedCount"] == 60 and shed["matchedCount"] == 120
 
 
+def test_the_writer_spells_the_count_and_shed_tag_only_through_the_shared_names(monkeypatch):
+    # axis: every writer step that sets the area count or the shed tag reads the shared names; a hand-spelled key
+    # (the shared value written out) would keep the default spelling here and fail
+    shared = rr.returning_review
+    monkeypatch.setattr(shared, "FLOOR_TOUCHED_COUNT", "probeCount")
+    monkeypatch.setattr(shared, "FLOOR_TOUCHED_NAMES", "probeNames")
+    monkeypatch.setattr(shared, "BASIS_SHED_FIELD", "probeShed")
+    monkeypatch.setattr(shared, "FLOOR_ONLY_SHED", "probe-floor")
+    many = rr.BASIS_AREAS_MAX + 1
+    basis = {"floor": "full", "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+             "why": ["touches: Area%02d" % n for n in range(many)],
+             "touched": [{"name": "Area%02d" % n, "matched": ["src/area%02d/f.py" % n]} for n in range(many)],
+             "unmatchable": []}
+    bounded = rr._bound_basis(basis)
+    assert bounded["probeCount"] == many and "touchedCount" not in bounded
+    steps = [rr._shed_why_paths, rr._shed_matched, rr._shed_unmatchable, rr._shed_to_floor, rr._shed_floor_names]
+    tags = []
+    shed = bounded
+    for step in steps:
+        shed = step(shed)
+        assert "basisShed" not in shed and "touchedCount" not in shed and "touchedNames" not in shed
+        tags.append(shed["probeShed"])
+    assert tags == ["why-paths", "matched", "unmatchable", "probe-floor", "probe-floor"]
+    floor = rr._shed_to_floor(rr._shed_unmatchable(rr._shed_matched(rr._shed_why_paths(bounded))))
+    assert floor["probeCount"] == many and len(floor["probeNames"]) == rr.BASIS_AREAS_MAX
+
+
 def test_a_floor_only_basis_keeps_its_area_names_at_the_size_limit_and_drops_them_one_char_under(tmp_path, monkeypatch):
     # axis: the floor-only basis keeps the names of the areas it touched while the record fits, and drops them as the very last step
     areas = [dict(PAYMENTS, name="Area%02d" % n, covers=["src/area%02d/*" % n]) for n in range(3)]
