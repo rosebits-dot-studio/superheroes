@@ -284,6 +284,24 @@ The two fixtures now carry a readable exact-head success beside the unreadable p
 - **Raw red** (exit 1): `...........F.` / `::test_setup_reads_the_setting_through_the_pins_own_reader` fails on `assert [] == ['/tmp/pytest.../config/core.md']` / `1 failed, 12 passed in 2.32s`.
 - **Raw green:** `13 passed in 0.79s`.
 
+## Review round 2 additions, second fix batch (H19-H20)
+
+**Provenance:** orchestrator-typed review fixes at the loop's `apply-fixes` step (layer 2, PR 2698, review round 2, second batch), maker family anthropic; fix commits `30f228ad` and `7f3131dd`. Same method and wrapper as above. Restore receipt: `git status --short` in the worktree printed nothing after the last restore. Redaction: none needed. H14's test of the five-poll wait now counts four polls (no poll starts at the bound); its record above names the count it was proven on.
+
+### H19 — nothing is read at or after the bound (`_ci_wait`, `_ci_read_runs`, `_VerifyCi._read_timeout`)
+
+- **H19a axis:** a wait that reaches the bound ends without another poll. **Neutralization:** the post-sleep `if ci.clock() >= deadline:` became `if False:`. **Node:** `test_review_ci_verify_2692.py -k "first_show_at_the_bound or no_run_ever or retried_until_the_bound"`. **Raw red** (exit 1): `....F.` / `::test_t6_a_success_that_would_first_show_at_the_bound_is_never_read` fails on the log assertion (the log ends `poll 5: the runs could not be read`) / `1 failed, 5 passed in 4.02s`. **Raw green:** `6 passed in 2.59s`.
+- **H19b axis:** no page is asked for at or after the bound. **Neutralization:** the per-page `if ci.clock() >= deadline:` in `_ci_read_runs` became `if False:`. **Node:** `-k "no_further_page or second_page"`. **Raw red** (exit 1): `.F` / `::test_t6_no_further_page_is_asked_for_once_the_bound_has_passed` fails on `assert [1, 2] == [1]` / `1 failed, 1 passed in 1.14s`. **Raw green:** `2 passed in 1.11s`.
+- **H19c axis:** the real seam gives a page request no more time than is left before the bound. **Neutralization:** `return max(1, min(CI_VERIFY_STEP_SECONDS, int(self.read_deadline - self.clock())))` became `return CI_VERIFY_STEP_SECONDS`. **Node:** `-k page_request_no_more_time`. **Raw red** (exit 1): `..FF` / `[bound-near]` fails on `assert [120] == [7]`, `[bound-passed]` on `assert [120] == [1]` / `2 failed, 2 passed in 0.83s`. **Raw green:** `4 passed in 0.76s`.
+
+### H20 — the CI-wait marker survives the durable seat assembly (`round_adapters._assemble_verify`)
+
+- **Axis:** a CI attempt folded through a seat record keeps `ciWaitSeconds`, so the record reads it as a run that ran.
+- **Neutralization:** `"ciWaitSeconds"` was removed from the assembly's field list.
+- **Node:** `test_review_ci_verify_2692.py -k waits_for_its_second_attempt` (routes `bare` and `seat`, through the real assembly).
+- **Raw red** (exit 1): `.F` / `[seat]` fails on `At index 0 diff: ('not-started', None, 'fail') != ('ran', None, 'ci-failed')` / `1 failed, 1 passed in 1.04s`.
+- **Raw green:** `2 passed in 0.92s`.
+
 ## Disclosures
 
 - **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, the remote-to-API repository comparison, failed push) and the re-run ask: each has a node in the test file, none has a neutralization run here. The repository check's push-URL read (H11), the pagination read (H12a) and the readability check on a kept run (H12b) were proven in review round 1, above.
