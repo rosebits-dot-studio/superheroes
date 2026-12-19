@@ -52,7 +52,7 @@ Write a JSON file with `"schema": "review-account/1"` and these keys:
 - `pr`: the PR number. `sessionId`: this review session. `lane` and `laneReason`: the lane and why.
   The record carries `laneBasis`, the lane rule run over the PR's changed files (`rubric/review-discipline.md` § The lane floor says when its floor is full).
   A lane below that floor makes the record read not reviewed.
-  When a record must shed to fit, its basis can end floor-only (`basisShed: "floor-only"`): the floor, the lane, the first reason line, the counts, and `touchedNames`, the names of the risk areas it touched; only when those names alone still do not fit are they dropped too.
+  When a record must shed to fit, its basis can end floor-only (`basisShed: "floor-only"`): the floor, the lane, the first reason line, the counts, and `touchedNames`, the names of the risk areas it touched; the names are dropped only when dropping them is the one thing that keeps the record in one comment, after the reviewer detail is trimmed; a record posted in parts keeps them.
   The returning-review decider scopes a later change against a floor-only basis only when the names are present and the change touches no risk area; otherwise it asks for a full review.
 - `finalCommit`: the commit the review ended on. `ci`: CI on it, as you saw it.
 - `reviewers`: each `{name, vendor, model, planned, ran, runDir}` plus optional `notIndependent` (bool; accepted and ignored, the record computes it),

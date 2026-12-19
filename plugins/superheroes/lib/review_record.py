@@ -2880,12 +2880,13 @@ def _shed_to_floor(basis):
 
 
 def _shed_floor_names(basis):
-    """The very last resort, for a record whose area names alone still overflow the cap: the floor-only basis without
-    ``touchedNames``. That is the 0.53.0 floor-only shape, which the returning-review decider reads as unusable (full review)."""
+    """The writer's very last resort, tried in ``render_plan`` only after the basis steps and the reviewer steps, and kept
+    only when the record then fits one comment: the floor-only basis without ``touchedNames``. That is the 0.53.0
+    floor-only shape, which the returning-review decider reads as unusable (full review)."""
     return {k: v for k, v in basis.items() if k != returning_review.FLOOR_TOUCHED_NAMES}
 
 
-_SHED_STEPS = (_shed_why_paths, _shed_matched, _shed_unmatchable, _shed_to_floor, _shed_floor_names)
+_SHED_STEPS = (_shed_why_paths, _shed_matched, _shed_unmatchable, _shed_to_floor)
 
 _KEPT_OBSERVATION = ("read", "toolCalls")
 
@@ -3659,6 +3660,13 @@ def render_plan(record):
         body = single(r)
     if len(body) <= MAX_BODY_CHARS:
         return _Plan([], lambda part_ids=None: body)
+    # The area names of a floor-only basis go only when dropping them is the one thing that keeps the record in one
+    # comment, after every other step has run; a record that still does not fit goes to parts with its names.
+    basis = r.get("laneBasis")
+    if isinstance(basis, dict) and returning_review.FLOOR_TOUCHED_NAMES in basis:
+        nameless_body = single(dict(r, laneBasis=_shed_floor_names(basis)))
+        if len(nameless_body) <= MAX_BODY_CHARS:
+            return _Plan([], lambda part_ids=None, b=nameless_body: b)
     # Still over the cap after every step: the JSON text goes to part comments, never cut and never refused.
     r = _flag_redactions(r)  # the parts text and the head's summary carry the flag too
     text = _record_json(dict(r, sentSha256=_sent_sha(r)))  # same stamp as the whole record: the hash of the object the text is built from

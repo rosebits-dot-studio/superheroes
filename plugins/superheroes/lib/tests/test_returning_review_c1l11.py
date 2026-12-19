@@ -14,6 +14,7 @@ if _LIB not in sys.path:
     sys.path.insert(0, _LIB)
 
 import countable_lines  # noqa: E402
+import lane_call  # noqa: E402
 import returning_review as R  # noqa: E402
 import review_diff_bytes  # noqa: E402
 
@@ -443,9 +444,10 @@ _DROP = object()  # as an override value: the key leaves the basis
 
 
 def floor_basis(names, **over):
-    """A floor-only laneBasis (a record shed to fit) that kept the names of the risk areas it touched."""
-    basis = {"floor": None, "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
-             "why": ["no-floor: the risk is clear and no risk area is touched"], "whyCount": 1,
+    """A floor-only laneBasis (a record shed to fit) that kept the names of the risk areas it touched. A named area
+    gives the floor ``full`` and a ``touches-risk-area`` first reason line, as the lane rule writes it for one touched area."""
+    basis = {"floor": "full", "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+             "why": [lane_call.WHY_TOUCHES + " Payments"], "whyCount": 1,
              R.FLOOR_TOUCHED_COUNT: len(names), R.FLOOR_TOUCHED_NAMES: list(names), "matchedCount": len(names),
              "unmatchableCount": 0, R.BASIS_SHED_FIELD: R.FLOOR_ONLY_SHED}
     basis.update(over)
@@ -469,8 +471,8 @@ def test_a_floor_only_basis_with_its_area_names_reads_changed_for_a_change_in_no
 
 def test_a_floor_only_basis_without_area_names_the_0_53_0_shape_reads_full(tmp_path):
     repo = Repo(tmp_path)
-    shed_by_0_53_0 = {"floor": None, "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
-                      "why": ["no-floor: the risk is clear and no risk area is touched"], "whyCount": 1,
+    shed_by_0_53_0 = {"floor": "full", "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+                      "why": [lane_call.WHY_TOUCHES + " Payments"], "whyCount": 1,
                       "touchedCount": 1, "matchedCount": 1, "unmatchableCount": 0, "basisShed": "floor-only"}
     base, _, earlier = returning(repo, basis=shed_by_0_53_0)
     _one_line_in_app(repo)
@@ -509,14 +511,18 @@ _COUNT, _NAMES, _SHED = R.FLOOR_TOUCHED_COUNT, R.FLOOR_TOUCHED_NAMES, R.BASIS_SH
     {_NAMES: ["  "]},
     {_NAMES: ["Payments", "Payments"], _COUNT: 2},
     {_COUNT: 60},
-    {_NAMES: "Payments"},
+    {_NAMES: ["Payments", "Customer data"], _COUNT: 1},
+    {_NAMES: "P", _COUNT: 1},
     {_NAMES: [1]},
     {_SHED: _DROP},
     {_SHED: "unmatchable"},
 ], ids=["bool-count", "float-count", "negative-count", "blank-name", "spaces-name", "duplicate-names",
-        "area-capped-count", "names-not-a-list", "name-not-a-string", "no-basisShed", "other-basisShed"])
+        "area-capped-count", "names-over-count", "names-not-a-list", "name-not-a-string", "no-basisShed",
+        "other-basisShed"])
 def test_a_floor_only_basis_whose_names_are_malformed_or_incomplete_reads_full(tmp_path, over):
     # axis: each condition of the name list (a whole list of distinct, non-blank strings, as many as the count); a list failing one read changed
+    # Each case fails on exactly one condition, so weakening that one alone turns it changed. (negative-count also
+    # fails the length check: no list is as long as a negative count, so that condition cannot be isolated.)
     repo = Repo(tmp_path)
     base, _, earlier = returning(repo, basis=floor_basis(["Payments"], **over))
     _one_line_in_app(repo)
@@ -524,16 +530,28 @@ def test_a_floor_only_basis_whose_names_are_malformed_or_incomplete_reads_full(t
     assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE
 
 
+_FIRST_LEG = {"src/payments/charge.py": numbered("charge", 10), "src/app.py": numbered("app", 100)}
+
+
+def writer_floor_basis(repo):
+    """The floor-only basis the record writer makes for the first leg's payments path: the real lane rule over it,
+    bounded, then the four basis steps. Call it after the first leg is written and the risk areas are set."""
+    import review_record as rr
+    lane = lane_call.call(repo.root, ["src/payments/charge.py"])
+    shed = dict(rr._bound_basis(lane), source="lane rule over the PR's changed files")
+    for step in (rr._shed_why_paths, rr._shed_matched, rr._shed_unmatchable, rr._shed_to_floor):
+        shed = step(shed)
+    return shed
+
+
 def test_the_floor_only_basis_the_record_writer_makes_reads_changed_and_without_its_names_reads_full(tmp_path):
     # axis: the writer's output and the decider's reader agree on the shape
     import review_record as rr
     repo = Repo(tmp_path)
-    bounded = {"floor": None, "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
-               "why": ["no-floor: the risk is clear and no risk area is touched"],
-               "touched": [{"name": "Payments", "matched": ["src/payments/charge.py"]}], "unmatchable": []}
-    shed = rr._shed_to_floor(bounded)
-    assert shed[R.FLOOR_TOUCHED_NAMES] == ["Payments"]
-    base, _, earlier = returning(repo, basis=shed)
+    base, _, earlier = returning(repo, first=_FIRST_LEG)
+    shed = writer_floor_basis(repo)
+    assert shed[R.FLOOR_TOUCHED_NAMES] == ["Payments"] and shed["floor"] == "full"
+    earlier["laneBasis"] = shed
     _one_line_in_app(repo)
     assert decide(repo, base, earlier)["read"] == "changed"
     earlier["laneBasis"] = rr._shed_floor_names(shed)
@@ -543,21 +561,17 @@ def test_the_floor_only_basis_the_record_writer_makes_reads_changed_and_without_
 
 # A floor-only laneBasis exactly as a posted review record carries it: the JSON text a reader parses back.
 _POSTED_FLOOR_BASIS = (
-    '{"basisShed": "floor-only", "floor": null, "lane": "full", "matchedCount": 1, "proposalTaken": true,'
+    '{"basisShed": "floor-only", "floor": "full", "lane": "full", "matchedCount": 1, "proposalTaken": false,'
     ' "source": "lane rule over the PR\'s changed files", "touchedCount": 1, "touchedNames": ["Payments"],'
-    ' "unmatchableCount": 0, "why": ["no-floor: the risk is clear and no risk area is touched"], "whyCount": 1}')
+    ' "unmatchableCount": 0, "why": ["touches-risk-area: Payments"], "whyCount": 2}')
 
 
 def test_a_posted_floor_only_record_is_what_the_writer_makes_and_reads_changed(tmp_path):
     # axis: renaming the shared tag or fields would stop the reader taking a record already posted, and stop the writer making one
-    import review_record as rr
     posted = json.loads(_POSTED_FLOOR_BASIS)
-    bounded = {"floor": None, "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
-               "why": ["no-floor: the risk is clear and no risk area is touched"],
-               "touched": [{"name": "Payments", "matched": ["src/payments/charge.py"]}], "unmatchable": []}
-    assert rr._shed_to_floor(bounded) == posted
     repo = Repo(tmp_path)
-    base, _, earlier = returning(repo, basis=posted)
+    base, _, earlier = returning(repo, first=_FIRST_LEG, basis=posted)
+    assert writer_floor_basis(repo) == posted
     _one_line_in_app(repo)
     got = decide(repo, base, earlier)
     assert got["read"] == "changed" and tokens(got) == [R.WHY_CHANGED_ONLY]
