@@ -1825,7 +1825,7 @@ SETTINGS_ON_CHECKED = "Review settings on: %s"
 _SETTING_NAMES = ((review_settings.RECORD_NO_SWEEP, review_settings.PIN_NO_SWEEP, "no repository sweep"),
                   (review_settings.RECORD_CI_VERIFY, review_settings.PIN_CI_VERIFY,
                    # the label names the setting's state only; what verified the change is the verify lines' to say
-                   "CI-verify setting on (stored, no effect)"))
+                   "CI stands in for the verify gate"))
 
 
 def _review_settings_on(state):

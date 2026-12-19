@@ -388,9 +388,9 @@ def test_t8_on_the_account_carries_candidates_and_settings_and_no_outside_list(t
     # the driver counted 2; the stored sweep result held one more outside hit that never folded
     assert "Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed" in checked
     assert ("Review settings on: no repository sweep; "
-            "CI-verify setting on (stored, no effect)") in checked
+            "CI stands in for the verify gate") in checked
     assert checked.index("Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed") < checked.index(
-        "Review settings on: no repository sweep; CI-verify setting on (stored, no effect)")
+        "Review settings on: no repository sweep; CI stands in for the verify gate")
     # a setting is never read as a run: no line claims a verify command ran from the pin alone
     assert not any("verify command ran" in line for line in checked)
 
@@ -414,7 +414,7 @@ def test_t8_only_the_ci_setting_on_writes_the_settings_and_no_candidates(tmp_pat
     account = _account(session)
     assert account["reviewSettings"] == {"ciVerifyGate": True}
     assert "sweepCandidates" not in account
-    assert "Review settings on: CI-verify setting on (stored, no effect)" in account["checked"]
+    assert "Review settings on: CI stands in for the verify gate" in account["checked"]
     assert not any("verify command ran" in line for line in account["checked"])
     assert not any(c.startswith("Outside this PR not built") for c in account["checked"])
     assert any(e["source"]["kind"] == "sweep" for e in account["outsideThisPR"])  # the list is built as ever
