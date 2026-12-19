@@ -1822,7 +1822,7 @@ SWEEP_OFF_BY_SETTING = "off-by-setting"  # the sweep record's `notRun` reason th
 OUTSIDE_NOT_BUILT_CHECKED = "Outside this PR not built (off by setting): %d outside-scope finding(s) not listed"
 SETTINGS_ON_CHECKED = "Review settings on: %s"
 _SETTING_NAMES = (("noRepositorySweep", calibration_pin.NO_SWEEP, "no repository sweep"),
-                  ("ciVerifyGate", calibration_pin.CI_VERIFY, "CI stands in for the verify gate"))
+                  ("ciVerifyGate", calibration_pin.CI_VERIFY, "CI-verify setting on (no effect: the local verify command ran)"))
 
 
 def _review_settings_on(state):

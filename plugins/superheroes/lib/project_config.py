@@ -237,7 +237,7 @@ ITEMS = (
     {
         "number": 23,
         "slug": "reviewCiVerify",
-        "name": "Review: CI stands in for the verify gate",
+        "name": "Review: CI-verify setting (stored, no effect)",
         "home": HOME_PROJECT_CONFIGURATION,
         "shape": "boolean",
         "plugin_default": False,

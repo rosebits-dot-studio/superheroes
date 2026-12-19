@@ -357,9 +357,10 @@ def test_t8_on_the_account_carries_candidates_and_settings_and_no_outside_list(t
     checked = account["checked"]
     # the driver counted 2; the stored sweep result held one more outside hit that never folded
     assert "Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed" in checked
-    assert "Review settings on: no repository sweep; CI stands in for the verify gate" in checked
+    assert ("Review settings on: no repository sweep; "
+            "CI-verify setting on (no effect: the local verify command ran)") in checked
     assert checked.index("Outside this PR not built (off by setting): 3 outside-scope finding(s) not listed") < checked.index(
-        "Review settings on: no repository sweep; CI stands in for the verify gate")
+        "Review settings on: no repository sweep; CI-verify setting on (no effect: the local verify command ran)")
 
 
 def test_t8_on_the_candidate_id_is_the_record_finding_id_of_the_finding_with_that_key(tmp_path):
@@ -381,7 +382,7 @@ def test_t8_only_the_ci_setting_on_writes_the_settings_and_no_candidates(tmp_pat
     account = _account(session)
     assert account["reviewSettings"] == {"ciVerifyGate": True}
     assert "sweepCandidates" not in account
-    assert "Review settings on: CI stands in for the verify gate" in account["checked"]
+    assert "Review settings on: CI-verify setting on (no effect: the local verify command ran)" in account["checked"]
     assert not any(c.startswith("Outside this PR not built") for c in account["checked"])
     assert any(e["source"]["kind"] == "sweep" for e in account["outsideThisPR"])  # the list is built as ever
 

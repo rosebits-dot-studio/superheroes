@@ -82,6 +82,14 @@ def test_slug_constants_and_the_pin_slugs_agree():
         "reviewSettings", "noSweep", "ciVerify")
 
 
+def test_ci_verify_setting_says_it_has_no_effect_in_its_name_and_its_record_label():
+    item = next(i for i in PC.ITEMS if i["slug"] == "reviewCiVerify")
+    assert "no effect" in item["name"] and "CI stands in" not in item["name"]
+    import review_record_session as rs
+    label = next(name for key, _pin, name in rs._SETTING_NAMES if key == "ciVerifyGate")
+    assert "no effect" in label and "CI stands in" not in label
+
+
 @pytest.mark.parametrize("slug", ["reviewNoSweep", "reviewCiVerify"])
 def test_set_item_round_trips_true(tmp_path, slug):
     repo = str(tmp_path)
