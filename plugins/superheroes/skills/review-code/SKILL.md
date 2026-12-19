@@ -352,6 +352,8 @@ When no verify command resolves, review-code refuses at Setup before any dispatc
 
 `meta.json` records only the command string (`verify`) so a cold-resumed orchestrator recovers it without re-reading the profile. A `{baseRef}` token in the command is bound to the pinned base commit at Setup and in the driver's `run-verify` payload (`reference/setup.md`), so a touched-tests gate on a stacked branch diffs against the PR base, not main; with no full-hex pin the token stays and the gate refuses loudly.
 
+With the project's CI-verify setting on (configure item 23), the gate does not run the verify command locally. `run-verify` pushes the head to the branch's upstream by an explicit refspec, never forced, waits for every run of the declared `ciWorkflow` on that exact commit, and passes only when all of them concluded success. A failure gets the one re-run: the failed jobs are re-run on CI and the gate waits for the later attempt. Missing, still-pending-past-the-bound or unreadable CI halts, and each round waits for CI.
+
 Test-receipt evidence policy: `rubric/test-receipt-evidence.md`.
 
 ## Learning Loop & Staleness Nudge
