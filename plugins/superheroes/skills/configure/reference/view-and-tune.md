@@ -263,7 +263,8 @@ action that owns it, leaving the rest of the calibration untouched:
   stdin. Off by default. On: a review runs no repository sweep and builds no "Outside this PR" list;
   each finding the sweep would have searched for is recorded in the review record as a sweep not run
   (off by setting), for the advisor to bring to the owner at the gardening pass. Mistakes repeated
-  elsewhere in the repository wait for that pass.
+  elsewhere in the repository wait for that pass, and turning the setting off again does not drop
+  them: the pass reads what the reviews recorded, not the setting as it is now.
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"

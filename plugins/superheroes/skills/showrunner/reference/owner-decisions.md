@@ -678,7 +678,10 @@ advisor run together to keep calibration honest.
      proposal to tighten it.** A tightening: "make database changes a risk area", resting on two
      escapes seen and left. A loosening: "drop a risk area no escape and no catch has touched in its
      window".
-   - **A project with the no-sweep review setting on has sweep candidates to bring.** The sweep
+   - **Sweep candidates are brought at every pass, whatever the no-sweep review setting is now.** A
+     review records them under the setting its session pinned when it started, so a project that has
+     since turned the setting off can still hold candidates from the window; the read is the same
+     either way, and an empty list simply means there are none. The sweep
      candidates the window's reviews recorded are listed by
      `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <last gardening record's date>`,
      which takes only records written on or after that date, so a candidate an earlier pass already
