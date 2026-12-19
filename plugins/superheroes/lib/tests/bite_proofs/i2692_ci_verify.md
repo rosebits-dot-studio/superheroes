@@ -203,8 +203,35 @@ E         At index 0 diff: ['git', 'push', '--force', 'origin', 'aaaaaaaaaaaaaaa
 - **Restore:** inverse Edit. **Receipt:** `18124:    return ["git", "push", remote, "%s:%s" % (sha, merge_ref)]`.
 - **Raw green:** `.` / `1 passed in 0.86s`.
 
+## Review round 1 additions (H10-H12)
+
+**Provenance:** orchestrator-typed review fixes at the loop's `apply-fixes` step (layer 2, PR 2698, review round 1), maker family anthropic; fix commit `252a2fff`. Same method as above: one targeted Edit of `plugins/superheroes/lib/round_driver.py`, the nodes run red, the inverse Edit, the nodes run green, with `sh bpL2.sh <node ids>` (a scratch wrapper that runs `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest <node ids> -q -n 4 -p no:randomly` from the worktree root). Restore receipt for all three: `git status --porcelain` in the worktree printed nothing after the last restore. Outputs are quoted in part; the elided parts are traceback bodies. Redaction: none needed.
+
+### H10 — under the setting a CI pass folds only for the fold head (`_ci_setting_verify_refusal`)
+
+- **Axis:** a driver-landed CI pass for commit A never folds when the fold resolves commit B.
+- **Neutralization:** `if ci_head != verified_head:` became `if False:`.
+- **Nodes:** `test_i2692_ci_fold_head.py::test_ci_pass_for_the_previous_head_is_refused_at_fold`, `test_review_ci_verify_different_head_2692.py::test_driver_ci_pass_for_a_different_verified_head_is_refused` (the review's break-it tests).
+- **Raw red** (exit 1): `FF` / both fail on `AssertionError: {'ok': True, 'folded': {'phase': 'run-verify', 'round': 1, 'attempt': 0}, 'nextAction': {'ok': True, 'action': 'terminal', 'round': 2, ...}` / `2 failed in 3.69s`.
+- **Raw green:** `..` / `2 passed in 1.14s`.
+
+### H11 — the repository check reads the push URLs (`_VerifyCi.remote_repo`)
+
+- **Axis:** a remote whose push URL names another repository than its fetch URL is never matched, so nothing is pushed or polled.
+- **Neutralization:** the second argv `["git", "remote", "get-url", "--push", "--all", remote]` became `["git", "remote", "get-url", "--all", remote]` (the fetch URL read twice).
+- **Nodes:** `test_i2692_ci_push_destination.py::test_ci_refuses_a_remote_whose_push_repository_differs`, `test_review_ci_verify_push_target_2692.py::test_ci_preflight_rejects_a_different_push_repository` (real git config in the test checkout), `test_review_ci_verify_2692.py::test_the_real_seam_refuses_a_push_destination_that_is_not_the_fetch_repository` (four cases).
+- **Raw red** (exit 1): `FFFFFF` / the real-config tests fail on `assert ([('origin', '...ads/feature')] == []` (a push happened) and `assert 'pass' == 'unverified'`; the four stub cases on `assert 'o/r' is None` / `6 failed in 1.79s`.
+- **Raw green:** `......` / `6 passed in 1.23s`.
+
+### H12 — a partial or malformed poll never passes on its readable subset (`_ci_read_runs`, `_ci_wait`)
+
+The two fixtures now carry a readable exact-head success beside the unreadable part, so a gate that trusted the readable subset would pass; before this round they held only out-of-scope or broken rows and could not bite.
+
+- **H12a neutralization:** in `_ci_read_runs`, the `return None` after a page raise became `return runs` (the pages read so far). **Node:** `::test_t7_a_page_that_cannot_be_read_makes_the_poll_unreadable`. **Raw red** (exit 1): `F` / `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'unverified'` / `1 failed in 1.19s`. **Raw green:** `.` / `1 passed in 1.08s`.
+- **H12b neutralization:** in `_ci_wait`, `entries = [_ci_run_entry(run) for run in kept]` became `entries = [e for e in (_ci_run_entry(run) for run in kept) if e is not None]` (a malformed kept run dropped). **Node:** `::test_t6_a_kept_run_with_no_readable_status_is_an_unreadable_poll`. **Raw red** (exit 1): `F` / `AssertionError: {'ok': True, 'result': 'pass', ...}` / `assert 'pass' == 'unverified'` / `1 failed in 1.04s`. **Raw green:** `.` / `1 passed in 1.06s`.
+
 ## Disclosures
 
-- **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, repository mismatch, failed push), the re-run ask, the pagination read and the readability checks on a kept run: each has a node in the test file, none has a neutralization run here.
+- **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, the remote-to-API repository comparison, failed push) and the re-run ask: each has a node in the test file, none has a neutralization run here. The repository check's push-URL read (H11), the pagination read (H12a) and the readability check on a kept run (H12b) were proven in review round 1, above.
 - H3's red is a crash on the axis (above), not a wrong token.
 - The decision-kind census tests in `test_round_driver.py` and `test_c1l10b_test_restore.py` were run and passed with the new `verify-ci-setting-unresolved` kind unedited.
