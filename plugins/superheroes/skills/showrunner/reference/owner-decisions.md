@@ -681,7 +681,8 @@ advisor run together to keep calibration honest.
    - **A project with the no-sweep review setting on has sweep candidates to bring.** The sweep
      candidates the window's reviews recorded are listed by
      `python3 -B <plugin root>/lib/review_record.py sweep-candidates --repo <owner/name> --since <last gardening record's date>`,
-     and the advisor brings them to the owner as one list, asking for each whether to file a
+     which takes only records written on or after that date, so a candidate an earlier pass already
+     brought does not come back when its PR is updated; and the advisor brings them to the owner as one list, asking for each whether to file a
      sweep-and-fix follow-up. A result that is not `ok` (a refused search, or a PR under `unreadable`)
      is said as incomplete, never read as a short list.
    - **The counts come from `lib/review_learning.py tally`.** It reads review records and logged

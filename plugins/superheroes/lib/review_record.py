@@ -60,6 +60,7 @@ import review_diff_bytes  # noqa: E402
 import risk_areas  # noqa: E402
 import review_findings_schema as rfs  # noqa: E402
 import review_seats  # noqa: E402
+import review_settings  # noqa: E402
 import round_phases  # noqa: E402
 import round_records  # noqa: E402
 import sanitized_view  # noqa: E402
@@ -167,7 +168,7 @@ _ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare"
                 "reviewSettings", "sweepCandidates")
 # The review settings an account may name as on, each the JSON `true`; the heading over the findings a no-sweep session
 # recorded in place of a repository sweep, the one phrase the gardening read searches for.
-REVIEW_SETTING_NAMES = ("noRepositorySweep", "ciVerifyGate")
+REVIEW_SETTING_NAMES = review_settings.RECORD_SETTING_NAMES
 SWEEP_NOT_RUN_HEADING = "Sweep not run (off by setting)"
 
 
@@ -845,10 +846,13 @@ def _sweep_candidate_fault(x):
     for k in ("id", "severity", "searchDescription", "sweepId", "title"):
         if not isinstance(x.get(k), str):
             return f".{k}"
-    if not (x.get("file") is None or isinstance(x.get("file"), str)):
+    # axis: `file` and `line` may hold null but must be present, so a reader that indexes them never meets a missing key — see bite-proof record i2692_no_sweep
+    if "file" not in x or not (x["file"] is None or isinstance(x["file"], str)):
         return ".file"
-    if not (x.get("line") is None or _is_int(x.get("line"))):
+    if "line" not in x or not (x["line"] is None or _is_int(x["line"])):
         return ".line"
+    if "findingKey" in x and not _nb(x["findingKey"]):
+        return ".findingKey"
     if not _is_int(x.get("round")):
         return ".round"
     return None
@@ -4219,8 +4223,12 @@ def _search_prs(rd, query):
 def sweep_candidates(repo, since=None, readers=None):
     """The sweep candidates the no-sweep reviews of `repo` recorded: one issue search for the record heading, then every
     record on each PR found read, each record's `sweepCandidates` kept linked to its PR and the record's final commit
-    (`finalCommit.sha`), deduplicated by (pr, id, searchDescription), the first seen kept. A PR with a record that cannot
-    be read is named under `unreadable` and makes the result not ok; nothing is dropped silently."""
+    (`finalCommit.sha`), deduplicated by (pr, identity, searchDescription), the first seen kept: the identity is the
+    candidate's record-safe `findingKey`, or its (id, file, line) when it carries none, never the display id alone.
+    With `since`, only records written on or after that date (`writtenAt`) give candidates, so a later update to a PR
+    does not bring back what an earlier record held; a candidate-holding record whose `writtenAt` cannot be read is
+    unreadable. A PR with a record that cannot be read, or whose `sweepCandidates` is present but null or malformed, is
+    named under `unreadable` and makes the result not ok; nothing is dropped silently."""
     def go():
         if not (isinstance(repo, str) and _REPO_RE.fullmatch(repo)):
             raise Refusal("sweep-candidates-bad-repo", "--repo must be <owner>/<name>")
@@ -4241,20 +4249,32 @@ def sweep_candidates(repo, since=None, readers=None):
                 unreadable.append({"pr": pr, "detail": str(bad.get("detail") if isinstance(bad, dict) else bad)})
             # axis: every record on the PR is read, the earlier ones too, so a candidate an older record holds is not lost to a newer record that holds none — see bite-proof record i2692_no_sweep
             for rec in got["records"]:
-                held = rec.get("sweepCandidates") if isinstance(rec, dict) else None
-                if held is None:
+                # axis: only an absent `sweepCandidates` key skips a record; a present null or malformed block names the PR unreadable — see bite-proof record i2692_no_sweep
+                if not (isinstance(rec, dict) and "sweepCandidates" in rec):
                     continue
+                held = rec["sweepCandidates"]
                 if not isinstance(held, list) or _items_fault(held, _sweep_candidate_fault) is not None:
                     unreadable.append({"pr": pr, "detail": f"{rec.get('url')}: sweepCandidates is malformed"})
                     continue
+                if since is not None:
+                    written = rec.get("writtenAt")
+                    # axis: the window filters each record by its own writtenAt, never only the PR by its update date — see bite-proof record i2692_no_sweep
+                    if not (isinstance(written, str) and _SINCE_RE.match(written)):
+                        unreadable.append({"pr": pr, "detail": f"{rec.get('url')}: writtenAt cannot be read, so the "
+                                                               "record cannot be placed in the window"})
+                        continue
+                    if written[:10] < since:
+                        continue
                 final = rec.get("finalCommit")
                 commit = final.get("sha") if isinstance(final, dict) else None
                 for c in held:
-                    key = (pr, c["id"], c["searchDescription"])
+                    # axis: the identity is the record-safe findingKey, never a display id that can repeat across reviews — see bite-proof record i2692_no_sweep
+                    ident = c.get("findingKey") or (c["id"], c["file"], c["line"])
+                    key = (pr, ident, c["searchDescription"])
                     if key in seen:
                         continue
                     seen.add(key)
-                    candidates.append({"pr": pr, "id": c["id"], "severity": c["severity"],
+                    candidates.append({"pr": pr, "id": c["id"], "findingKey": c.get("findingKey"), "severity": c["severity"],
                                        "searchDescription": c["searchDescription"], "title": c["title"],
                                        "file": c["file"], "line": c["line"], "sweepId": c["sweepId"],
                                        "recordCommit": commit})
