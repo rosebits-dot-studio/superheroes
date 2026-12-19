@@ -1,0 +1,210 @@
+# Order C (issue 2692) bite-proof: the project's CI-verify setting makes CI on the exact pushed head the verify gate
+
+**Provenance:** claude / sonnet-5.5 (implementer, work order C, re-dispatch), maker family anthropic. Production under proof: `plugins/superheroes/lib/round_driver.py` (`_run_verify_ci` and its helpers `_ci_wait`, `_ci_decide`, `_ci_rerun_waited`, `_ci_push_argv`, `_VerifyCi`; `_ci_setting_verify_refusal` in `cmd_submit`; the `_VERIFY_SKIP` branch of `_fold_verify`). Tests: `plugins/superheroes/lib/tests/test_review_ci_verify_2692.py`.
+
+Declared guarded-element set (from the order): **H1** the head-and-name filter, **H2** "every run success" (not any), **H3** a non-empty kept set is required, **H4** the deadline never passes, **H5** the re-run attempt requirement, **H6** `ci-verify-setting-local-pass`, **H7** `ci-verify-setting-not-driver-written`, **H8** `_VERIFY_SKIP` halts under the setting, **H9** the no-force push argv.
+
+Method, the same for each element: one targeted edit of `plugins/superheroes/lib/round_driver.py` with the Edit tool (exact text), the proving nodes run by exact node id with `scripts/pinned-python -B -X pycache_prefix=/tmp/claude-0/s/973192219153/pyc-C -m pytest <node ids> -q -n 4` (red), the inverse edit with the Edit tool, the same command again (green). No `git checkout`, `git restore`, `git reset` or `git stash` was used. Every pytest output below is the full output of the run unless a `[... N lines elided ...]` marker says otherwise; the elisions are traceback bodies that repeat per parametrized case. No capture reached 32 KiB, so none went to scratch outside the repository (the file tools in this session could not write outside the worktree, and a shell redirect is not allowed, so the captures are quoted here and are not on disk elsewhere). Redaction: none needed; the `/tmp/claude-0/...` paths are test temp dirs, and no secret, token or private URL appears. The sha shown in H1's output (`9169fcdb...`) is a throwaway test checkout's commit.
+
+Restore receipt for all elements: after the last restore the restored lines were read back from the file (quoted per element), and `git status --porcelain -- plugins/superheroes/lib plugins/superheroes/skills` listed only the intended deliverables (`decision_kinds.py`, `round_adapters.py`, `round_driver.py`, the two `.md` files, and the new test file); a search of `round_driver.py` for `if False`, `elif False`, `any(entry["conclusion"]` and `"--force"` found nothing.
+
+## H1 — the head-and-name filter (`_ci_wait`, the `kept = [...]` line)
+
+- **Axis:** only runs of the declared workflow on exactly the pushed head decide the gate; another workflow's run or another head's run never fails it and never passes it.
+- **Neutralization:** `kept = [run for run in answer if isinstance(run, dict) and run.get("name") == name and run.get("head_sha") == sha]` became `kept = [run for run in answer if isinstance(run, dict)]`.
+- **Nodes:** `test_review_ci_verify_2692.py::test_t3_other_workflows_and_other_heads_are_ignored`, `::test_t3_a_newer_success_on_another_head_or_workflow_never_passes_the_gate`.
+- **Raw red** (exit 1; traceback bodies shown in part):
+
+```
+FF                                                                       [100%]
+_____________ test_t3_other_workflows_and_other_heads_are_ignored ______________
+>       assert payload["result"] == "pass", payload
+E       AssertionError: {'ciRuns': [{'attempt': 1, 'conclusion': 'success', 'id': 11}, {'attempt': 1, 'conclusion': 'failure', 'id': 12}, {'at...}], 'ciWaitSeconds': 0, 'command': 'CI workflow CI on 9169fcdbe7ad55a0a700503ba066a616ea4c6908', 'exitCode': None, ...}
+E       assert 'fail' == 'pass'
+__ test_t3_a_newer_success_on_another_head_or_workflow_never_passes_the_gate ___
+>       assert payload["result"] == "unverified" and "ciRuns" not in payload and "via" not in payload
+E       AssertionError: assert ('pass' == 'unverified'
+E         - unverified
+E         + pass
+FAILED ...::test_t3_other_workflows_and_other_heads_are_ignored
+FAILED ...::test_t3_a_newer_success_on_another_head_or_workflow_never_passes_the_gate
+2 failed in 1.32s
+```
+
+- **Restore:** inverse Edit. **Restore receipt (quoted back):** `18345:            kept = [run for run in answer if isinstance(run, dict) and run.get("name") == name` / `18346:                    and run.get("head_sha") == sha]`.
+- **Raw green:** `..   [100%]` / `2 passed in 2.93s`.
+
+## H2 — every run must succeed (`_ci_decide`, the final `return`)
+
+- **Axis:** one failed or cancelled run among successes fails the gate.
+- **Neutralization:** `all(entry["conclusion"] == "success" for entry in entries)` became `any(entry["conclusion"] == "success" for entry in entries)`.
+- **Node:** `::test_t4_one_failed_run_among_successes_fails_and_the_runs_ride_to_the_rerun` (four cases: bare and seat route, `failure` and `cancelled`).
+- **Raw red** (exit 1):
+
+```
+FFFF                                                                     [100%]
+_ test_t4_one_failed_run_among_successes_fails_and_the_runs_ride_to_the_rerun[bare-failure] _
+>       assert out["result"] == "fail", out
+E       AssertionError: {'ok': True, 'result': 'pass', 'round': 1, 'attempt': 0, ...}
+E       assert 'pass' == 'fail'
+[... the same assertion, 3 more times, for [seat-failure], [bare-cancelled], [seat-cancelled]: about 60 lines elided ...]
+4 failed in 6.41s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `18265:    return "pass" if all(entry["conclusion"] == "success" for entry in entries) else "fail"`.
+- **Raw green:** `....` / `4 passed in 1.32s`.
+
+## H3 — a non-empty kept set is required (`_ci_decide`, `if not entries: return None`)
+
+- **Axis:** no run of the declared workflow on the head is never a pass (an empty set would otherwise satisfy "all success").
+- **Neutralization:** the two lines `if not entries:` / `return None` removed.
+- **Node:** `::test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command`.
+- **Raw red** (exit 1). **Disclosure:** the red is a crash on the axis, not a wrong token: with the check gone the empty set decides `pass`, and building the pass payload then fails on `min()` of the empty set. The test fails on the exception; it asserts `unverified`.
+
+```
+F                                                                        [100%]
+___ test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command ____
+>       out = w.verb(ci, timeout=100)
+[... the call chain through cmd_run_verify, _run_verify_run_and_publish, _run_verify_execute and the source of _run_verify_ci, about 55 lines elided ...]
+>           payload["ci"] = {"workflow": name, "runId": min(e["id"] for e in entries), "headSha": sha,
+E           ValueError: min() iterable argument is empty
+FAILED ...::test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command
+1 failed in 2.03s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `18260:    if not entries:`.
+- **Raw green:** `.` / `1 passed in 1.19s`.
+
+## H4 — the deadline never passes (`_ci_wait`, the bound)
+
+- **Axis:** runs still pending when the wait ends are a `timeout`, never a pass.
+- **Neutralization:** `return "timeout" if found["runs"] else "unverified"` became `return "pass" if found["runs"] else "unverified"`.
+- **Node:** `::test_t6_runs_still_pending_at_the_bound_are_a_timeout_and_halt`.
+- **Raw red** (exit 1):
+
+```
+F                                                                        [100%]
+________ test_t6_runs_still_pending_at_the_bound_are_a_timeout_and_halt ________
+>       assert out["result"] == "timeout", out
+E       AssertionError: {'ok': True, 'result': 'pass', 'round': 1, 'attempt': 0, ...}
+E       assert 'pass' == 'timeout'
+1 failed in 1.24s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `18361:            return "timeout" if found["runs"] else "unverified"`.
+- **Raw green:** `.` / `1 passed in 1.32s`.
+
+## H5 — the re-run attempt requirement (`_ci_rerun_waited`)
+
+- **Axis:** on the re-run, a run that had not succeeded counts only once it shows a later attempt; the old completed attempt never decides.
+- **Neutralization:** `elif now["attempt"] <= prior["attempt"]:` became `elif False:`.
+- **Nodes:** `::test_t5_the_rerun_asks_for_the_failed_run_only_and_waits_for_its_second_attempt`, `::test_t5_a_second_attempt_that_fails_halts`.
+- **Raw red** (exit 1):
+
+```
+FF                                                                       [100%]
+__________________ test_t5_a_second_attempt_that_fails_halts ___________________
+>       assert out["result"] == "fail" and ci.reruns == [12] and ci.polls == 2
+E       AssertionError: assert ('fail' == 'fail'
+E           fail and [12] == [12]
+E         Use -v to get more diff and 1 == 2)
+_ test_t5_the_rerun_asks_for_the_failed_run_only_and_waits_for_its_second_attempt _
+>       assert out["result"] == "pass", out
+E       AssertionError: {'ok': True, 'result': 'fail', 'round': 1, 'attempt': 1, ...}
+E       assert 'fail' == 'pass'
+2 failed in 1.34s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `18251:        elif now["attempt"] <= prior["attempt"]:`.
+- **Raw green:** `..` / `2 passed in 1.42s`.
+
+## H6 — `ci-verify-setting-local-pass` (`_ci_setting_verify_refusal`)
+
+- **Axis:** under the setting a pass that does not rest on `via: ci-exact-head` is refused, on both the hand `submit` and the `advance` route, even with a driver row for it.
+- **Neutralization:** `if result == "pass" and artifact.get("via") != CI_VERIFY_VIA:` became `if False:`.
+- **Nodes:** `::test_t10_a_hand_submitted_local_pass_is_refused_under_the_setting`, `::test_t10_a_hand_written_landing_with_a_driver_row_still_cannot_pass_locally_through_advance`.
+- **Raw red** (exit 1):
+
+```
+FF                                                                       [100%]
+______ test_t10_a_hand_submitted_local_pass_is_refused_under_the_setting _______
+E       AssertionError: {'ok': False, 'reason': 'ci-verify-setting-not-driver-written', 'detail': "no `run-verify` landed row for round 1 atte...carries this payload's hash; run `round_driver.py run-verify` — the driver writes the landing, never the orchestrator"}
+E         - ci-verify-setting-local-pass
+E         + ci-verify-setting-not-driver-written or 'no `run-veri... orchestrator' == 'ci-verify-setting-local-pass'
+_ test_t10_a_hand_written_landing_with_a_driver_row_still_cannot_pass_locally_through_advance _
+>       assert out["ok"] is False and out["reason"] == "fold-refused" and out["detail"] == LOCAL_PASS, out
+E       AssertionError: {'ok': True, 'folded': {'phase': 'run-verify', 'round': 1, 'attempt': 0}, 'nextAction': {'ok': True, 'action': 'terminal', 'round': 2, 'phase': 'terminal', ...}, 'brokeLock': None, ...}
+E       assert (True is False)
+2 failed in 1.15s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `14002:    if result == "pass" and artifact.get("via") != CI_VERIFY_VIA:`.
+- **Raw green:** `..` / `2 passed in 1.25s`.
+
+## H7 — `ci-verify-setting-not-driver-written` (`_ci_setting_verify_refusal`)
+
+- **Axis:** under the setting every verify submission, a hand `submit` included, must match the driver's own landed row; a CI-shaped pass the driver did not land folds nothing.
+- **Neutralization:** `if detail is not None:` (the line before `return CI_VERIFY_NOT_DRIVER_WRITTEN, detail`) became `if False:`.
+- **Nodes:** `::test_t10_a_hand_submitted_ci_pass_the_driver_did_not_land_is_refused`, `::test_t10_every_hand_submitted_verify_result_must_match_the_drivers_landing` (cases `fail`, `unverified`, `none`), `::test_t10_a_hand_written_landing_is_refused_through_advance`.
+- **Raw red** (exit 1):
+
+```
+FFFFF                                                                    [100%]
+_____ test_t10_a_hand_submitted_ci_pass_the_driver_did_not_land_is_refused _____
+E       AssertionError: {'ok': True, 'round': 1, 'phase': 'run-verify', 'nextStep': 'terminal', ...}
+E       assert (True is False)
+[... the same `{'ok': True, ... 'nextStep': ...}` assertion for the [fail], [unverified] and [none] cases: about 45 lines elided ...]
+__________ test_t10_a_hand_written_landing_is_refused_through_advance __________
+E       AssertionError: {'ok': True, 'folded': {'phase': 'run-verify', 'round': 1, 'attempt': 0}, 'nextAction': {'ok': True, 'action': 'terminal', 'round': 2, 'phase': 'terminal', ...}, 'brokeLock': None, ...}
+E       assert (True is False)
+5 failed in 2.04s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `14009:    if detail is not None:` (followed by `return CI_VERIFY_NOT_DRIVER_WRITTEN, detail`).
+- **Raw green:** `.....` / `5 passed in 1.54s`.
+
+## H8 — a skipped, absent or unverified result halts under the setting (`_fold_verify`)
+
+- **Axis:** with the setting on, `skipped` / `none` / `unverified` halts with `verify-ci-setting-unresolved` instead of advancing unverified, even with no verify command configured.
+- **Neutralization:** `if calibration_pin.review_setting(state.get("calibrationPin"), calibration_pin.CI_VERIFY):` (first line of the `_VERIFY_SKIP` branch) became `if False:`.
+- **Node:** `::test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command`.
+- **Raw red** (exit 1):
+
+```
+F                                                                        [100%]
+___ test_t6_no_run_ever_is_unverified_and_halts_even_with_no_verify_command ____
+>       assert folded["ok"] is True and folded.get("terminal") == "halted", folded
+E       AssertionError: {'ok': True, 'folded': {'phase': 'run-verify', 'round': 1, 'attempt': 0}, 'nextAction': {'ok': True, 'action': 'terminal', 'round': 2, 'phase': 'terminal', ...}, 'brokeLock': None, ...}
+E       assert (True is True and 'handed-back' == 'halted'
+E         - halted
+E         + handed-back)
+1 failed in 1.37s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `8533:        if calibration_pin.review_setting(state.get("calibrationPin"), calibration_pin.CI_VERIFY):`.
+- **Raw green:** `.` / `1 passed in 1.25s`.
+
+## H9 — the push argv carries no force flag (`_ci_push_argv`)
+
+- **Axis:** the real seam's push is exactly `git push <remote> <sha>:<merge_ref>`, never forced.
+- **Neutralization:** `return ["git", "push", remote, "%s:%s" % (sha, merge_ref)]` became `return ["git", "push", "--force", remote, "%s:%s" % (sha, merge_ref)]`.
+- **Node:** `::test_t9_the_real_push_argv_is_exactly_the_plain_refspec`.
+- **Raw red** (exit 1):
+
+```
+F                                                                        [100%]
+___________ test_t9_the_real_push_argv_is_exactly_the_plain_refspec ____________
+>       assert seen == [["git", "push", "origin", "%s:refs/heads/feature" % SHA]]
+E       AssertionError: assert [['git', 'pus...ads/feature']] == [['git', 'pus...ads/feature']]
+E         At index 0 diff: ['git', 'push', '--force', 'origin', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:refs/heads/feature'] != ['git', 'push', 'origin', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:refs/heads/feature']
+1 failed in 0.75s
+```
+
+- **Restore:** inverse Edit. **Receipt:** `18124:    return ["git", "push", remote, "%s:%s" % (sha, merge_ref)]`.
+- **Raw green:** `.` / `1 passed in 0.86s`.
+
+## Disclosures
+
+- **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, repository mismatch, failed push), the re-run ask, the pagination read and the readability checks on a kept run: each has a node in the test file, none has a neutralization run here.
+- H3's red is a crash on the axis (above), not a wrong token.
+- The decision-kind census tests in `test_round_driver.py` and `test_c1l10b_test_restore.py` were run and passed with the new `verify-ci-setting-unresolved` kind unedited.
