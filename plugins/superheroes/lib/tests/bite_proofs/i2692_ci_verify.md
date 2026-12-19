@@ -264,6 +264,26 @@ The two fixtures now carry a readable exact-head success beside the unreadable p
 - **H16a axis:** with no local command, the setting on and a declared workflow lift the no-command refusal. **Neutralization:** `None if (configured or ci_verify) else {` became `None if (configured or False) else {`. **Node:** `test_review_ci_verify_setup_2692.py`. **Raw red** (exit 1): `....F.......` / `::test_the_setting_with_a_declared_workflow_lifts_the_no_command_refusal` fails on `assert ({'reason': 'verify-command-required', ...} is None)` / `1 failed, 11 passed in 1.95s`. **Raw green:** `12 passed in 0.76s`.
 - **H16b axis:** Setup passes `none` on when the resolver reports the CI mode. **Neutralization:** in `skills/review-code/reference/setup.md`, `= "true" ] && [ -z "$NO_VERIFY" ]` became `= "never" ] && ...`. **Node:** same file. **Raw red** (exit 1): `.......F....` / `::test_setup_goes_on_with_none_when_the_resolver_reports_the_ci_mode` fails on `assert 1 == 0` with `review-code: the verify-command resolver did not return a result...` / `1 failed, 11 passed in 0.78s`. **Raw green:** `12 passed in 0.81s`.
 
+## Review round 2 additions, first fix batch (H17-H18)
+
+**Provenance:** orchestrator-typed review fixes at the loop's `apply-fixes` step (layer 2, PR 2698, review round 2), maker family anthropic; fix commit `8431031a`. Same method and wrapper as above. Restore receipt: `git status --short` in the worktree printed nothing after the last restore. Redaction: none needed. H11's fetch-side argv is now `["git", "remote", "get-url", remote]` (the URL git fetches from); its record above names the argv it was proven on.
+
+### H17 — a further fetch URL that no push writes to does not stop the check (`_VerifyCi.remote_repo`)
+
+- **Axis:** with an explicit push URL, a second fetch URL for another repository is not read, so the check still names the one repository; with no push URL every fetch URL is a push URL and is still read.
+- **Neutralization:** the fetch argv `["git", "remote", "get-url", remote]` became `["git", "remote", "get-url", "--all", remote]`.
+- **Nodes:** `test_review_ci_verify_2692.py -k further_fetch_url` (two real-git cases).
+- **Raw red** (exit 1): `.F` / `::test_a_further_fetch_url_kept_out_of_the_push_does_not_stop_the_check` fails on `assert None == 'example/project'` / `1 failed, 1 passed in 54.10s`.
+- **Raw green:** `..` / `2 passed in 0.71s`.
+
+### H18 — Setup reads the CI-verify setting through the pin's own reader (`review_code_config._ci_verify_ready`)
+
+- **Axis:** Setup and pin capture share one reading rule; Setup's answer follows `calibration_pin.review_settings_at`.
+- **Neutralization:** the shared-reader line became the old inline read (`core_md.read_project_config_value(cwd, "reviewCiVerify", path=path)` and the `present`/`value is True` check).
+- **Node:** `test_review_ci_verify_setup_2692.py`.
+- **Raw red** (exit 1): `...........F.` / `::test_setup_reads_the_setting_through_the_pins_own_reader` fails on `assert [] == ['/tmp/pytest.../config/core.md']` / `1 failed, 12 passed in 2.32s`.
+- **Raw green:** `13 passed in 0.79s`.
+
 ## Disclosures
 
 - **Elements with no neutralization of their own (unproven by a red run, and not claimed):** the refspec check in `_ci_push_argv` that refuses a part with a leading `+` or `-` or a `:` (cases in `::test_t8_..._nothing_is_pushed[forcing_ref]`, `[option_remote]` and `::test_t9_a_part_that_would_force_or_break_the_refspec_builds_no_argv`) was not neutralized: the order's declared set has one element for the push, H9, and the run budget (22) is fully spent by H1-H9 and the multi-file runs. H9's neutralization covers the argv shape only. The same holds for the pre-push refusals (dirty tree, undeclared workflow, no upstream, the remote-to-API repository comparison, failed push) and the re-run ask: each has a node in the test file, none has a neutralization run here. The repository check's push-URL read (H11), the pagination read (H12a) and the readability check on a kept run (H12b) were proven in review round 1, above.
