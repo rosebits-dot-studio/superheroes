@@ -2066,14 +2066,16 @@ def test_a_floor_only_basis_keeps_its_area_names_at_the_size_limit_and_drops_the
     at_limit = rr.render(rec)
     assert len(at_limit) == len(floor_body)
     kept = parsed(at_limit)
-    assert kept["basisShed"] == "floor-only" and kept["touchedCount"] == 3
-    assert kept["touchedNames"] == ["Area00", "Area01", "Area02"]
+    shared = rr.returning_review
+    assert kept[shared.BASIS_SHED_FIELD] == shared.FLOOR_ONLY_SHED and kept[shared.FLOOR_TOUCHED_COUNT] == 3
+    assert kept[shared.FLOOR_TOUCHED_NAMES] == ["Area00", "Area01", "Area02"]
 
     monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(floor_body) - 1)
     under = rr.render(rec)
     assert len(under) <= len(floor_body) - 1
     dropped = parsed(under)
-    assert dropped["basisShed"] == "floor-only" and dropped["touchedCount"] == 3 and "touchedNames" not in dropped
+    assert dropped[shared.BASIS_SHED_FIELD] == shared.FLOOR_ONLY_SHED and dropped[shared.FLOOR_TOUCHED_COUNT] == 3
+    assert shared.FLOOR_TOUCHED_NAMES not in dropped
 
 
 def _head_moving_readers(heads):

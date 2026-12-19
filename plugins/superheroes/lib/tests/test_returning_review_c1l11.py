@@ -446,8 +446,8 @@ def floor_basis(names, **over):
     """A floor-only laneBasis (a record shed to fit) that kept the names of the risk areas it touched."""
     basis = {"floor": None, "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
              "why": ["no-floor: the risk is clear and no risk area is touched"], "whyCount": 1,
-             "touchedCount": len(names), "touchedNames": list(names), "matchedCount": len(names),
-             "unmatchableCount": 0, "basisShed": "floor-only"}
+             R.FLOOR_TOUCHED_COUNT: len(names), R.FLOOR_TOUCHED_NAMES: list(names), "matchedCount": len(names),
+             "unmatchableCount": 0, R.BASIS_SHED_FIELD: R.FLOOR_ONLY_SHED}
     basis.update(over)
     return {k: v for k, v in basis.items() if v is not _DROP}
 
@@ -529,13 +529,19 @@ def test_the_floor_only_basis_the_record_writer_makes_reads_changed_and_without_
                "why": ["no-floor: the risk is clear and no risk area is touched"],
                "touched": [{"name": "Payments", "matched": ["src/payments/charge.py"]}], "unmatchable": []}
     shed = rr._shed_to_floor(bounded)
-    assert shed["touchedNames"] == ["Payments"]
+    assert shed[R.FLOOR_TOUCHED_NAMES] == ["Payments"]
     base, _, earlier = returning(repo, basis=shed)
     _one_line_in_app(repo)
     assert decide(repo, base, earlier)["read"] == "changed"
     earlier["laneBasis"] = rr._shed_floor_names(shed)
     got = decide(repo, base, earlier)
     assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE
+
+
+def test_the_floor_only_tag_and_fields_keep_their_posted_spelling():
+    # axis: the one shared spelling is the posted record's format, so renaming it would orphan every record already posted
+    assert (R.BASIS_SHED_FIELD, R.FLOOR_ONLY_SHED, R.FLOOR_TOUCHED_COUNT, R.FLOOR_TOUCHED_NAMES) == (
+        "basisShed", "floor-only", "touchedCount", "touchedNames")
 
 
 def test_a_diff_git_cannot_produce_reads_full(tmp_path):

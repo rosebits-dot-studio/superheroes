@@ -2868,19 +2868,20 @@ def _shed_to_floor(basis):
     """Last resort: the floor, the lane, the first reason line, the counts and the names of the areas touched."""
     out = {k: basis[k] for k in ("floor", "lane", "proposalTaken", "source") if k in basis}
     out.update(why=basis["why"][:1], whyCount=basis.get("whyCount", len(basis["why"])),
-               touchedCount=basis.get("touchedCount", len(basis["touched"])),
-               touchedNames=[t["name"] for t in basis["touched"]],
                matchedCount=basis["matchedTotal"] if "matchedTotal" in basis
                else sum(t.get("matchedCount", len(t["matched"])) for t in basis["touched"]),
-               unmatchableCount=basis.get("unmatchableCount", len(basis["unmatchable"])),
-               basisShed="floor-only")
+               unmatchableCount=basis.get("unmatchableCount", len(basis["unmatchable"])))
+    # The floor-only tag and fields are spelled once, in returning_review, which reads them back.
+    out[returning_review.FLOOR_TOUCHED_COUNT] = basis.get(returning_review.FLOOR_TOUCHED_COUNT, len(basis["touched"]))
+    out[returning_review.FLOOR_TOUCHED_NAMES] = [t["name"] for t in basis["touched"]]
+    out[returning_review.BASIS_SHED_FIELD] = returning_review.FLOOR_ONLY_SHED
     return out
 
 
 def _shed_floor_names(basis):
     """The very last resort, for a record whose area names alone still overflow the cap: the floor-only basis without
     ``touchedNames``. That is the 0.53.0 floor-only shape, which the returning-review decider reads as unusable (full review)."""
-    return {k: v for k, v in basis.items() if k != "touchedNames"}
+    return {k: v for k, v in basis.items() if k != returning_review.FLOOR_TOUCHED_NAMES}
 
 
 _SHED_STEPS = (_shed_why_paths, _shed_matched, _shed_unmatchable, _shed_to_floor, _shed_floor_names)
