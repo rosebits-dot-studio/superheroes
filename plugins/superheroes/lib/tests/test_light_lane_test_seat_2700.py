@@ -35,7 +35,10 @@ REVIEWER = "independent-reviewer"
 TEST_SEAT = "test-role"
 _GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
 # The cloud signer is unreachable in the write sandbox, so the test repos read no global or system git config.
-_GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# inherited GIT_* routing (GIT_INDEX_FILE, GIT_DIR, GIT_WORK_TREE...) would send a fixture's git call to
+# the caller's repository, so none of it is kept; the two pins are the only GIT_* the fixtures get
+_GIT_ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def _git(repo, *args):
@@ -79,6 +82,9 @@ def test_a_change_touching_a_test_file_seats_the_test_reviewer(tmp_path, capsys)
     _write(repo, "src/app", "x\n")
     _write(repo, "tests/test_app", "t\n")
     head = _commit(repo, "change")
+    # The checkout moves off the pinned head, so only a read of --head-sha itself can list the test.
+    (repo / "tests" / "test_app").unlink()
+    _commit(repo, "drop test")
     out = _light(capsys, repo, base, head)
     assert out["ok"] is True
     assert out["seats"] == [REVIEWER, TEST_SEAT]
@@ -127,6 +133,30 @@ def test_a_fix_that_restores_the_test_to_base_still_seats_it_on_the_returning_ro
     whole_pr_only = _light(capsys, repo, base, c2)
     assert whole_pr_only["seats"] == [REVIEWER]
     assert whole_pr_only["testPaths"] == []
+
+
+def test_a_test_only_the_delta_read_lists_still_seats_the_test_reviewer_on_the_returning_round(tmp_path, capsys):
+    # axis: the direct last_reviewed-to-head read lists a test path the two three-dot reads cannot — see bite-proof record i2700_light_test_seat
+    repo, b0 = _repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "base")
+    _git(repo, "checkout", "-q", "-b", "pr")
+    _write(repo, "src/app", "x\n")
+    last = _commit(repo, "reviewed head")
+    _git(repo, "checkout", "-q", "base")
+    _write(repo, "tests/test_app", "t\n")
+    b1 = _commit(repo, "base advances with a test")
+    _git(repo, "checkout", "-q", "pr")
+    _git(repo, "merge", "-q", "--no-ff", "--no-edit", b1)
+    head = _git(repo, "rev-parse", "HEAD")
+    paths_h, _ = SM._light_changed_paths(str(repo), b1, head)
+    paths_l, _ = SM._light_changed_paths(str(repo), b1, last)
+    assert paths_h is not None and paths_l is not None
+    assert "tests/test_app" not in paths_h
+    assert "tests/test_app" not in paths_l
+    out = _light(capsys, repo, b1, head, last_reviewed=last)
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/test_app"]
+    assert out["pathsUnreadable"] is None
 
 
 def test_an_unknown_base_sha_seats_the_test_reviewer_and_names_why(tmp_path, capsys):

@@ -2,7 +2,7 @@
 
 **Provenance:** implementer-typed (claude/sonnet-5.5), `plugins/superheroes/lib/seat_map.py`, detector `plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py`. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
-**Guarded-element set (declared in the order):** G1 the test-path branch in `light_lane_seats`; G2 the `--last-reviewed` union in `_light_changed_paths`; G3 the fail-closed seat on an unreadable change (`paths is None`); G4 `--ignore-submodules=none` in the read.
+**Guarded-element set (declared in the order):** G1 the test-path branch in `light_lane_seats`; G2 the `--last-reviewed` union in `_light_changed_paths`; G3 the fail-closed seat on an unreadable change (`paths is None`); G4 `--ignore-submodules=none` in the read. Rework 1 (three findings from a test-role seat over the committed head) adds: G5 the delta read in `_light_changed_paths` (the third read, `[last_reviewed, head_sha]`); G6 `--head-sha` being the revision read, not the checkout; G7 the fixture's stripped `GIT_*` routing. G5 and G6 neutralize `seat_map.py` (a temporary probe, reverted); G7 neutralizes the detector module itself. The G5-G7 runs use the scoped command with the second module `test_light_lane_fixture_git_routing_2700.py` added (baseline `16 passed`: 14 + the delta test + the routing test).
 
 **Every run below** is the same command, run with one targeted, revertible edit applied (none for a green run). Each edit was undone by its inverse edit (an Edit-tool edit; no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. The summary blocks and failure heads are verbatim; the repeated `Right contains one more item` / `Use -v to get more diff` lines under each failure are elided. Nothing in a capture needed redaction.
 
@@ -93,6 +93,60 @@ FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_g
 **restore:** the inverse edit. **restore receipt:** line 1629 reads `    flags = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"]`.
 
 **raw green** (exit 0): `14 passed in 0.52s`
+
+## G5 — the delta read (`_light_changed_paths`, `[last_reviewed, head_sha]`)
+
+- **axis:** on a returning round a test path that only the direct last-reviewed-to-head read lists (arriving through a merge of an advanced base) still seats `test-role`. The test measures first that `base...head` and `base...last_reviewed` list no test path.
+
+**neutralization:** `reads.append(("%s %s" % (last_reviewed, head_sha), [last_reviewed, head_sha]))` → the same line prefixed `# ` (a probe of `seat_map.py`, outside the write scope, authorized for this probe only).
+
+**raw red** (exit 1):
+```
+....F...........                                                         [100%]
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_test_only_the_delta_read_lists_still_seats_the_test_reviewer_on_the_returning_round
+1 failed, 15 passed in 0.78s
+```
+The failure head is `AssertionError: assert ['independent-reviewer'] == ['independent..., 'test-role']`.
+
+**restore:** the inverse edit. **restore receipt:** line 1634 reads `        reads.append(("%s %s" % (last_reviewed, head_sha), [last_reviewed, head_sha]))`; after all three restores `git status --porcelain plugins/superheroes/lib/seat_map.py` printed nothing (empty), `seat_map.py` being committed at head `78f22abd8e23999ddbd26c2139dffc16ca451ce3`.
+
+**raw green** (exit 0): `16 passed in 1.12s`
+
+## G6 — `--head-sha` is the revision read (`_light_changed_paths`)
+
+- **axis:** the whole-PR read names the pinned `--head-sha`, so a checkout that has moved off that head (here, a later commit deletes the test) cannot change the answer.
+
+**neutralization:** in `_light_changed_paths` only, `["%s...%s" % (base_ref, head_sha)]` → `["%s...HEAD" % base_ref]` on the `reads = [` line (the label kept; the same text in `_lane_basis` untouched).
+
+**raw red** (exit 1):
+```
+F...............                                                         [100%]
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_change_touching_a_test_file_seats_the_test_reviewer
+1 failed, 15 passed in 0.82s
+```
+The failure head is `AssertionError: assert ['independent-reviewer'] == ['independent..., 'test-role']`.
+
+**restore:** the inverse edit. **restore receipt:** line 1630 reads `    reads = [("%s...%s" % (base_ref, head_sha), ["%s...%s" % (base_ref, head_sha)])]`; `git status --porcelain plugins/superheroes/lib/seat_map.py` printed nothing (empty).
+
+**raw green** (exit 0): `16 passed in 0.77s`
+
+## G7 — the fixture's stripped `GIT_*` routing (`_GIT_ENV`)
+
+- **axis:** a git index inherited when the module is loaded cannot redirect a light-lane fixture commit; the fixture's index stays inside the temporary repository.
+
+**neutralization:** in `test_light_lane_test_seat_2700.py`, the stripped `_GIT_ENV` (two lines) → the old single line `_GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}`. Run: the routing module alone.
+
+**raw red** (exit 1):
+```
+F                                                                        [100%]
+FAILED plugins/superheroes/lib/tests/test_light_lane_fixture_git_routing_2700.py::test_collection_time_index_routing_does_not_redirect_fixture_writes
+1 failed in 0.24s
+```
+The failure head is `AssertionError: assert not True` on `inherited_index.exists()`. The tmp path in the failure line (`/tmp/claude-0/pytest-of-root/...`) is elided.
+
+**restore:** the inverse edit. **restore receipt:** the restored lines read `_GIT_ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},` and `            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}`.
+
+**raw green** (exit 0, both modules): `16 passed in 0.79s`
 
 ## Not run
 
