@@ -529,10 +529,10 @@ def test_c5_a_refusal_emits_null(tmp_path):
 
 
 def test_c5_the_other_output_keys_are_unchanged(tmp_path):
-    # axis: C5 resolve adds exactly one key
+    # axis: C5 resolve adds exactly one key (and #2692 adds `ciVerify`, the CI-verify mode Setup reads)
     repo, store = _setup_repo(tmp_path)
     assert set(review_code_config.resolve(repo, root=store)) == {
-        "verifyCommand", "verifyRefusal", "tiers", "calibrationRefusal", "breakItInterpreter"}
+        "verifyCommand", "verifyRefusal", "tiers", "calibrationRefusal", "breakItInterpreter", "ciVerify"}
 
 
 # --- C6: one validator ------------------------------------------------------------------------
