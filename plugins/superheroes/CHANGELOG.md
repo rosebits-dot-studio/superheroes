@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.54.0](https://github.com/rosebits-dot-studio/superheroes/compare/superheroes-v0.53.0...superheroes-v0.54.0) (2026-12-20)
+
+
+### Features
+
+* **superheroes:** CI can stand in for the review loop's verify gate, by setting ([#2698](https://github.com/rosebits-dot-studio/superheroes/issues/2698)) ([02a3820](https://github.com/rosebits-dot-studio/superheroes/commit/02a3820834a3036364df2e206ca47190b4a2ff64))
+* **superheroes:** opt-in review settings, and the repository sweep can be skipped ([#2697](https://github.com/rosebits-dot-studio/superheroes/issues/2697)) ([538f275](https://github.com/rosebits-dot-studio/superheroes/commit/538f275de37928def586ada670fea37330167afb))
+
+
+### Bug Fixes
+
+* **superheroes:** a light-lane review of a change that touches a test seats the test reviewer ([#2702](https://github.com/rosebits-dot-studio/superheroes/issues/2702)) ([314d7ce](https://github.com/rosebits-dot-studio/superheroes/commit/314d7ce181b04c5766a023afe5b6d1e8f4448ea7))
+* **superheroes:** a review record trimmed to fit keeps its risk-area names ([#2693](https://github.com/rosebits-dot-studio/superheroes/issues/2693)) ([b7dcf56](https://github.com/rosebits-dot-studio/superheroes/commit/b7dcf56795ef2e4da5a7029f02669aba65e638c3))
+* **superheroes:** a seeded re-review keeps going when a carried finding's reviewer test changed ([#2694](https://github.com/rosebits-dot-studio/superheroes/issues/2694)) ([bd3267b](https://github.com/rosebits-dot-studio/superheroes/commit/bd3267b6d250d35d09288a6819c91106839a0955))
+
 ## [0.53.0](https://github.com/rosebits-dot-studio/superheroes/compare/superheroes-v0.52.2...superheroes-v0.53.0) (2026-12-13)
 
 
