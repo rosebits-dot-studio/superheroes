@@ -306,10 +306,12 @@ above).
    reasoning** (duty 5).
 
    **Check the single reviewer's availability yourself at kickoff** (light and micro, as bounded in
-   `review-discipline.md`). When no reviewer outside the makers' families is available, the change
+   `review-discipline.md`; on light this covers the test reviewer `test-role` too, seated beside the
+   one reviewer when the change touches a test). When no reviewer outside the makers' families is available, the change
    resolves upward (a light call becomes full when an independent full panel can be composed, and
    parks otherwise; micro resolves as § Micro — hard-line edit says),
-   never a wait for the owner. The single reviewer's review record answers to the reading rule in
+   never a wait for the owner. The single reviewer's review record, with the test reviewer's row
+   when it is seated, answers to the reading rule in
    `review-discipline.md` (§ What never changes in any lane), which owns the criterion, the retry,
    and what a missing reading means. The investigation-record floor applies automatically to **every
    external review seat**, single-seat lanes included (see `review-discipline.md`).

@@ -643,7 +643,8 @@ Two postures are held strictly separate, mirroring `model_tier`:
   verify stops; an unauditable run stops; an unreadable or incomplete review is never accepted as
   green. A full-lane panel seat is re-run on another live reviewer outside every maker's family, never
   on the host model when the host's family is a maker's (with none live, the seat counts as not run).
-  On a single-reviewer lane (light, micro) nothing stands in: without the owner's word for that
+  On a single-reviewer lane (light, micro; on light, the test reviewer `test-role` sits beside the
+  one reviewer when the change touches a test) nothing stands in for any seat: without the owner's word for that
   change, the review did not happen, and the change goes up to the full lane or parks
   (`rubric/review-discipline.md`). A review seat that returns a well-formed empty result
   **without a verifiable investigation record** is incomplete, not clean — a named **vacuous**

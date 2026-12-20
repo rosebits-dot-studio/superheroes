@@ -52,6 +52,11 @@ def unknown_pin_seats(keys):
 PANEL_ROSTER = tuple(s for s in KNOWN_SEATS if s != "architecture-reviewer")
 # Seats on every full-lane panel; the specialists are added when the lane call has a floor.
 BASE_ROSTER = ("code-reviewer", "test-role")
+# The light lane's seats (#2700): its one independent reviewer, and the test reviewer beside it
+# when the change touches a test file. `light_lane_seats` is the one home of that rule.
+LIGHT_LANE_REVIEWER = "independent-reviewer"
+LIGHT_LANE_TEST_SEAT = "test-role"
+assert LIGHT_LANE_TEST_SEAT in KNOWN_SEATS
 STRONG_TIER_SEATS = frozenset({"security-reviewer", "architecture-reviewer"})
 STRONG_TIER_REQUIRED = "reviewer-deep"
 CRITICAL_SEATS = frozenset({"security-reviewer", "premortem-reviewer", "code-reviewer"})
@@ -1569,10 +1574,88 @@ def build_parser():
         help="repeatable; a model family that wrote or fixed this change and may not review it "
              "(a build passes its implementers' and fixers' families)",
     )
+    ls = sub.add_parser(
+        "light-seats",
+        help="the seats a light-lane review fills: the one independent reviewer, plus test-role "
+             "when the change touches a test file (an unreadable change seats it too)",
+    )
+    cc.add_argument(ls, "--repo-root", contract="free-text", required=True)
+    cc.add_argument(ls, "--base-ref", contract="free-text", required=True,
+                    help="the pinned base commit")
+    cc.add_argument(ls, "--head-sha", contract="free-text", required=True,
+                    help="the head under review")
+    cc.add_argument(
+        ls,
+        "--last-reviewed",
+        contract="free-text",
+        default=None,
+        help="on a returning round, the last commit the earlier round reviewed; the seats are read "
+             "over the whole PR, what that round reviewed, and the change since",
+    )
     return ap
 
 
 _CHANGED_PATHS_TIMEOUT = 120
+
+
+def light_lane_seats(paths):
+    """The seats a light-lane review fills (#2700). `paths` is an iterable of repo-relative changed
+    paths, or None when the change could not be read. Returns {"seats": [...], "testPaths": [...]}:
+    the one independent reviewer, plus test-role when any path is a test path; None seats it too
+    (fail toward the seat). Pure."""
+    import size_count
+
+    if paths is None:
+        # axis: an unreadable light-lane change seats test-role (fail toward the seat) — see bite-proof record i2700_light_test_seat
+        return {"seats": [LIGHT_LANE_REVIEWER, LIGHT_LANE_TEST_SEAT], "testPaths": []}
+    test_paths = sorted({p for p in paths if size_count.is_test_path(p)})
+    seats = [LIGHT_LANE_REVIEWER]
+    # axis: a light-lane change that touches any test path seats test-role; an unreadable change seats it too — see bite-proof record i2700_light_test_seat
+    if test_paths:
+        seats.append(LIGHT_LANE_TEST_SEAT)
+    return {"seats": seats, "testPaths": test_paths}
+
+
+def _light_changed_paths(repo_root, base_ref, head_sha, last_reviewed=None):
+    """The paths a light-lane change touches, as `(paths, why)`. On success `paths` is the list (empty
+    for an empty diff, never None) and `why` is None; on a failed read `paths` is None and `why`
+    names the read that failed. The answer is the union of the whole PR (base...head) and the PR as
+    it stood at every commit it holds (base...<commit> for each commit in base..head, merges
+    included), so a test the PR changed at any point, a merge's resolution included, keeps the seat
+    for every round after, and a test a catch-up merge brought in from the base does not seat it.
+    With `last_reviewed` it also holds what the earlier round reviewed (base...last_reviewed) and the
+    change since (last_reviewed head)."""
+    import returning_review
+
+    # axis: an empty or option-shaped revision is refused before any range is built (an empty base reads as HEAD) — see bite-proof record i2700_light_test_seat
+    operands = [("--base-ref", base_ref), ("--head-sha", head_sha)]
+    if last_reviewed is not None:
+        operands.append(("--last-reviewed", last_reviewed))
+    for flag, value in operands:
+        if not isinstance(value, str) or not value.strip() or value.startswith("-"):
+            return None, "%s %r is not a revision" % (flag, value)
+    run = returning_review.production_git(repo_root)
+    # axis: the read lists a gitlink change even where a repo-local diff.ignoreSubmodules hides it — see bite-proof record i2700_light_test_seat
+    flags = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"]
+    reads = [("git diff %s...%s" % (base_ref, head_sha), [*flags, "%s...%s" % (base_ref, head_sha)])]
+    # axis: the PR is read as it stood at every commit it holds, so a test it touched in any earlier round keeps the seat — see bite-proof record i2700_light_test_seat
+    code, out = run(["rev-list", "%s..%s" % (base_ref, head_sha)])
+    if code != 0:
+        return None, "git rev-list %s..%s exited %s" % (base_ref, head_sha, code)
+    for commit in out.split():
+        reads.append(("git diff %s...%s" % (base_ref, commit), [*flags, "%s...%s" % (base_ref, commit)]))
+    # axis: on a returning round the seats read the earlier round's change and the delta as well as the whole PR — see bite-proof record i2700_light_test_seat
+    if last_reviewed is not None:
+        reads.append(("git diff %s...%s" % (base_ref, last_reviewed),
+                      [*flags, "%s...%s" % (base_ref, last_reviewed)]))
+        reads.append(("git diff %s %s" % (last_reviewed, head_sha), [*flags, last_reviewed, head_sha]))
+    found: set[str] = set()
+    for label, argv in reads:
+        code, out = run(argv)
+        if code != 0:
+            return None, "%s exited %s" % (label, code)
+        found.update(p for p in out.split("\0") if p)
+    return sorted(found), None
 
 
 def _lane_basis(repo_root, base_ref, head_sha):
@@ -1676,6 +1759,18 @@ def main(argv):
     import sys
 
     args = build_parser().parse_args(argv[1:])
+    if args.cmd == "light-seats":
+        paths_unreadable = None
+        try:
+            paths, paths_unreadable = _light_changed_paths(
+                args.repo_root, args.base_ref, args.head_sha, args.last_reviewed)
+            result = light_lane_seats(paths)
+        except Exception as exc:
+            paths_unreadable = "%s: %s" % (type(exc).__name__, exc)
+            result = light_lane_seats(None)
+        print(json.dumps({"ok": True, "seats": result["seats"], "testPaths": result["testPaths"],
+                          "pathsUnreadable": paths_unreadable}))
+        return 0
     if args.cmd == "compose":
         import time
 
