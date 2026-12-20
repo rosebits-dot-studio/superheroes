@@ -148,6 +148,40 @@ The failure head is `AssertionError: assert not True` on `inherited_index.exists
 
 **raw green** (exit 0, both modules): `16 passed in 0.79s`
 
+## G8 — an empty or option-shaped revision is refused (`_light_changed_paths` operand check)
+
+- **axis:** an empty, blank or dash-leading `--base-ref`, `--head-sha` or `--last-reviewed` is refused before any git range is built, so an empty base cannot read as HEAD (seating the reviewer alone) and a dash-leading value never reaches git as an option.
+
+**neutralization:** `if not isinstance(value, str) or not value.strip() or value.startswith("-"):` → `if False:`. Run: `test_light_lane_test_seat_2700.py -k revision`, at head `9ec3d0406aa776676ed68510d7592831d31876e7` with the probe uncommitted.
+
+**raw red** (exit 1):
+```
+FFFFFFFFF                                                                [100%]
+9 failed, 16 deselected in 0.58s
+```
+The empty-base cases fail `assert ['independent-reviewer'] == ['independent..., 'test-role']` (the empty base read as HEAD and seated the reviewer alone); the other empty cases fail on `"is not a revision"` against `git diff … exited 128`; the option-shaped `--base-ref` case fails `assert [] is None`, and the other two option-shaped cases fail on `"is not a revision"` against `git diff …--output=… exited 128`. Tmp paths are elided.
+
+**restore:** the inverse edit.
+
+## G9 — every commit of the PR is read (`_light_changed_paths` history read)
+
+- **axis:** the `git log --no-merges base..head` read lists a test path that an earlier round touched and a later one restored, so the seat stays for every round after the restore, not only the next.
+
+**neutralization:** `reads.append(("git log %s..%s" % (base_ref, head_sha),` → the same line prefixed `False and `. Run: `test_light_lane_test_seat_2700.py` and `test_light_lane_retains_test_seat_across_rounds_2700.py`.
+
+**raw red** (exit 1):
+```
+...F.....................F                                               [100%]
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_fix_that_restores_the_test_to_base_still_seats_it_on_the_returning_round
+FAILED plugins/superheroes/lib/tests/test_light_lane_retains_test_seat_across_rounds_2700.py::test_test_reviewer_stays_seated_on_the_second_return
+2 failed, 24 passed in 1.67s
+```
+Both fail `assert ['independent-reviewer'] == ['independent..., 'test-role']`.
+
+**restore:** the inverse edit. **restore receipt:** after both restores `git status --porcelain` printed nothing (empty) at head `9ec3d0406aa776676ed68510d7592831d31876e7`.
+
+**raw green** (exit 0, the three light-lane modules): `27 passed in 1.92s`
+
 ## Not run
 
 The order's T1 asks that the detector "must fail on the base commit, where the verb does not exist." That run was not made (it sits outside the 14-invocation budget); on the base the `light-seats` verb is absent, so `SM.main` hits an argparse usage error (`SystemExit`), which the tests do not catch. That is a reading of the code, not a receipt.
