@@ -29,6 +29,39 @@ switches: it moves to a new version only when the advisor relaunches it after ad
 before-switching step therefore binds the advisor's seat and every lane it launches after
 switching, never a lane already running.
 
+## 0.54.0
+
+### Before you upgrade
+
+Check these in a consuming project when it adopts 0.54.0. Each step names the note it comes from.
+
+- **After switching.** **Nothing is owed: a returning review seeded with the earlier record no longer hands the PR back at its first step because a carried finding records a changed reviewer test without the original.** See [Returning review: a carried finding's changed test no longer hands the PR back](#returning-review-a-carried-findings-changed-test-no-longer-hands-the-pr-back).
+- **After switching.** **Nothing is owed by a caller: a review record shed to fit now keeps its risk-area names, so a later small change outside every risk area gets a scoped returning review instead of a full one.** See [Review records: a floor-only basis keeps its risk-area names](#review-records-a-floor-only-basis-keeps-its-risk-area-names).
+- **After switching.** **Nothing is owed: two new review settings exist, both off by default, and a project that never sets either reviews exactly as before.** See [Review settings: no repository sweep, CI as the verify gate](#review-settings-no-repository-sweep-ci-as-the-verify-gate).
+- **After switching.** **Nothing is owed: a light-lane order no longer needs a hand-written instruction to seat the test reviewer, and an adopting project can drop any such instruction from its light orders and returning rounds.** See [Light-lane reviews seat the test reviewer when the change touches a test](#light-lane-reviews-seat-the-test-reviewer-when-the-change-touches-a-test).
+
+### Returning review: a carried finding's changed test no longer hands the PR back
+
+- **The change.** A returning review is seeded with the earlier review record (`next --earlier-findings`) and copies each open finding of that record into the session as a carried finding. The record keeps a finding's run history, including the reason the build session gave for changing a reviewer's test, but never the reviewer's original test. The driver read that reason with no original beside it as a session saved by an older release, and handed the whole review back as soon as it next met the session. A carried finding's recorded change reason is now kept as history and no longer counts as such a change. The review goes on.
+- **What still holds.** The history is kept on the finding. The finding's test stays lost until a reviewer attaches the test again, and until then the finding still withholds certification if it ends fixed. The driver reads each copy of a finding on its own. A copy whose test the running session changed, and a carried finding that holds a test block, still hand the PR back as before when that copy carries a change reason and no original test. A copy whose original test is kept beside the change does not.
+- **When the hand-back happens.** A review the driver would hand back now hands back at its first `next`, before any order goes out, so no dispatched work is lost to a refused `submit`.
+- **Nothing to change.** No record format, flag, result key or journal outcome changes, so a lane that is mid-review on 0.53.0 reads and writes review records as before. A session that was already handed back this way is restarted as a fresh review of the PR with `--earlier-findings` given again.
+
+### Review records: a floor-only basis keeps its risk-area names
+
+- **The change.** Before, a review record that shed its lane basis to the floor kept only a count of the risk areas it touched, and the returning-review decider read that as unusable, so any later change got a full review. Now the floor-only basis also carries `touchedNames`, the names of those areas. The decider answers `changed` (a scoped review) when the names are complete and the later change touches no risk area; a later change that touches a named area, or a new one, still gets a full review.
+- **What did not change.** Records already posted by 0.53.0 or earlier keep their count-only shape and still get a full review on return. The other shed steps and record fields are unchanged, and `basisShed` takes no new value. The names are dropped only when dropping them is the one thing that keeps the record in one comment, after the reviewer detail is trimmed; then the record reads as it did before. A record posted in parts keeps them.
+
+### Review settings: no repository sweep, CI as the verify gate
+
+- **The change.** Two project settings join the configuration items, both off by default. Item 22, `reviewNoSweep`, when on, makes a review run no repository sweep and build no "Outside this PR" list; each finding the sweep would have searched for is recorded in the review record as a sweep not run (off by setting). Item 23, `reviewCiVerify`, when on, makes the review loop's verify gate skip the local verify command and wait for the declared CI workflow (`ciWorkflow`, item 16) to conclude success on the exact head it pushed; a review session reads both once, when it starts.
+- **Turning one on.** Run `printf '%s\n' 'true' | python3 -B "$ROOT_DIR/lib/project_config.py" set --item reviewNoSweep --cwd .` for item 22, or `printf '%s\n' 'true' | python3 -B "$ROOT_DIR/lib/project_config.py" set --item reviewCiVerify --cwd .` for item 23. Item 23 needs `ciWorkflow` declared first; with both set, a project that has no local verify command can start a review.
+
+### Light-lane reviews seat the test reviewer when the change touches a test
+
+- **The change.** A light-lane review used to seat one independent reviewer and no more. It now also seats the test reviewer (`test-role`) when the pull request touches a test file. The new `seat_map.py light-seats` verb is the one home of that rule: it reads the whole pull request against its base and the pull request as it stood at every commit it holds, merges included, so once the pull request touches a test at any commit it still holds, the seat stays for every later round, even after a later commit restores the test. A change it cannot read seats the test reviewer. The micro lane still seats one reviewer.
+- **What to drop.** A consuming project that wrote its own instruction into a light-lane order, or into a returning round, to seat the test reviewer can remove it: the build session now asks `light-seats` before every round and dispatches every seat it returns.
+
 ## 0.53.0
 
 ### Before you upgrade
