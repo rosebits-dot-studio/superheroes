@@ -182,6 +182,34 @@ Both fail `assert ['independent-reviewer'] == ['independent..., 'test-role']`.
 
 **raw green** (exit 0, the three light-lane modules): `27 passed in 1.92s`
 
+## G10 — a merge's own resolution is read (`_light_changed_paths` history read, `--cc`)
+
+- **axis:** the history read lists a test path that only a merge's own conflict resolution changed, so a test edited by one merge resolution and restored by a later one keeps the seat on the next product-only round.
+
+**neutralization:** `["log", "--cc", "--format=", *common,` → `["log", "--format=", *common,`. Run: `test_light_lane_test_seat_2700.py` and `test_light_lane_retains_test_seat_across_rounds_2700.py`, at head `e1c54818381beabdff6e7fe97d91c588a5dae1b4` with the probe uncommitted.
+
+**raw red** (exit 1):
+```
+................F...........                                             [100%]
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_test_edited_and_restored_only_by_merge_resolutions_keeps_the_seat
+1 failed, 27 passed in 11.49s
+```
+The failure head is `AssertionError: assert ['independent-reviewer'] == ['independent..., 'test-role']`.
+
+**restore:** the inverse edit.
+
+## G4 and G6 again, after the history read was added
+
+Round 2's review found that the history read could stand in for the whole-PR read, so the G4 and G6 neutralizations above no longer failed. The fixes: the diff and log reads now share one flag list (`common`), so the G4 neutralization reaches both reads, and the G6 fixture adds `tests/test_later` after the pinned head, which a read of the checkout lists and no read of the pinned head can. Both probes were run again at head `e1c54818381beabdff6e7fe97d91c588a5dae1b4`.
+
+**G6 neutralization:** `[*flags, "%s...%s" % (base_ref, head_sha)]` → `[*flags, "%s...HEAD" % base_ref]` on the `reads = [` line. Run: `-k touching_a_test_file`. **raw red** (exit 1): `1 failed, 26 deselected in 3.53s`, the failure head `AssertionError: assert ['tests/test_...s/test_later'] == ['tests/test_app']`.
+
+**G4 neutralization:** `common = ["--name-only", "-z", "--no-renames", "--ignore-submodules=none"]` → `common = ["--name-only", "-z", "--no-renames"]`. Run: `-k gitlink`. **raw red** (exit 1): `1 failed, 26 deselected in 0.78s`, the failure head `AssertionError: assert ['independent-reviewer'] == ['independent..., 'test-role']`.
+
+**restore:** the inverse edit for each. **restore receipt:** after G10, G6 and G4 were restored `git status --porcelain` printed nothing (empty).
+
+**raw green** (exit 0, the three light-lane modules): `29 passed in 1.51s`
+
 ## Not run
 
 The order's T1 asks that the detector "must fail on the base commit, where the verb does not exist." That run was not made (it sits outside the 14-invocation budget); on the base the `light-seats` verb is absent, so `SM.main` hits an argparse usage error (`SystemExit`), which the tests do not catch. That is a reading of the code, not a receipt.
