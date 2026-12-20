@@ -259,6 +259,36 @@ action that owns it, leaving the rest of the calibration untouched:
   was saved. Anything else is reported with its `reason`, and nothing is stored. What the advisor does
   with the inboxes is in `skills/showrunner/reference/owner-decisions.md` § Declared inboxes.
 
+- **Skip the repository sweep in a review (item 22)** → write only item 22, with `true` or `false` on
+  stdin. Off by default. On: a review runs no repository sweep and builds no "Outside this PR" list;
+  each finding the sweep would have searched for is recorded in the review record as a sweep not run
+  (off by setting), for the advisor to bring to the owner at the gardening pass. Mistakes repeated
+  elsewhere in the repository wait for that pass, and turning the setting off again does not drop
+  them: the pass reads what the reviews recorded, not the setting as it is now.
+
+  ```bash
+  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
+  printf '%s\n' 'true' | python3 -B "$ROOT_DIR/lib/project_config.py" set --item reviewNoSweep --cwd .
+  ```
+
+  Read the result the same way as the `stackingTool` write above: only `written` or `noop` means it
+  was saved. A review session reads the setting once, when it starts, so a change reaches the next
+  review, never one already running.
+
+- **Store the CI-verify setting (item 23; no effect)** → write only item 23, with `true` or
+  `false` on stdin. Off by default. The setting is stored and read into each review session's pin,
+  but it has no effect: the verify gate behaves the same whether it is on or off, and a review with
+  it on names it in its record as stored with no effect, never as proof of how the change was verified.
+
+  ```bash
+  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
+  printf '%s\n' 'true' | python3 -B "$ROOT_DIR/lib/project_config.py" set --item reviewCiVerify --cwd .
+  ```
+
+  Read the result the same way as the `stackingTool` write above: only `written` or `noop` means it
+  was saved. A review session reads the setting once, when it starts, so a change reaches the next
+  review, never one already running.
+
 - **Item 13 after the move into Canon** → once item 13 points to Canon, it holds no value of its
   own, and `set --item materialConsequenceLine` is refused with `material-line-in-canon`. Record a
   new example of what counts as a material consequence in Canon as a standing ruling, by

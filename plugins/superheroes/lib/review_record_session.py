@@ -31,6 +31,7 @@ if _LIB_DIR not in sys.path:
 
 import audits as audits_mod  # noqa: E402
 import break_it  # noqa: E402
+import calibration_pin  # noqa: E402
 import countable_lines  # noqa: E402
 import decision_kinds  # noqa: E402
 import diff_scope  # noqa: E402
@@ -42,6 +43,7 @@ import receipt_disclosures  # noqa: E402
 import record_paths  # noqa: E402
 import review_findings_schema  # noqa: E402
 import review_record  # noqa: E402
+import review_settings  # noqa: E402
 import round_adapters  # noqa: E402
 import round_phases  # noqa: E402
 import round_records  # noqa: E402
@@ -1634,6 +1636,10 @@ def account_from_session(session_dir, extras, readers=None, raw_dir=None, abando
     rounds = state.get("rounds") if isinstance(state.get("rounds"), dict) else {}
     decisions = [d for d in state.get("decisions") or [] if isinstance(d, dict)]
     findings, merged = _findings_and_merges(state)
+    settings = _review_settings_on(state)  # the review settings this session's pin holds on (empty: the record is today's)
+    no_sweep = review_settings.RECORD_NO_SWEEP in settings
+    # axis: with the no-sweep setting on the account carries no "Outside this PR" list, built from the state or from recovered hits — see bite-proof record i2692_no_sweep
+    outside_listed = not no_sweep
     recovered_outside = []  # outside hits found in stored seat results the loop never folded (abandoned or attested sessions)
     swept_outside = []  # the same for a repository sweep's stored hits: `(sweep id, file, line, title)`
     # an attested session ends by the owner's hand mid-loop, as an abandoned one does, so results stored before it may never have been folded
@@ -1697,6 +1703,10 @@ def account_from_session(session_dir, extras, readers=None, raw_dir=None, abando
     # axis: a break-it test kept in a higher stack layer, or a stack that could not be read, is named in the record — see bite-proof record wo_a_2463_stack_layers
     checked += _break_it_stack_checked(rounds)
     checked += _malformed_test_checked(rounds)
+    counted_outside = state.get("_outsideNotListed")
+    # the outside hits a no-sweep session's stored results held but never folded are counted with the ones the driver counted
+    not_listed = (counted_outside if _int(counted_outside) else 0) + (len(recovered_outside) + len(swept_outside) if no_sweep else 0)
+    checked += _review_settings_checked(settings, not_listed)
     if abandoned is not None:
         checked += [ABANDONED_CHECKED % abandoned.strip(), UNFOLDED_FINDINGS_CHECKED]
     elif interrupted:
@@ -1778,10 +1788,12 @@ def account_from_session(session_dir, extras, readers=None, raw_dir=None, abando
                                            "auditedRounds": audited}}
                           if bounded else {})},
             **({"rerunChecks": rerun} if rerun else {}), **({"synthesisRounds": synthesis} if synthesis else {}),
-            **{k: state[k] for k in ("outsideThisPR", "unreadShare") if k in state},
+            **{k: state[k] for k in (("outsideThisPR", "unreadShare") if outside_listed else ("unreadShare",)) if k in state},
             **({"sliceRecoveries": _stamped_recoveries(state, meta)} if "sliceRecoveries" in state else {}),
             **({"outsideThisPR": _with_recovered_outside(state.get("outsideThisPR"), recovered_outside, swept_outside)}
-               if recovered_outside or swept_outside else {}),
+               if (recovered_outside or swept_outside) and outside_listed else {}),
+            **({"reviewSettings": settings} if settings else {}),
+            **({"sweepCandidates": _sweep_candidates(rounds, findings)} if no_sweep else {}),
             **({"provenCopies": proven_copies} if proven_copies else {}),
             **({"silenceWatchdogEnds": watchdog_ends} if watchdog_ends else {}),
             # the residuals the session pinned at its start, so the record settles cited decisions on the same read
@@ -1805,6 +1817,57 @@ def account_from_session(session_dir, extras, readers=None, raw_dir=None, abando
         # axis: the carry check reads the session's pinned review base (the driver's full sha), never extras.baseRef, which may be a symbolic ref — see bite-proof record c1l11d_wo_c_fold
         account["carryBase"] = cfg["baseRef"] if review_record._full_sha(cfg.get("baseRef")) else None
     return account
+
+
+SWEEP_OFF_BY_SETTING = review_settings.SWEEP_OFF_BY_SETTING  # the sweep record's `notRun` reason the driver writes under the no-sweep setting
+OUTSIDE_NOT_BUILT_CHECKED = "Outside this PR not built (off by setting): %d outside-scope finding(s) not listed"
+SETTINGS_ON_CHECKED = "Review settings on: %s"
+_SETTING_NAMES = ((review_settings.RECORD_NO_SWEEP, review_settings.PIN_NO_SWEEP, "no repository sweep"),
+                  (review_settings.RECORD_CI_VERIFY, review_settings.PIN_CI_VERIFY,
+                   # the label names the setting's state only; what verified the change is the verify lines' to say
+                   "CI-verify setting on (stored, no effect)"))
+
+
+def _review_settings_on(state):
+    """`{account name: True}` for each review setting the session's pin holds on, read only through
+    `calibration_pin.review_setting`; empty when none is on or the state carries no pin."""
+    pin = state.get("calibrationPin") if isinstance(state, dict) else None
+    return {name: True for name, field, _ in _SETTING_NAMES if calibration_pin.review_setting(pin, field)}
+
+
+def _sweep_candidates(rounds, findings):
+    """One `{id, findingKey, severity, searchDescription, title, file, line, round, sweepId}` per sweep record whose
+    `notRun` is `off-by-setting`, across the rounds in order. `id` is the record finding id the findings list gives
+    that row's `findingKey` (the same `_id` mapping `_findings_and_merges` writes), the key itself when no listed
+    finding carries it; `findingKey` is the record-safe opaque identity of that row's key (`review_record._key`), the
+    identity the gardening read deduplicates on, since a display id can repeat across reviews."""
+    ids = {f.get("findingKey"): f.get("id") for f in findings if isinstance(f, dict)}
+    out = []
+    for n in sorted((n for n in rounds if str(n).isdigit()), key=int):
+        sweeps = rounds[n].get("sweeps") if isinstance(rounds[n], dict) else None
+        for sw in sweeps if isinstance(sweeps, list) else []:
+            if not (isinstance(sw, dict) and sw.get("notRun") == SWEEP_OFF_BY_SETTING):
+                continue
+            key = sw.get("findingKey")
+            line = sw.get("line")
+            stored = review_record._key({"findingKey": key}) if isinstance(key, str) and key.strip() else None
+            out.append({"id": _text(ids.get(key), key) or "", **({"findingKey": stored} if stored else {}),
+                        "severity": _text(sw.get("severity")) or "",
+                        "searchDescription": _text(sw.get("searchDescription")) or "",
+                        "title": _text(sw.get("title")) or "", "file": _text(sw.get("file")),
+                        "line": line if _int(line) else None, "round": int(n),
+                        "sweepId": _text(sw.get("sweepId")) or ""})
+    return out
+
+
+def _review_settings_checked(settings, outside_not_listed):
+    """The `checked` lines the review settings add: what was not built under the no-sweep setting, then the settings on."""
+    out = []
+    if settings.get(review_settings.RECORD_NO_SWEEP) and outside_not_listed > 0:
+        out.append(OUTSIDE_NOT_BUILT_CHECKED % outside_not_listed)
+    if settings:
+        out.append(SETTINGS_ON_CHECKED % "; ".join(label for name, _, label in _SETTING_NAMES if name in settings))
+    return out
 
 
 def _verify_via_checked(rounds):
