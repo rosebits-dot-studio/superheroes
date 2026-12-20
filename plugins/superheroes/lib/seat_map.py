@@ -1619,10 +1619,12 @@ def light_lane_seats(paths):
 def _light_changed_paths(repo_root, base_ref, head_sha, last_reviewed=None):
     """The paths a light-lane change touches, as `(paths, why)`. On success `paths` is the list (empty
     for an empty diff, never None) and `why` is None; on a failed read `paths` is None and `why`
-    names the read that failed. The answer is the union of the whole PR (base...head) and every path
-    a commit of the PR touched (base..head, a merge's own resolution included), so a test edited in any round and restored in
-    a later one keeps the seat for every round after. With `last_reviewed` it also holds what the
-    earlier round reviewed (base...last_reviewed) and the change since (last_reviewed head)."""
+    names the read that failed. The answer is the union of the whole PR (base...head) and the PR as
+    it stood at every commit it holds (base...<commit> for each commit in base..head, merges
+    included), so a test the PR changed at any point, a merge's resolution included, keeps the seat
+    for every round after, and a test a catch-up merge brought in from the base does not seat it.
+    With `last_reviewed` it also holds what the earlier round reviewed (base...last_reviewed) and the
+    change since (last_reviewed head)."""
     import returning_review
 
     # axis: an empty or option-shaped revision is refused before any range is built (an empty base reads as HEAD) — see bite-proof record i2700_light_test_seat
@@ -1634,12 +1636,14 @@ def _light_changed_paths(repo_root, base_ref, head_sha, last_reviewed=None):
             return None, "%s %r is not a revision" % (flag, value)
     run = returning_review.production_git(repo_root)
     # axis: the read lists a gitlink change even where a repo-local diff.ignoreSubmodules hides it — see bite-proof record i2700_light_test_seat
-    common = ["--name-only", "-z", "--no-renames", "--ignore-submodules=none"]
-    flags = ["diff", *common]
+    flags = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"]
     reads = [("git diff %s...%s" % (base_ref, head_sha), [*flags, "%s...%s" % (base_ref, head_sha)])]
-    # axis: every commit of the PR is read, a merge's own resolution included (--cc), so a test touched in any earlier round keeps the seat — see bite-proof record i2700_light_test_seat
-    reads.append(("git log %s..%s" % (base_ref, head_sha),
-                  ["log", "--cc", "--format=", *common, "%s..%s" % (base_ref, head_sha)]))
+    # axis: the PR is read as it stood at every commit it holds, so a test it touched in any earlier round keeps the seat — see bite-proof record i2700_light_test_seat
+    code, out = run(["rev-list", "%s..%s" % (base_ref, head_sha)])
+    if code != 0:
+        return None, "git rev-list %s..%s exited %s" % (base_ref, head_sha, code)
+    for commit in out.split():
+        reads.append(("git diff %s...%s" % (base_ref, commit), [*flags, "%s...%s" % (base_ref, commit)]))
     # axis: on a returning round the seats read the earlier round's change and the delta as well as the whole PR — see bite-proof record i2700_light_test_seat
     if last_reviewed is not None:
         reads.append(("git diff %s...%s" % (base_ref, last_reviewed),

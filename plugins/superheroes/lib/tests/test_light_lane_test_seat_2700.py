@@ -255,14 +255,63 @@ def test_a_test_edited_and_restored_only_by_merge_resolutions_keeps_the_seat(tmp
     assert "tests/test_app" in _git(repo, "diff", "--name-only", base, first).split()
 
 
-def test_the_light_seat_rule_gives_the_test_seat_the_reviewers_change():
-    # axis: the dispatch instruction names the pinned diff base and the scoped delta for the test seat
-    with open(os.path.join(_LIB, "..", "rubric", "review-discipline.md"), encoding="utf-8") as fh:
-        text = fh.read()
-    para = next(p for p in text.split("\n\n") if p.startswith("**The light lane's test seat.**"))
-    assert "`agents/test-role.md`" in para
-    assert "`--diff-base <pinned base>` for a whole-PR round" in para
-    assert "the same scoped delta in its order" in para
+def test_merges_that_take_a_parents_test_version_keep_the_seat(tmp_path, capsys):
+    # axis: each merge is read against every parent, so a merge whose result equals one parent's test still lists it — see bite-proof record i2700_light_test_seat
+    repo, _ = _repo(tmp_path, {"README": "r\n", "tests/test_app": "edited\n"})
+    ancestor = _git(repo, "rev-parse", "HEAD")
+    _write(repo, "tests/test_app", "original\n")
+    base = _commit(repo, "base restores the test")
+    _git(repo, "checkout", "-q", "-b", "old", ancestor)
+    _write(repo, "src/old", "o\n")
+    _commit(repo, "product work on a branch that still holds the edited test")
+    _git(repo, "checkout", "-q", "-b", "fresh", base)
+    _write(repo, "src/fresh", "f\n")
+    _commit(repo, "product work on a branch from the base")
+    _git(repo, "checkout", "-q", "-b", "pr", base)
+    _write(repo, "src/pr", "p\n")
+    _commit(repo, "pr work")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "old")
+    _write(repo, "tests/test_app", "edited\n")
+    first = _commit(repo, "merge takes the old branch's test")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "fresh")
+    _write(repo, "tests/test_app", "original\n")
+    second = _commit(repo, "merge takes the base's test back")
+    _write(repo, "src/app", "x\n")
+    third = _commit(repo, "product only")
+    cc = _git(repo, "log", "--cc", "--name-only", "--format=", base + ".." + third)
+    assert "tests/test_app" not in cc.split()
+    assert "tests/test_app" in _git(repo, "diff", "--name-only", base, first).split()
+    out = _light(capsys, repo, base, third, last_reviewed=second)
+    assert out["pathsUnreadable"] is None
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/test_app"]
+
+
+def test_every_read_lists_gitlink_changes(tmp_path, monkeypatch):
+    # axis: each git read itself asks for gitlink changes, so no read leans on another for them — see bite-proof record i2700_light_test_seat
+    import returning_review
+
+    seen = []
+    real = returning_review.production_git
+
+    def recording(repo_root):
+        run = real(repo_root)
+
+        def wrapped(argv):
+            seen.append(list(argv))
+            return run(argv)
+        return wrapped
+
+    monkeypatch.setattr(returning_review, "production_git", recording)
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    head = _commit(repo, "change")
+    paths, why = SM._light_changed_paths(str(repo), base, head, last_reviewed=head)
+    assert why is None and paths == ["src/app"]
+    diffs = [argv for argv in seen if argv[0] == "diff"]
+    assert len(diffs) == 4  # the whole PR, the one commit, the earlier round, the delta
+    for argv in diffs:
+        assert "--ignore-submodules=none" in argv, argv
 
 
 def test_the_pure_function_seats_the_test_reviewer_for_an_unreadable_change():
