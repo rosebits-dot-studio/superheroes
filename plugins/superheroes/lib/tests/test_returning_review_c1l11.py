@@ -14,6 +14,7 @@ if _LIB not in sys.path:
     sys.path.insert(0, _LIB)
 
 import countable_lines  # noqa: E402
+import lane_call  # noqa: E402
 import returning_review as R  # noqa: E402
 import review_diff_bytes  # noqa: E402
 
@@ -437,6 +438,143 @@ def test_an_earlier_risk_basis_that_cannot_be_read_reads_full(tmp_path, basis):
     repo.commit("fix")
     got = decide(repo, base, earlier)
     assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE and got["countable"] == 1
+
+
+_DROP = object()  # as an override value: the key leaves the basis
+
+
+def floor_basis(names, **over):
+    """A floor-only laneBasis (a record shed to fit) that kept the names of the risk areas it touched. A named area
+    gives the floor ``full`` and a ``touches-risk-area`` first reason line, as the lane rule writes it for one touched area."""
+    basis = {"floor": "full", "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+             "why": [lane_call.WHY_TOUCHES + " Payments"], "whyCount": 1,
+             R.FLOOR_TOUCHED_COUNT: len(names), R.FLOOR_TOUCHED_NAMES: list(names), "matchedCount": len(names),
+             "unmatchableCount": 0, R.BASIS_SHED_FIELD: R.FLOOR_ONLY_SHED}
+    basis.update(over)
+    return {k: v for k, v in basis.items() if v is not _DROP}
+
+
+def _one_line_in_app(repo):
+    """A later one-line change to the app module, which touches no risk area."""
+    repo.write("src/app.py", repo.read("src/app.py") + "extra = 1\n")
+    repo.commit("fix")
+
+
+def test_a_floor_only_basis_with_its_area_names_reads_changed_for_a_change_in_no_area(tmp_path):
+    # axis: the reader takes a whole floor-only name list; a floor-only basis read as unusable (full) whatever it kept
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, basis=floor_basis(["Payments"]))
+    _one_line_in_app(repo)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "changed" and tokens(got) == [R.WHY_CHANGED_ONLY] and got["countable"] == 1
+
+
+def test_a_floor_only_basis_without_area_names_the_0_53_0_shape_reads_full(tmp_path):
+    repo = Repo(tmp_path)
+    shed_by_0_53_0 = {"floor": "full", "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+                      "why": [lane_call.WHY_TOUCHES + " Payments"], "whyCount": 1,
+                      "touchedCount": 1, "matchedCount": 1, "unmatchableCount": 0, "basisShed": "floor-only"}
+    base, _, earlier = returning(repo, basis=shed_by_0_53_0)
+    _one_line_in_app(repo)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE
+
+
+def test_a_later_change_in_an_area_a_floor_only_basis_names_reads_full(tmp_path):
+    # axis: a change in an area the floor-only basis names reads full (its paths are gone, so it cannot be scoped)
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, first={"src/payments/charge.py": numbered("charge", 10)},
+                                 basis=floor_basis(["Payments"]))
+    repo.write("src/payments/charge.py", repo.read("src/payments/charge.py") + "refund = 1\n")
+    repo.commit("more payments")
+    got = decide(repo, base, earlier)
+    assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE and got["newAreas"] == []
+
+
+def test_a_later_change_in_a_new_area_against_a_floor_only_basis_reads_full(tmp_path):
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, basis=floor_basis(["Payments"]))
+    repo.write("migrations/001.sql", "alter table t add column c int;\n")
+    repo.commit("add a migration")
+    got = decide(repo, base, earlier)
+    assert got["read"] == "full" and tokens(got)[-1] == R.WHY_NEW_AREA and got["newAreas"] == ["Customer data"]
+
+
+_COUNT, _NAMES, _SHED = R.FLOOR_TOUCHED_COUNT, R.FLOOR_TOUCHED_NAMES, R.BASIS_SHED_FIELD
+
+
+@pytest.mark.parametrize("over", [
+    {_COUNT: True},
+    {_COUNT: 1.0},
+    {_COUNT: -1, _NAMES: []},
+    {_NAMES: [""]},
+    {_NAMES: ["  "]},
+    {_NAMES: ["Payments", "Payments"], _COUNT: 2},
+    {_COUNT: 60},
+    {_NAMES: ["Payments", "Customer data"], _COUNT: 1},
+    {_NAMES: "P", _COUNT: 1},
+    {_NAMES: [1]},
+    {_SHED: _DROP},
+    {_SHED: "unmatchable"},
+], ids=["bool-count", "float-count", "negative-count", "blank-name", "spaces-name", "duplicate-names",
+        "area-capped-count", "names-over-count", "names-not-a-list", "name-not-a-string", "no-basisShed",
+        "other-basisShed"])
+def test_a_floor_only_basis_whose_names_are_malformed_or_incomplete_reads_full(tmp_path, over):
+    # axis: each condition of the name list (a whole list of distinct, non-blank strings, as many as the count); a list failing one read changed
+    # Each case fails on exactly one condition, so weakening that one alone turns it changed. (negative-count also
+    # fails the length check: no list is as long as a negative count, so that condition cannot be isolated.)
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, basis=floor_basis(["Payments"], **over))
+    _one_line_in_app(repo)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE
+
+
+_FIRST_LEG = {"src/payments/charge.py": numbered("charge", 10), "src/app.py": numbered("app", 100)}
+
+
+def writer_floor_basis(repo):
+    """The floor-only basis the record writer makes for the first leg's payments path: the real lane rule over it,
+    bounded, then the four basis steps. Call it after the first leg is written and the risk areas are set."""
+    import review_record as rr
+    lane = lane_call.call(repo.root, ["src/payments/charge.py"])
+    shed = dict(rr._bound_basis(lane), source="lane rule over the PR's changed files")
+    for step in (rr._shed_why_paths, rr._shed_matched, rr._shed_unmatchable, rr._shed_to_floor):
+        shed = step(shed)
+    return shed
+
+
+def test_the_floor_only_basis_the_record_writer_makes_reads_changed_and_without_its_names_reads_full(tmp_path):
+    # axis: the writer's output and the decider's reader agree on the shape
+    import review_record as rr
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, first=_FIRST_LEG)
+    shed = writer_floor_basis(repo)
+    assert shed[R.FLOOR_TOUCHED_NAMES] == ["Payments"] and shed["floor"] == "full"
+    earlier["laneBasis"] = shed
+    _one_line_in_app(repo)
+    assert decide(repo, base, earlier)["read"] == "changed"
+    earlier["laneBasis"] = rr._shed_floor_names(shed)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "full" and tokens(got)[-1] == R.WHY_BASIS_UNUSABLE
+
+
+# A floor-only laneBasis exactly as a posted review record carries it: the JSON text a reader parses back.
+_POSTED_FLOOR_BASIS = (
+    '{"basisShed": "floor-only", "floor": "full", "lane": "full", "matchedCount": 1, "proposalTaken": false,'
+    ' "source": "lane rule over the PR\'s changed files", "touchedCount": 1, "touchedNames": ["Payments"],'
+    ' "unmatchableCount": 0, "why": ["touches-risk-area: Payments"], "whyCount": 2}')
+
+
+def test_a_posted_floor_only_record_is_what_the_writer_makes_and_reads_changed(tmp_path):
+    # axis: renaming the shared tag or fields would stop the reader taking a record already posted, and stop the writer making one
+    posted = json.loads(_POSTED_FLOOR_BASIS)
+    repo = Repo(tmp_path)
+    base, _, earlier = returning(repo, first=_FIRST_LEG, basis=posted)
+    assert writer_floor_basis(repo) == posted
+    _one_line_in_app(repo)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "changed" and tokens(got) == [R.WHY_CHANGED_ONLY]
 
 
 def test_a_diff_git_cannot_produce_reads_full(tmp_path):

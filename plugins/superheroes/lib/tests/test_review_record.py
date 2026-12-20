@@ -2047,6 +2047,161 @@ def test_a_floor_only_basis_counts_the_matched_paths_of_the_areas_the_area_cap_c
     assert shed["basisShed"] == "floor-only" and shed["touchedCount"] == 60 and shed["matchedCount"] == 120
 
 
+def test_the_writer_spells_the_count_and_shed_tag_only_through_the_shared_names(monkeypatch):
+    # axis: every writer step that sets the area count or the shed tag reads the shared names; a hand-spelled key
+    # (the shared value written out) would keep the default spelling here and fail
+    shared = rr.returning_review
+    monkeypatch.setattr(shared, "FLOOR_TOUCHED_COUNT", "probeCount")
+    monkeypatch.setattr(shared, "FLOOR_TOUCHED_NAMES", "probeNames")
+    monkeypatch.setattr(shared, "BASIS_SHED_FIELD", "probeShed")
+    monkeypatch.setattr(shared, "FLOOR_ONLY_SHED", "probe-floor")
+    many = rr.BASIS_AREAS_MAX + 1
+    basis = {"floor": "full", "lane": "full", "proposalTaken": True, "source": "lane rule over the PR's changed files",
+             "why": ["touches: Area%02d" % n for n in range(many)],
+             "touched": [{"name": "Area%02d" % n, "matched": ["src/area%02d/f.py" % n]} for n in range(many)],
+             "unmatchable": []}
+    bounded = rr._bound_basis(basis)
+    assert bounded["probeCount"] == many and "touchedCount" not in bounded
+    steps = [rr._shed_why_paths, rr._shed_matched, rr._shed_unmatchable, rr._shed_to_floor, rr._shed_floor_names]
+    tags = []
+    shed = bounded
+    for step in steps:
+        shed = step(shed)
+        assert "basisShed" not in shed and "touchedCount" not in shed and "touchedNames" not in shed
+        tags.append(shed["probeShed"])
+    assert tags == ["why-paths", "matched", "unmatchable", "probe-floor", "probe-floor"]
+    floor = rr._shed_to_floor(rr._shed_unmatchable(rr._shed_matched(rr._shed_why_paths(bounded))))
+    assert floor["probeCount"] == many and len(floor["probeNames"]) == rr.BASIS_AREAS_MAX
+
+
+def test_a_floor_only_basis_keeps_its_area_names_at_the_size_limit_and_drops_them_one_char_under(tmp_path, monkeypatch):
+    # axis: the floor-only basis keeps the names of the areas it touched while the record fits, and drops them as the very last step
+    rec = _floor_session(tmp_path)
+    step3 = rr._shed_unmatchable(rr._shed_matched(rr._shed_why_paths(rec["laneBasis"])))
+    floor_body = rr.render(dict(rec, laneBasis=rr._shed_to_floor(step3)))
+    step3_body = rr.render(dict(rec, laneBasis=step3))
+    assert len(step3_body) > len(floor_body)
+
+    def parsed(body):
+        return json.loads(body.split("```json\n", 1)[1].rsplit("\n```", 1)[0])["laneBasis"]
+
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(floor_body))
+    at_limit = rr.render(rec)
+    assert len(at_limit) == len(floor_body)
+    kept = parsed(at_limit)
+    shared = rr.returning_review
+    assert kept[shared.BASIS_SHED_FIELD] == shared.FLOOR_ONLY_SHED and kept[shared.FLOOR_TOUCHED_COUNT] == 3
+    assert kept[shared.FLOOR_TOUCHED_NAMES] == ["Area00", "Area01", "Area02"]
+
+    # The record's reviewer rows have engine telemetry and run directories to shed, so one char under the floor body the
+    # names still stay (a reviewer step makes room). The names go only at a cap where the record does not fit with
+    # them after every basis and reviewer step, and does fit without them.
+    floor_rec = dict(rec, laneBasis=rr._shed_to_floor(step3))
+    reviewer_shed, with_names = [], floor_rec
+    for name, step in rr._REVIEWER_STEPS:
+        shed = step(with_names)
+        if shed["reviewers"] != with_names["reviewers"]:
+            reviewer_shed.append(name)
+            with_names = dict(shed, reviewerShed=list(reviewer_shed))
+    assert reviewer_shed == ["observation", "runDir"]
+    nameless = dict(with_names, laneBasis=rr._shed_floor_names(with_names["laneBasis"]))
+    with monkeypatch.context() as m:
+        m.setattr(rr, "MAX_BODY_CHARS", 10 ** 9)
+        with_names_body, nameless_body = rr.render(with_names), rr.render(nameless)
+    assert len(with_names_body) > len(nameless_body)
+
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(floor_body) - 1)
+    room = rr.render_plan(rec)
+    assert room.parts == [] and len(room.head()) <= len(floor_body) - 1
+    assert parsed(room.head())[shared.FLOOR_TOUCHED_NAMES] == ["Area00", "Area01", "Area02"]
+    assert rr._parse_body(room.head())["reviewerShed"] == ["observation"]
+
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(nameless_body))
+    plan = rr.render_plan(rec)
+    assert plan.parts == [] and len(plan.head()) == len(nameless_body)
+    dropped = parsed(plan.head())
+    assert dropped[shared.BASIS_SHED_FIELD] == shared.FLOOR_ONLY_SHED and dropped[shared.FLOOR_TOUCHED_COUNT] == 3
+    assert shared.FLOOR_TOUCHED_NAMES not in dropped
+    assert rr._parse_body(plan.head())["reviewerShed"] == ["observation", "runDir"]
+
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", len(nameless_body) - 1)
+    assert rr.render_plan(rec).parts
+
+
+def _floor_session(tmp_path, areas=3, reviewers=12):
+    """A record whose risk basis names ``areas`` areas, with reviewer rows whose engine telemetry and run directories
+    the reviewer steps can shed and one finding."""
+    area_list = [dict(PAYMENTS, name="Area%02d" % n, covers=["src/area%02d/*" % n]) for n in range(areas)]
+    repo = risk_repo(tmp_path, areas=area_list)
+    runs, rows = {}, []
+    for i in range(reviewers):
+        run_dir = f"/run/r{i:02d}/".ljust(140, "d")
+        observation = {"tokens": 1000 + i, "toolCalls": 40 + i, "stdoutBytes": 90000 + i, "wallSeconds": 120 + i,
+                       "source": "codex", "read": f"read the diff and {'the files it touches, ' * 8}round {i}",
+                       "telemetry": {"model": CODEX, "turns": i, "cached": 3 * i, "notes": "n" * 120, "tail": "t" * 60}}
+        runs[run_dir] = (dict(GOOD_RUN, observation=observation), None)
+        rows.append(reviewer(f"reviewer-{i:02d}", runDir=run_dir))
+    fake = Fake(runs=runs)
+    fake.changed = ["src/area%02d/f%d.py" % (n, i) for n in range(areas) for i in range(4)]
+    rec = build(account(repoRoot=repo, reviewers=rows, findings=[finding("code-000", reviewer="reviewer-00")]), fake)
+    assert [t["name"] for t in rec["laneBasis"]["touched"]] == ["Area%02d" % n for n in range(areas)]
+    return rec
+
+
+def _assert_reads_changed(tmp_path, monkeypatch, basis):
+    """The posted basis, as the earlier record's, read by the real decider: a later one-line change to a file in no
+    risk area reads ``changed``."""
+    from test_returning_review_c1l11 import Repo, returning, decide, tokens, _one_line_in_app
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = tmp_path / "decider"
+    folder.mkdir()
+    repo = Repo(folder)
+    base, _, earlier = returning(repo, basis=basis)
+    _one_line_in_app(repo)
+    got = decide(repo, base, earlier)
+    assert got["read"] == "changed" and tokens(got) == [rr.returning_review.WHY_CHANGED_ONLY]
+
+
+def test_a_floor_only_record_over_the_limit_from_reviewer_telemetry_keeps_its_area_names(tmp_path, monkeypatch):
+    # axis: the names of a floor-only basis outlast the reviewer steps; a record that fits once its telemetry is trimmed losing them first
+    shared = rr.returning_review
+    names = ["Area00", "Area01", "Area02"]
+    rec = _floor_session(tmp_path)
+    step3 = rr._shed_unmatchable(rr._shed_matched(rr._shed_why_paths(rec["laneBasis"])))
+    floor_rec = dict(rec, laneBasis=rr._shed_to_floor(step3))
+    with monkeypatch.context() as m:
+        m.setattr(rr, "MAX_BODY_CHARS", 10 ** 9)
+        floor_size = len(rr.render(floor_rec))
+        cap = len(rr.render(dict(rr._shed_observation(floor_rec), reviewerShed=["observation"])))
+    assert floor_size > cap  # at this cap the floor-only record with its names needs a reviewer step to fit
+    monkeypatch.setattr(rr, "MAX_BODY_CHARS", cap)
+    plan = rr.render_plan(rec)
+    assert plan.parts == []
+    posted = rr._parse_body(plan.head())
+    assert len(plan.head()) <= cap and posted["reviewerShed"] == ["observation"]
+    basis = posted["laneBasis"]
+    assert basis[shared.BASIS_SHED_FIELD] == shared.FLOOR_ONLY_SHED and basis[shared.FLOOR_TOUCHED_COUNT] == 3
+    assert basis[shared.FLOOR_TOUCHED_NAMES] == names
+    _assert_reads_changed(tmp_path, monkeypatch, basis)
+
+
+def test_a_floor_only_record_posted_in_parts_keeps_its_area_names(tmp_path, monkeypatch):
+    # axis: the names of a floor-only basis stay when the record goes to part comments, where the size limit does not bind it
+    shared = rr.returning_review
+    rec = _floor_session(tmp_path)
+    rec["findings"][0]["reason"] = "r" * rr.MAX_BODY_CHARS
+    plan = rr.render_plan(rec)
+    assert plan.parts
+    posted = json.loads("".join(rr._part_slice(b) for b in plan.parts))
+    basis = posted["laneBasis"]
+    assert basis[shared.BASIS_SHED_FIELD] == shared.FLOOR_ONLY_SHED
+    assert basis[shared.FLOOR_TOUCHED_NAMES] == ["Area00", "Area01", "Area02"]
+    _assert_reads_changed(tmp_path, monkeypatch, basis)
+
+
 def _head_moving_readers(heads):
     """Readers whose pr_meta returns the given heads in turn (the last one repeats)."""
     fake, seen = Fake(), []
