@@ -82,9 +82,11 @@ def test_a_change_touching_a_test_file_seats_the_test_reviewer(tmp_path, capsys)
     _write(repo, "src/app", "x\n")
     _write(repo, "tests/test_app", "t\n")
     head = _commit(repo, "change")
-    # The checkout moves off the pinned head, so only a read of --head-sha itself can list the test.
+    # The checkout moves off the pinned head: a read of the checkout instead of --head-sha would list
+    # tests/test_later, which no read of the pinned head can, so the exact testPaths pins the head.
     (repo / "tests" / "test_app").unlink()
-    _commit(repo, "drop test")
+    _write(repo, "tests/test_later", "l\n")
+    _commit(repo, "drop test, add another")
     out = _light(capsys, repo, base, head)
     assert out["ok"] is True
     assert out["seats"] == [REVIEWER, TEST_SEAT]
@@ -220,6 +222,47 @@ def test_a_test_only_the_earlier_round_read_lists_still_seats_the_test_reviewer(
     assert out["seats"] == [REVIEWER, TEST_SEAT]
     assert out["testPaths"] == ["tests/test_app"]
     assert out["pathsUnreadable"] is None
+
+
+def test_a_test_edited_and_restored_only_by_merge_resolutions_keeps_the_seat(tmp_path, capsys):
+    # axis: the history read lists a test path that only a merge's own resolution changed — see bite-proof record i2700_light_test_seat
+    repo, base = _repo(tmp_path, {"README": "base\n", "tests/test_app": "original\n"})
+    _git(repo, "checkout", "-q", "-b", "side")
+    _write(repo, "src/side", "s\n")
+    _commit(repo, "side work")
+    _git(repo, "checkout", "-q", "-b", "pr", base)
+    _write(repo, "src/pr", "p\n")
+    _commit(repo, "pr work")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    _write(repo, "tests/test_app", "edited\n")
+    first = _commit(repo, "merge resolution edits the test")
+    _git(repo, "checkout", "-q", "side")
+    _write(repo, "src/side2", "s2\n")
+    _commit(repo, "more side work")
+    _git(repo, "checkout", "-q", "pr")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    _write(repo, "tests/test_app", "original\n")
+    second = _commit(repo, "merge resolution restores the test")
+    _write(repo, "src/app", "x\n")
+    third = _commit(repo, "product only")
+    no_merges = _git(repo, "log", "--no-merges", "--name-only", "--format=", base + ".." + third)
+    assert "tests/test_app" not in no_merges.split()
+    out = _light(capsys, repo, base, third, last_reviewed=second)
+    assert out["pathsUnreadable"] is None
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/test_app"]
+    # The test edit was in the PR once: the first merge's resolution made it.
+    assert "tests/test_app" in _git(repo, "diff", "--name-only", base, first).split()
+
+
+def test_the_light_seat_rule_gives_the_test_seat_the_reviewers_change():
+    # axis: the dispatch instruction names the pinned diff base and the scoped delta for the test seat
+    with open(os.path.join(_LIB, "..", "rubric", "review-discipline.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    para = next(p for p in text.split("\n\n") if p.startswith("**The light lane's test seat.**"))
+    assert "`agents/test-role.md`" in para
+    assert "`--diff-base <pinned base>` for a whole-PR round" in para
+    assert "the same scoped delta in its order" in para
 
 
 def test_the_pure_function_seats_the_test_reviewer_for_an_unreadable_change():

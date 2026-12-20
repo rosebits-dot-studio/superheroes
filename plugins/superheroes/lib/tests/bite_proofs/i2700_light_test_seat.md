@@ -165,7 +165,7 @@ The empty-base cases fail `assert ['independent-reviewer'] == ['independent..., 
 
 ## G9 — every commit of the PR is read (`_light_changed_paths` history read)
 
-- **axis:** the `git log --no-merges base..head` read lists a test path that an earlier round touched and a later one restored, so the seat stays for every round after the restore, not only the next.
+- **axis:** the `git log base..head` read (recorded here as first built with `--no-merges`; the round-2 fix reads merges too, with `--cc`, see G10) lists a test path that an earlier round touched and a later one restored, so the seat stays for every round after the restore, not only the next.
 
 **neutralization:** `reads.append(("git log %s..%s" % (base_ref, head_sha),` → the same line prefixed `False and `. Run: `test_light_lane_test_seat_2700.py` and `test_light_lane_retains_test_seat_across_rounds_2700.py`.
 
