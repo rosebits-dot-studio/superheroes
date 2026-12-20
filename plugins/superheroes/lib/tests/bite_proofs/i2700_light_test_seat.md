@@ -210,6 +210,38 @@ Round 2's review found that the history read could stand in for the whole-PR rea
 
 **raw green** (exit 0, the three light-lane modules): `29 passed in 1.51s`
 
+## G11 — the PR as it stood at every commit (`_light_changed_paths` per-commit read)
+
+- **axis:** round 3's audit found that `--cc` (G10) misses a merge whose result equals one parent's version of the test, and an `-m` read would seat the test reviewer for a test a catch-up merge brings in from the base. The history read is now one `git diff base...<commit>` per commit in `git rev-list base..head`: the PR as it stood at each commit. G9 and G10 describe reads this replaced.
+
+**neutralization:** `for commit in out.split():` → `for commit in out.split()[:0]:` (no per-commit read). Run: `test_light_lane_test_seat_2700.py` and `test_light_lane_retains_test_seat_across_rounds_2700.py`, at head `5fe23828dd24f82b335e5f744dd23608a57f97fd` with the probe uncommitted.
+
+**raw red** (exit 1):
+```
+...F............FFF.........F                                            [100%]
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_fix_that_restores_the_test_to_base_still_seats_it_on_the_returning_round
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_test_edited_and_restored_only_by_merge_resolutions_keeps_the_seat
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_merges_that_take_a_parents_test_version_keep_the_seat
+FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_every_read_lists_gitlink_changes
+FAILED plugins/superheroes/lib/tests/test_light_lane_retains_test_seat_across_rounds_2700.py::test_test_reviewer_stays_seated_on_the_second_return
+5 failed, 24 passed in 11.38s
+```
+The seat failures read `AssertionError: assert ['independent-reviewer'] == ['independent..., 'test-role']`; the read-count test reads `assert 3 == 4`.
+
+**restore:** the inverse edit.
+
+## G4 once more — each read asks for gitlink changes itself
+
+- **axis:** round 3's audit found the gitlink fixture still passes when only the whole-PR read loses `--ignore-submodules=none`, because another read supplies the path. `test_every_read_lists_gitlink_changes` records every git call and checks each diff carries the flag.
+
+**neutralization:** on the `reads = [` line, `[*flags, "%s...%s" % (base_ref, head_sha)]` → `[*flags[:-1], "%s...%s" % (base_ref, head_sha)]` (the whole-PR read alone drops the flag). Run: `-k gitlink`.
+
+**raw red** (exit 1): `1 failed, 1 passed, 26 deselected in 0.87s`. The failing test is `test_every_read_lists_gitlink_changes`, head `assert '--ignore-submodules=none' in ['diff', '--name-only', '-z', '--no-renames', '<base>...<head>']`; the gitlink fixture passed, as the audit said it would.
+
+**restore:** the inverse edit. **restore receipt:** after G11 and this probe were restored `git status --porcelain` printed nothing (empty).
+
+**raw green** (exit 0, the three light-lane modules): `30 passed in 2.09s`
+
 ## Not run
 
 The order's T1 asks that the detector "must fail on the base commit, where the verb does not exist." That run was not made (it sits outside the 14-invocation budget); on the base the `light-seats` verb is absent, so `SM.main` hits an argparse usage error (`SystemExit`), which the tests do not catch. That is a reading of the code, not a receipt.

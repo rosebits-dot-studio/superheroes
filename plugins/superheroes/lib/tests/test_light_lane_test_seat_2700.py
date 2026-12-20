@@ -225,7 +225,7 @@ def test_a_test_only_the_earlier_round_read_lists_still_seats_the_test_reviewer(
 
 
 def test_a_test_edited_and_restored_only_by_merge_resolutions_keeps_the_seat(tmp_path, capsys):
-    # axis: the history read lists a test path that only a merge's own resolution changed — see bite-proof record i2700_light_test_seat
+    # axis: the per-commit read lists a test path that only a merge's own resolution changed — see bite-proof record i2700_light_test_seat
     repo, base = _repo(tmp_path, {"README": "base\n", "tests/test_app": "original\n"})
     _git(repo, "checkout", "-q", "-b", "side")
     _write(repo, "src/side", "s\n")
@@ -256,7 +256,7 @@ def test_a_test_edited_and_restored_only_by_merge_resolutions_keeps_the_seat(tmp
 
 
 def test_merges_that_take_a_parents_test_version_keep_the_seat(tmp_path, capsys):
-    # axis: each merge is read against every parent, so a merge whose result equals one parent's test still lists it — see bite-proof record i2700_light_test_seat
+    # axis: the PR is read as it stood at each commit, so a merge whose result equals one parent's test still lists it — see bite-proof record i2700_light_test_seat
     repo, _ = _repo(tmp_path, {"README": "r\n", "tests/test_app": "edited\n"})
     ancestor = _git(repo, "rev-parse", "HEAD")
     _write(repo, "tests/test_app", "original\n")
