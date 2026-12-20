@@ -1,0 +1,217 @@
+# plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py
+"""A light-lane review seats test-role beside its one independent reviewer exactly when the pull
+request's change touches a test file, read over the whole PR against its base and, on a returning
+round, also over what the earlier round reviewed and the delta since; an unreadable change seats it
+(#2700). Bite-proof record: bite_proofs/i2700_light_test_seat.md.
+
+Fixture file names carry no extension on purpose: size_count.is_test_path classifies tests/test_app
+as test code by its tests/ directory."""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_LIB = os.path.join(_HERE, "..")
+if _LIB not in sys.path:
+    sys.path.insert(0, _LIB)
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("seat_map", os.path.join(_LIB, "seat_map.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SM = _load()
+
+import returning_review as RR
+
+REVIEWER = "independent-reviewer"
+TEST_SEAT = "test-role"
+_GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+# The cloud signer is unreachable in the write sandbox, so the test repos read no global or system git config.
+_GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def _git(repo, *args):
+    done = subprocess.run(["git", "-C", str(repo), *_GIT_ID, *args], capture_output=True, text=True,
+                          check=True, env=_GIT_ENV)
+    return done.stdout.strip()
+
+
+def _write(repo, rel, text):
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def _commit(repo, message):
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _repo(tmp_path, base_files=None):
+    """A git repo whose first commit holds `base_files` (default one non-test file). Returns (repo, base)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    for rel, text in (base_files or {"README": "base\n"}).items():
+        _write(repo, rel, text)
+    return repo, _commit(repo, "base")
+
+
+def _light(capsys, repo, base, head, last_reviewed=None):
+    argv = ["x", "light-seats", "--repo-root", str(repo), "--base-ref", base, "--head-sha", head]
+    if last_reviewed is not None:
+        argv += ["--last-reviewed", last_reviewed]
+    assert SM.main(argv) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_a_change_touching_a_test_file_seats_the_test_reviewer(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    _write(repo, "tests/test_app", "t\n")
+    head = _commit(repo, "change")
+    out = _light(capsys, repo, base, head)
+    assert out["ok"] is True
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/test_app"]
+    assert out["pathsUnreadable"] is None
+
+
+def test_a_change_touching_no_test_seats_only_the_one_reviewer(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    _write(repo, "docs/notes", "n\n")
+    head = _commit(repo, "change")
+    out = _light(capsys, repo, base, head)
+    assert out["seats"] == [REVIEWER]
+    assert out["testPaths"] == []
+    assert out["pathsUnreadable"] is None
+
+
+def test_a_returning_round_keeps_the_test_seat_while_the_test_is_still_in_the_pr(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    _write(repo, "tests/test_app", "t\n")
+    c1 = _commit(repo, "round one")
+    _write(repo, "src/app", "y\n")
+    c2 = _commit(repo, "fix")
+    with_flag = _light(capsys, repo, base, c2, last_reviewed=c1)
+    assert with_flag["seats"] == [REVIEWER, TEST_SEAT]
+    # The delta alone (c1..c2) touches no test; the whole-PR read is what keeps the seat.
+    whole_pr = _light(capsys, repo, base, c2)
+    assert whole_pr["seats"] == [REVIEWER, TEST_SEAT]
+    assert whole_pr["testPaths"] == ["tests/test_app"]
+
+
+def test_a_fix_that_restores_the_test_to_base_still_seats_it_on_the_returning_round(tmp_path, capsys):
+    repo, base = _repo(tmp_path, {"README": "base\n", "src/app": "a\n", "tests/test_app": "one\n"})
+    _write(repo, "tests/test_app", "two\n")
+    _write(repo, "src/app", "b\n")
+    c1 = _commit(repo, "round one")
+    _write(repo, "tests/test_app", "one\n")
+    _write(repo, "src/app", "c\n")
+    c2 = _commit(repo, "fix restores the test")
+    with_flag = _light(capsys, repo, base, c2, last_reviewed=c1)
+    assert with_flag["seats"] == [REVIEWER, TEST_SEAT]
+    assert with_flag["testPaths"] == ["tests/test_app"]
+    # Why the flag exists: base...c2 alone no longer lists the test, so the whole-PR read seats only the reviewer.
+    whole_pr_only = _light(capsys, repo, base, c2)
+    assert whole_pr_only["seats"] == [REVIEWER]
+    assert whole_pr_only["testPaths"] == []
+
+
+def test_an_unknown_base_sha_seats_the_test_reviewer_and_names_why(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    head = _commit(repo, "change")
+    out = _light(capsys, repo, "deadbeef" * 5, head)
+    assert out["ok"] is True
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == []
+    assert isinstance(out["pathsUnreadable"], str) and out["pathsUnreadable"]
+
+
+def test_the_pure_function_seats_the_test_reviewer_for_an_unreadable_change():
+    assert SM.light_lane_seats(None) == {"seats": [REVIEWER, TEST_SEAT], "testPaths": []}
+
+
+def test_the_pure_function_lists_sorted_unique_test_paths():
+    out = SM.light_lane_seats(["src/app", "tests/test_b", "tests/test_a", "tests/test_b"])
+    assert out == {"seats": [REVIEWER, TEST_SEAT], "testPaths": ["tests/test_a", "tests/test_b"]}
+    assert SM.light_lane_seats(["src/app", "docs/notes"]) == {"seats": [REVIEWER], "testPaths": []}
+    assert SM.light_lane_seats([]) == {"seats": [REVIEWER], "testPaths": []}
+
+
+def test_a_gitlink_under_a_test_path_is_listed_even_when_the_repo_hides_submodule_changes(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    _git(repo, "config", "diff.ignoreSubmodules", "all")
+    _git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,tests/vendored" % ("a" * 40))
+    _git(repo, "commit", "-q", "-m", "gitlink")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-index", "--cacheinfo", "160000,%s,tests/vendored" % ("b" * 40))
+    _git(repo, "commit", "-q", "-m", "gitlink moves")
+    head = _git(repo, "rev-parse", "HEAD")
+    out = _light(capsys, repo, base, head)
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/vendored"]
+
+
+def test_a_test_file_renamed_to_a_non_test_path_still_seats_the_test_reviewer(tmp_path, capsys):
+    repo, base = _repo(tmp_path, {"README": "base\n", "tests/test_app": "t\n"})
+    (repo / "src").mkdir()
+    _git(repo, "mv", "tests/test_app", "src/moved")
+    head = _commit(repo, "rename")
+    out = _light(capsys, repo, base, head)
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/test_app"]
+
+
+def test_an_empty_change_seats_only_the_one_reviewer(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    out = _light(capsys, repo, base, base)
+    assert out["seats"] == [REVIEWER]
+    assert out["testPaths"] == []
+    assert out["pathsUnreadable"] is None
+
+
+def test_a_missing_required_flag_is_a_usage_error_with_nothing_on_stdout(capsys):
+    with pytest.raises(SystemExit) as caught:
+        SM.main(["x", "light-seats", "--repo-root", ".", "--base-ref", "main"])
+    assert caught.value.code == 2
+    assert capsys.readouterr().out == ""
+
+
+def test_a_git_that_cannot_run_seats_the_test_reviewer(tmp_path, capsys, monkeypatch):
+    repo, base = _repo(tmp_path)
+    monkeypatch.setattr(RR, "production_git", lambda repo_root: (lambda argv: (-1, "")))
+    out = _light(capsys, repo, base, base)
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert "exited -1" in out["pathsUnreadable"]
+
+
+def test_a_failed_earlier_round_read_never_falls_back_to_the_whole_pr_read(tmp_path, capsys):
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    head = _commit(repo, "change")
+    out = _light(capsys, repo, base, head, last_reviewed="deadbeef" * 5)
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert isinstance(out["pathsUnreadable"], str) and out["pathsUnreadable"]
+
+
+def test_an_exception_inside_the_verb_seats_the_test_reviewer_and_names_it(tmp_path, capsys, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("no git today")
+
+    monkeypatch.setattr(SM, "_light_changed_paths", boom)
+    out = _light(capsys, tmp_path, "a", "b")
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["pathsUnreadable"] == "RuntimeError: no git today"
