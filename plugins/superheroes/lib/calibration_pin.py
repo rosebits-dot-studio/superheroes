@@ -151,6 +151,19 @@ def _review_settings(repo_root, core):
     return on
 
 
+def review_settings_at(repo_root, path):
+    """The review settings stored as JSON ``true`` in the core.md at ``path``, as ``{field: True}``.
+
+    The one reading rule for the settings, shared by pin capture and by review-code Setup's
+    verify-command check, so the two never disagree on whether a setting is on. Never raises."""
+    return _review_settings(repo_root, {"path": path})
+
+
+def mode_core(repo_root):
+    """The core.md the storage mode selects, or None (the file pin capture reads the settings from)."""
+    return _mode_core(repo_root)
+
+
 def review_setting(pin, field):
     """True only when ``pin`` is a dict whose ``reviewSettings`` is a dict whose ``field`` value is JSON ``true``.
 

@@ -5,7 +5,7 @@ from test_review_record_session import Fake, HEAD, Session, extras
 
 
 @pytest.mark.parametrize("verified_by_ci", [False, True])
-def test_inert_ci_setting_does_not_claim_a_local_verify(tmp_path, verified_by_ci):
+def test_ci_setting_label_does_not_claim_a_local_verify(tmp_path, verified_by_ci):
     # axis: a setting discloses its own state without crediting a local verify when no local run is recorded
     review_round = {}
     if verified_by_ci:
@@ -28,7 +28,7 @@ def test_inert_ci_setting_does_not_claim_a_local_verify(tmp_path, verified_by_ci
 
     assert account["reviewSettings"] == {"ciVerifyGate": True}
     (settings_line,) = [line for line in account["checked"] if line.startswith("Review settings on")]
-    assert "no effect" in settings_line
+    assert "CI stands in for the verify gate" in settings_line
     assert "local verify command ran" not in settings_line
     if verified_by_ci:
         assert any(line.startswith("Verify in round 1: CI workflow CI") for line in account["checked"])

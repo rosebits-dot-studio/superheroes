@@ -8374,13 +8374,19 @@ def _verify_run_output(artifact):
 
 
 def _verify_run_row(artifact):
-    """One verify run as the review record's run shape: ran with its exit code, timed out, or not
-    started (the reason names the result token)."""
+    """One verify run as the review record's run shape: ran with its exit code, ran on CI (no exit
+    code; the reason says CI passed or failed), timed out, or not started (the reason names the
+    result token)."""
     result = artifact.get("result")
     exit_code = artifact.get("exitCode")
     if result == "timeout":
         return {"status": "timed-out", "exitCode": None, "output": _verify_run_output(artifact),
                 "reason": "timeout"}
+    # axis: a CI attempt that completed (the driver's CI payload, `ciWaitSeconds` present) is a run that ran, never one that did not start — see bite-proof record i2692_ci_verify (H13)
+    if "ciWaitSeconds" in artifact and result in ("pass", "fail"):
+        return {"status": "ran", "exitCode": None, "output": _verify_run_output(artifact),
+                "reason": (review_settings.CI_RUN_PASSED if result == "pass"
+                           else review_settings.CI_RUN_FAILED)}
     if isinstance(exit_code, int) and not isinstance(exit_code, bool):
         return {"status": "ran", "exitCode": exit_code, "output": _verify_run_output(artifact),
                 "reason": None}
@@ -8514,6 +8520,9 @@ def _fold_verify(state, config, artifact, *, resolution, panel_diff_seam=None, s
             state["_verifyRerun"] = {"run": _verify_run_row(artifact), "head": head,
                                      "headSource": head_source,
                                      "trees": _verify_artifact_trees(artifact)}
+            if isinstance(artifact.get("ciRuns"), list):
+                # the CI runs the first failure saw ride to the re-run, which asks for those runs' failed jobs again
+                state["_verifyRerun"]["ciRuns"] = artifact["ciRuns"]
             _decision(state, "verify-rerun",
                       "verify gate failed once at head %s — re-running the same check once"
                       % (head or "unknown"))
@@ -8551,6 +8560,18 @@ def _fold_verify(state, config, artifact, *, resolution, panel_diff_seam=None, s
         state["step"] = P_TERMINAL
         return
     if result in _VERIFY_SKIP:
+        # axis: under the project's CI-verify setting a skipped, absent or unverified result halts — it never advances unverified — see bite-proof record i2692_ci_verify
+        if calibration_pin.review_setting(state.get("calibrationPin"), calibration_pin.CI_VERIFY):
+            _set_terminal(state, "halted")
+            state["certification"] = {
+                "shape": None,
+                "reason": ("verify reported %r but the project's CI-verify setting is on — CI on the "
+                           "exact head did not pass; halt, certification withheld" % (result,))}
+            _decision(state, "verify-ci-setting-unresolved",
+                      "verify result %r under the project's CI-verify setting — fail closed, "
+                      "certification withheld" % (result,))
+            state["step"] = P_TERMINAL
+            return
         if _verify_command_configured(config):
             # A configured verify command reported a skip — it did NOT actually run its checks. Fail
             # closed: a configured verification must PASS, never advance on a skip (#507 R2 residual-2).
@@ -14003,6 +14024,34 @@ def _ci_verify_run_refusal(session_dir, state, artifact, resolution):
     return None
 
 
+def _ci_setting_verify_refusal(session_dir, artifact, rnd, attempt, landed_payload_sha256, resolution):
+    """(token, detail) when a verify submission cannot stand under the project's CI-verify setting; None
+    when it can. A pass must rest on the driver's own CI observation (`via: ci-exact-head`) of the head
+    this fold advances (`resolution`), and every submission, a hand `submit` included, must match the
+    landing the driver wrote itself."""
+    result = artifact.get("result") if isinstance(artifact, dict) else None
+    # axis: under the setting a pass that does not rest on CI on the exact head is refused, never folded — see bite-proof record i2692_ci_verify
+    if result == "pass" and artifact.get("via") != CI_VERIFY_VIA:
+        return CI_VERIFY_LOCAL_PASS, ("the project's CI-verify setting is on: a pass folds only when the "
+                                      "driver observed CI on the exact pushed head (`via: ci-exact-head`)")
+    if result == "pass":
+        verified_head, head_err = resolution
+        ci_head = artifact["ci"]["headSha"].lower()
+        # axis: under the setting a CI pass folds only for the head this fold advances; an unresolved head is refused, never compared — see bite-proof record i2692_ci_verify (H10)
+        if head_err or not verified_head:
+            return "ci-verify-run-unreadable", head_err or "verified head unresolvable"
+        if ci_head != verified_head:
+            return "ci-verify-sha-mismatch", ("CI passed on %s, not the verified head %s"
+                                              % (ci_head, verified_head))
+    landed_sha = (landed_payload_sha256 if landed_payload_sha256 is not None
+                  else round_records.payload_sha256(artifact))
+    # axis: under the setting every verify submission matches the driver's own landed row, a hand submit included — see bite-proof record i2692_ci_verify
+    detail = _verify_landing_not_driver_written(session_dir, rnd, attempt, landed_sha)
+    if detail is not None:
+        return CI_VERIFY_NOT_DRIVER_WRITTEN, detail
+    return None
+
+
 def cmd_submit(session_dir, phase, attempt, state_hash_arg, artifact, _via_advance=False,
                _durable_record=None, _landed_payload_sha256=None):
     """Validate the echo (phase/attempt/hash must match the pending step), fold the artifact, and
@@ -14068,14 +14117,22 @@ def cmd_submit(session_dir, phase, attempt, state_hash_arg, artifact, _via_advan
                     resolution = _verified_head_at_fold(session_dir, state)
                 except OSError as exc:
                     resolution = (None, "verified head: %s" % exc)
-                # axis: the run check is called at the one submit chokepoint — see bite-proof record wo_b_2072_ci_verify
-                refusal = _ci_verify_run_refusal(session_dir, state, artifact, resolution)
+                ci_setting = calibration_pin.review_setting(state.get("calibrationPin"),
+                                                            calibration_pin.CI_VERIFY)
+                if ci_setting:
+                    # the driver's own CI observation is the evidence: a landing it wrote is not fetched
+                    # again, and its head must still be the head this fold advances
+                    refusal = _ci_setting_verify_refusal(session_dir, artifact, round_no, attempt,
+                                                         _landed_payload_sha256, resolution)
+                else:
+                    # axis: the run check is called at the one submit chokepoint — see bite-proof record wo_b_2072_ci_verify
+                    refusal = _ci_verify_run_refusal(session_dir, state, artifact, resolution)
                 if refusal:
                     _journal_append(session_dir, {"cmd": "submit", "phase": phase, "round": round_no,
                                                   "attempt": attempt, "outcome": refusal[0]})
                     return {"ok": False, "reason": refusal[0], "detail": refusal[1]}
-                if _via_advance and not (isinstance(artifact, dict)
-                                         and artifact.get("via") == "ci-exact-head"):
+                if not ci_setting and _via_advance and not (isinstance(artifact, dict)
+                                                            and artifact.get("via") == "ci-exact-head"):
                     landed_sha = (_landed_payload_sha256 if _landed_payload_sha256 is not None
                                   else round_records.payload_sha256(artifact))
                     # axis: a non-CI verify result folds through advance only against the driver's own journal row for this round, attempt and payload hash — see bite-proof record wo_2133_run_verify
@@ -17942,8 +17999,15 @@ def _run_verify_open(session_dir):
                                storePath=record_path)
         config = state.get("config") or {}
         command = _verify_command(config)
+        # axis: the project's CI-verify setting is read only through the pin helper, so anything but a pinned JSON true leaves the local run in place — see bite-proof record i2692_ci_verify
+        ci_mode = calibration_pin.review_setting(state.get("calibrationPin"), calibration_pin.CI_VERIFY)
+        rerun_of = None
+        if ci_mode:
+            prior = state.get("_verifyRerun")
+            prior_runs = prior.get("ciRuns") if isinstance(prior, dict) else None
+            rerun_of = prior_runs if isinstance(prior_runs, list) and prior_runs else None
         bash = None
-        if _verify_command_configured(config):
+        if not ci_mode and _verify_command_configured(config):
             bash = shutil.which("bash")
             if bash is None:
                 return _refuse_cmd(session_dir, RUN_VERIFY_CMD, "run-verify-no-bash", phase=P_VERIFY,
@@ -17964,7 +18028,8 @@ def _run_verify_open(session_dir):
                                rnd=rnd, attempt=attempt, claimPath=claim_path)
         return {"slot": slot, "config": config, "command": command, "bash": bash,
                 "landingPath": landing_path, "recordPath": record_path, "landingDir": landing_dir,
-                "claimPath": claim_path, "token": token, "stale": stale}
+                "claimPath": claim_path, "token": token, "stale": stale,
+                "ciMode": ci_mode, "rerunOf": rerun_of}
 
 
 _POST_KILL_DRAIN_SECONDS = 2
@@ -18076,9 +18141,403 @@ def _verify_run_tree(cwd):
     return digest.hexdigest()
 
 
-def _run_verify_execute(session_dir, claim, timeout, run):
+CI_VERIFY_VIA = "ci-exact-head"
+CI_VERIFY_POLL_SECONDS = 30
+CI_VERIFY_RUNS_PER_PAGE = 100
+CI_VERIFY_MAX_PAGES = 1000
+CI_VERIFY_STEP_SECONDS = 120
+CI_VERIFY_PUSH_SECONDS = 600
+CI_VERIFY_NOT_DRIVER_WRITTEN = "ci-verify-setting-not-driver-written"
+CI_VERIFY_LOCAL_PASS = "ci-verify-setting-local-pass"
+CI_VERIFY_PASS_REASON = ("the project's reviewCiVerify setting: CI on the exact pushed head stands in "
+                         "for the local verify command")
+_CI_GITHUB_REMOTE = re.compile(
+    r"^(?:https?://(?:[^/@\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
+    r"([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+def _ci_push_argv(remote, sha, merge_ref):
+    """The one push argv: `git push <remote> <sha>:<merge_ref>`. A part that could turn it into an
+    option or a forced update (a leading `-` or `+`) or break the refspec (a `:`) raises ValueError."""
+    for part in (remote, sha, merge_ref):
+        if not isinstance(part, str) or not part or part[0] in "+-" or ":" in part or part.isspace():
+            raise ValueError("a push part is not a plain remote, commit or ref: %r" % (part,))
+    # axis: the push names the exact commit and the branch's own ref, and never carries a force flag or a leading plus — see bite-proof record i2692_ci_verify
+    return ["git", "push", remote, "%s:%s" % (sha, merge_ref)]
+
+
+class _VerifyCi(object):
+    """The real `ci` seam of `run-verify` under the project's CI-verify setting. Each method returns
+    data or raises; the step maps a raise or an unreadable value to `unverified`. Tests replace the
+    whole object."""
+
+    def _run(self, argv, cwd, timeout=CI_VERIFY_STEP_SECONDS):
+        return subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=timeout)
+
+    @staticmethod
+    def _text(data):
+        return (data or b"").decode("utf-8", errors="replace")
+
+    def head(self, cwd):
+        return _verify_run_head(cwd)
+
+    def tree_clean(self, cwd):
+        done = self._run(["git", "diff", "HEAD", "--quiet"], cwd)
+        if done.returncode == 1:
+            return False
+        if done.returncode != 0:
+            raise RuntimeError("git diff HEAD --quiet exited %s" % done.returncode)
+        # axis: an untracked, non-ignored file is uncommitted work, so the tree is not clean — see bite-proof record i2692_ci_verify (H15)
+        others = self._run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd)
+        if others.returncode != 0:
+            raise RuntimeError("git ls-files --others exited %s" % others.returncode)
+        return not others.stdout
+
+    def _config(self, cwd, key):
+        done = self._run(["git", "config", key], cwd)
+        return self._text(done.stdout).strip() if done.returncode == 0 else None
+
+    def upstream(self, cwd):
+        done = self._run(["git", "symbolic-ref", "--short", "HEAD"], cwd)
+        branch = self._text(done.stdout).strip() if done.returncode == 0 else ""
+        if not branch:
+            return None
+        remote = self._config(cwd, "branch.%s.remote" % branch)
+        merge = self._config(cwd, "branch.%s.merge" % branch)
+        return (remote, merge) if remote and merge else None
+
+    def remote_repo(self, cwd, remote):
+        """The one GitHub repository the fetch URL and every push URL of `remote` name, or None. `git
+        push` writes to the push URLs (`remote.<name>.pushurl`, else the fetch URLs), so a remote whose
+        push destination names another repository than its fetch URL is unreadable here, never matched.
+        The fetch side reads the URL git fetches from (the first `url`); a further `url` that an
+        explicit `pushurl` keeps out of the push is not read, and with no `pushurl` every `url` is a
+        push URL and is read on the push side."""
+        repos = {}
+        # axis: the repository check covers the push destination `git push` writes to, never only the fetch URL — see bite-proof record i2692_ci_verify (H11)
+        # axis: a further fetch URL that no push writes to does not stop the check — see bite-proof record i2692_ci_verify (H17)
+        for argv in (["git", "remote", "get-url", remote],
+                     ["git", "remote", "get-url", "--push", "--all", remote]):
+            done = self._run(argv, cwd)
+            if done.returncode != 0:
+                return None
+            urls = [line.strip() for line in self._text(done.stdout).splitlines() if line.strip()]
+            if not urls:
+                return None
+            for url in urls:
+                found = _CI_GITHUB_REMOTE.match(url)
+                if not found:
+                    return None
+                name = "%s/%s" % (found.group(1), found.group(2))
+                # GitHub repository names are case-insensitive, as the step's own comparison is
+                repos.setdefault(name.casefold(), name)
+        if len(repos) != 1:
+            return None
+        return next(iter(repos.values()))
+
+    def api_repo(self, cwd):
+        done = self._run(["gh", "api", "repos/{owner}/{repo}", "--jq", ".full_name"], cwd)
+        if done.returncode != 0:
+            return None
+        return self._text(done.stdout).strip() or None
+
+    def push(self, cwd, remote, sha, merge_ref):
+        done = self._run(_ci_push_argv(remote, sha, merge_ref), cwd, timeout=CI_VERIFY_PUSH_SECONDS)
+        return done.returncode, self._text(done.stdout) + self._text(done.stderr)
+
+    # The wait's bound, set by `_ci_wait`; a page request never gets more time than is left before it.
+    read_deadline = None
+
+    def _read_timeout(self):
+        if self.read_deadline is None:
+            return CI_VERIFY_STEP_SECONDS
+        left = self.read_deadline - self.clock()
+        # axis: no page request starts once the bound has passed — see bite-proof record i2692_ci_verify (H21)
+        if left <= 0:
+            raise RuntimeError("the wait's bound has passed; no page request starts")
+        # axis: a page request is given exactly the time left before the bound, fractions kept — see bite-proof record i2692_ci_verify (H19, H21)
+        return min(CI_VERIFY_STEP_SECONDS, left)
+
+    def list_runs(self, cwd, sha, page):
+        done = self._run(["gh", "api", "repos/{owner}/{repo}/actions/runs?head_sha=%s&per_page=%d&page=%d"
+                          % (sha, CI_VERIFY_RUNS_PER_PAGE, page)], cwd, timeout=self._read_timeout())
+        if done.returncode != 0:
+            raise RuntimeError("gh api exited %s" % done.returncode)
+        return json.loads(self._text(done.stdout))
+
+    def rerun_failed(self, cwd, run_id):
+        done = self._run(["gh", "api", "-X", "POST",
+                          "repos/{owner}/{repo}/actions/runs/%d/rerun-failed-jobs" % int(run_id)], cwd)
+        if done.returncode != 0:
+            raise RuntimeError("gh api exited %s: %s" % (done.returncode, self._text(done.stderr)[-200:]))
+
+    def sleep(self, seconds):
+        time.sleep(seconds)
+
+    def clock(self):
+        return time.monotonic()
+
+
+def _ci_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _ci_run_entry(run):
+    """A run of the answer as `{id, attempt, status, conclusion, url}`, or None when it lacks a usable id,
+    attempt or status or carries a conclusion that is neither text nor null."""
+    if not isinstance(run, dict):
+        return None
+    conclusion = run.get("conclusion")
+    if (not _ci_int(run.get("id")) or not _ci_int(run.get("run_attempt"))
+            or not isinstance(run.get("status"), str) or not (conclusion is None or isinstance(conclusion, str))):
+        return None
+    return {"id": run["id"], "attempt": run["run_attempt"], "status": run["status"],
+            "conclusion": conclusion, "url": run.get("html_url")}
+
+
+def _ci_read_runs(ci, cwd, sha, deadline):
+    """Every run the answers for `sha` list, read page by page until a page holds fewer than a full page, or
+    None when any page cannot be read (a raise, a non-object, no list of runs) or the bound has passed
+    before a page is asked for."""
+    runs = []
+    for page in range(1, CI_VERIFY_MAX_PAGES + 1):
+        # axis: no page is asked for at or after the bound — see bite-proof record i2692_ci_verify (H19)
+        if ci.clock() >= deadline:
+            return None
+        try:
+            data = ci.list_runs(cwd, sha, page)
+        except Exception:  # noqa: BLE001 — the seam is a foreign call; any failure is an unreadable poll
+            return None
+        rows = data.get("workflow_runs") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return None
+        runs.extend(rows)
+        if len(rows) < CI_VERIFY_RUNS_PER_PAGE:
+            return runs
+    return None
+
+
+def _ci_rerun_waited(entries, rerun_of):
+    """True when a re-run attempt's wait is over: every earlier run that had not succeeded shows a later
+    attempt that has completed, and every earlier run that had succeeded is still there, completed and
+    `success`. A first attempt (`rerun_of` None) has no such wait."""
+    if rerun_of is None:
+        return True
+    by_id = {entry["id"]: entry for entry in entries}
+    for prior in rerun_of:
+        now = by_id.get(prior["id"])
+        if now is None or now["status"] != "completed":
+            return False
+        if prior["conclusion"] == "success":
+            # axis: a run that had succeeded must still stand, completed and successful, before the re-run attempt decides — see bite-proof record i2692_ci_verify
+            if now["conclusion"] != "success":
+                return False
+        elif now["attempt"] <= prior["attempt"]:
+            # axis: a re-run attempt decides only on a later attempt of each run that had not succeeded, never on the old completed one — see bite-proof record i2692_ci_verify
+            return False
+    return True
+
+
+def _ci_decide(entries, rerun_of):
+    """`pass`, `fail`, or None while the wait goes on, over the whole kept set of runs."""
+    # axis: no run on the head by the declared workflow is never a pass — see bite-proof record i2692_ci_verify
+    if not entries:
+        return None
+    if any(entry["status"] != "completed" for entry in entries) or not _ci_rerun_waited(entries, rerun_of):
+        return None
+    # axis: the gate passes only when every kept run succeeded, never when any one did — see bite-proof record i2692_ci_verify
+    return "pass" if all(entry["conclusion"] == "success" for entry in entries) else "fail"
+
+
+def _ci_log_run(log, entry):
+    log.append("run %s attempt %s status %s conclusion %s %s" % (
+        entry["id"], entry["attempt"], entry["status"], entry["conclusion"], entry["url"]))
+
+
+def _ci_pre_push(ci, cwd, claim, log, found):
+    """Steps a-e: the head, the clean tree, the declared workflow, the upstream, the repo match and the
+    push. Returns None when the push went through, else the log line naming what stopped the step."""
+    sha = ci.head(cwd)
+    if not _usable_verify_head(sha):
+        return "the head could not be read"
+    found["sha"] = sha
+    if ci.tree_clean(cwd) is not True:
+        return "the working tree has uncommitted changes (CI tests the pushed commit only)"
+    kind, name = review_record._ci_workflow(cwd)
+    if kind != "declared" or not isinstance(name, str) or not name:
+        return "the project declares no readable ciWorkflow (%s)" % (kind,)
+    found["workflow"] = name
+    upstream = ci.upstream(cwd)
+    if not (isinstance(upstream, (tuple, list)) and len(upstream) == 2
+            and all(isinstance(part, str) and part for part in upstream)):
+        return "the branch has no upstream (a detached head or no configured remote branch)"
+    remote, merge_ref = upstream
+    remote_repo, api_repo = ci.remote_repo(cwd, remote), ci.api_repo(cwd)
+    if not (isinstance(remote_repo, str) and remote_repo and isinstance(api_repo, str) and api_repo):
+        return ("the remote repository (one GitHub repository named by every fetch and push URL of the "
+                "remote) or the API repository could not be read")
+    if remote_repo.casefold() != api_repo.casefold():
+        return "the remote %r names %s but the API repository is %s" % (remote, remote_repo, api_repo)
+    _ci_push_argv(remote, sha, merge_ref)
+    pushed = ci.push(cwd, remote, sha, merge_ref)
+    if not (isinstance(pushed, (tuple, list)) and len(pushed) == 2 and _ci_int(pushed[0])):
+        return "the push answer could not be read"
+    log.append("push %s %s:%s -> exit %s %s" % (remote, sha, merge_ref, pushed[0],
+                                                str(pushed[1])[-500:].replace("\n", " | ")))
+    if pushed[0] != 0:
+        return "the push failed (exit %s)" % pushed[0]
+    return None
+
+
+def _ci_ask_reruns(ci, cwd, rerun_of, log):
+    """Step f: ask CI to re-run the failed jobs of each earlier run that had not succeeded, once each. A
+    refused ask is logged and does not stop the wait."""
+    for prior in rerun_of:
+        if prior["conclusion"] == "success":
+            continue
+        try:
+            ci.rerun_failed(cwd, prior["id"])
+            log.append("rerun-failed-jobs asked for run %s" % prior["id"])
+        except Exception as exc:  # noqa: BLE001 — a refused ask does not end the wait
+            log.append("rerun-failed-jobs for run %s refused: %s: %s" % (prior["id"], type(exc).__name__, exc))
+
+
+def _ci_rerun_of_readable(rerun_of):
+    return rerun_of is None or (isinstance(rerun_of, list) and all(
+        isinstance(prior, dict) and _ci_int(prior.get("id")) and _ci_int(prior.get("attempt"))
+        and isinstance(prior.get("conclusion"), str) for prior in rerun_of))
+
+
+def _ci_wait(ci, cwd, claim, timeout, start, log, found):
+    """Steps f-h: ask for the re-runs, then poll until the whole kept set has completed or the bound passes."""
+    rerun_of = claim.get("rerunOf")
+    if not _ci_rerun_of_readable(rerun_of):
+        log.append("the earlier runs recorded for the re-run could not be read")
+        return "unverified"
+    if rerun_of:
+        _ci_ask_reruns(ci, cwd, rerun_of, log)
+    else:
+        rerun_of = None
+    sha, name = found["sha"], found["workflow"]
+    deadline = start + timeout
+    try:
+        ci.read_deadline = deadline
+    except Exception:  # noqa: BLE001 — a seam that keeps no bound still has every read checked below
+        pass
+    polls = 0
+    while True:
+        polls += 1
+        answer = _ci_read_runs(ci, cwd, sha, deadline)
+        # axis: a read that finishes after the bound is never used, so no pass or fail is taken past the deadline — see bite-proof record i2692_ci_verify (H14)
+        if answer is not None and ci.clock() >= deadline:
+            log.append("poll %d: the read finished after the bound; not used" % polls)
+            return "timeout" if found["runs"] else "unverified"
+        if answer is None:
+            log.append("poll %d: the runs could not be read" % polls)
+        else:
+            kept = [run for run in answer if isinstance(run, dict) and run.get("name") == name
+                    and run.get("head_sha") == sha]
+            entries = [_ci_run_entry(run) for run in kept]
+            log.append("poll %d: %d runs listed, %d of workflow %s on %s" % (polls, len(answer), len(kept), name, sha))
+            if any(entry is None for entry in entries):
+                log.append("poll %d: a kept run lacks a readable id, attempt or status" % polls)
+            else:
+                entries.sort(key=lambda entry: entry["id"])
+                found["runs"] = entries
+                for entry in entries:
+                    _ci_log_run(log, entry)
+                decided = _ci_decide(entries, rerun_of)
+                if decided is not None:
+                    return decided
+        # axis: the wait ends at the bound with no pass — pending runs are a timeout, no run or an unreadable answer is unverified — see bite-proof record i2692_ci_verify
+        now = ci.clock()
+        if now >= deadline:
+            return "timeout" if found["runs"] else "unverified"
+        # axis: the wait before the next poll never runs past the bound — see bite-proof record i2692_ci_verify (H14)
+        ci.sleep(min(CI_VERIFY_POLL_SECONDS, deadline - now))
+        # axis: no poll starts at or after the bound, so a wait that reaches it ends with no pass — see bite-proof record i2692_ci_verify (H19)
+        if ci.clock() >= deadline:
+            log.append("poll %d: the bound was reached; no further poll" % polls)
+            return "timeout" if found["runs"] else "unverified"
+
+
+def _ci_verdict(ci, cwd, claim, timeout, start, log, found):
+    """(result) of the CI step; `found` collects the head, the workflow and the last readable kept runs."""
+    try:
+        stopped = _ci_pre_push(ci, cwd, claim, log, found)
+        if stopped is not None:
+            log.append("stopped: " + stopped)
+            return "unverified"
+        return _ci_wait(ci, cwd, claim, timeout, start, log, found)
+    except Exception as exc:  # noqa: BLE001 — a foreign seam call that raised never leaves a pass behind
+        log.append("stopped: %s: %s" % (type(exc).__name__, exc))
+        return "unverified"
+
+
+def _run_verify_ci(session_dir, claim, timeout, ci=None):
+    """The `run-verify` step under the project's CI-verify setting: push the head and wait for CI on it.
+    Returns (payload, refusal) like `_run_verify_execute`. See the verify-gate reference, § The CI mode."""
+    rnd, attempt = claim["slot"]
+    ci = ci if ci is not None else _VerifyCi()
+    cwd = _gate_policy_repo_root(claim["config"])
+    log, found = [], {"sha": None, "workflow": None, "runs": None}
+    try:
+        start = ci.clock()
+    except Exception:  # noqa: BLE001
+        start = 0.0
+    tree_before = _verify_run_tree(cwd)
+    result = _ci_verdict(ci, cwd, claim, timeout, start, log, found)
+    try:
+        waited = max(0, int(ci.clock() - start))
+    except Exception:  # noqa: BLE001
+        waited = 0
+    sha, name, entries = found["sha"], found["workflow"], found["runs"]
+    output = ("\n".join(log) + "\n").encode("utf-8", "replace")
+    output_path = os.path.join(claim["landingDir"], RUN_VERIFY_OUTPUT_NAME % (attempt, claim["token"]))
+    try:
+        with open(output_path, "wb") as fh:
+            fh.write(output)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError as exc:
+        return None, _refuse_cmd(session_dir, RUN_VERIFY_CMD, "run-verify-output-unwritable",
+                                 phase=P_VERIFY, rnd=rnd, attempt=attempt, path=output_path,
+                                 detail=str(exc))
+    payload = {"result": result, "outputSha256": hashlib.sha256(output).hexdigest(),
+               "outputPath": output_path, "ranBy": "round-driver", "ciWaitSeconds": waited}
+    if sha is not None:
+        payload["headSha"] = sha
+        try:
+            head_after = ci.head(cwd)
+        except Exception:  # noqa: BLE001
+            head_after = None
+        if _usable_verify_head(head_after) and head_after != sha:
+            payload["headShaAfter"] = head_after
+    if tree_before is not None:
+        payload["treeSha"] = tree_before
+        tree_after = _verify_run_tree(cwd)
+        if tree_after is not None and tree_after != tree_before:
+            payload["treeShaAfter"] = tree_after
+    ci_runs = [{"id": e["id"], "attempt": e["attempt"], "conclusion": e["conclusion"]} for e in entries or []]
+    if result == "pass":
+        payload["via"] = CI_VERIFY_VIA
+        payload["ci"] = {"workflow": name, "runId": min(e["id"] for e in entries), "headSha": sha,
+                         "conclusion": "success"}
+        payload["reason"] = CI_VERIFY_PASS_REASON
+    else:
+        payload["exitCode"] = None
+        payload["command"] = "CI workflow %s on %s" % (name or "(undeclared)", sha or "(unreadable head)")
+    if ci_runs:
+        payload["ciRuns"] = ci_runs
+    return payload, None
+
+
+def _run_verify_execute(session_dir, claim, timeout, run, ci=None):
     """Run the bound verify command outside the lock. Returns (payload, refusal)."""
     rnd, attempt = claim["slot"]
+    if claim.get("ciMode"):
+        return _run_verify_ci(session_dir, claim, timeout, ci)
     if claim["bash"] is None:
         return {"result": "none", "ranBy": "round-driver"}, None
     command = claim["command"]
@@ -18170,8 +18629,8 @@ def _run_verify_publish(session_dir, claim, payload, acquired):
         return out
 
 
-def _run_verify_run_and_publish(session_dir, claim, timeout, run, sleep, clock, lock_wait):
-    payload, refusal = _run_verify_execute(session_dir, claim, timeout, run)
+def _run_verify_run_and_publish(session_dir, claim, timeout, run, sleep, clock, lock_wait, ci=None):
+    payload, refusal = _run_verify_execute(session_dir, claim, timeout, run, ci)
     if refusal is not None:
         return refusal
     rnd, attempt = claim["slot"]
@@ -18191,7 +18650,7 @@ def _run_verify_run_and_publish(session_dir, claim, timeout, run, sleep, clock, 
         sleep(RUN_VERIFY_PUBLISH_POLL_SECONDS)
 
 
-def cmd_run_verify(session_dir, timeout=3600, *, run=None, sleep=None, clock=None, lock_wait=300):
+def cmd_run_verify(session_dir, timeout=3600, *, run=None, sleep=None, clock=None, lock_wait=300, ci=None):
     """Run the session's bound verify command and land the result the driver itself observed.
 
     The orchestrator never writes a `run-verify` landing: this verb runs the command under
@@ -18214,7 +18673,7 @@ def cmd_run_verify(session_dir, timeout=3600, *, run=None, sleep=None, clock=Non
         return claim
     try:
         return _run_verify_run_and_publish(session_dir, claim, timeout, run, sleep, clock,
-                                           lock_wait)
+                                           lock_wait, ci)
     finally:
         _run_verify_release_claim(claim["claimPath"], claim["token"])
 
