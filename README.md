@@ -107,7 +107,7 @@ comparable tier and from another vendor, then builds test-first with tiered suba
 diffs, verifies UI work in a real browser via test-pilot, runs multi-model review with every
 finding dispositioned in the PR body, and hands back a **ready PR**. That is the full lane; a
 small, low-risk change the advisor calls light gets the builder's own typing and one independent
-reviewer, and a change touching one of the project's risk areas, or whose risk is unclear (every
+reviewer (plus the test reviewer when the change touches a test), and a change touching one of the project's risk areas, or whose risk is unclear (every
 change, until the project has done its Risk and trust sitting), always gets the full lane. It
 runs on the owner's machine or, for a project with cloud builds on, headless in a cloud session.
 It **never merges**.
