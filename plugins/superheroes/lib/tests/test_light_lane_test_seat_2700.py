@@ -129,10 +129,11 @@ def test_a_fix_that_restores_the_test_to_base_still_seats_it_on_the_returning_ro
     with_flag = _light(capsys, repo, base, c2, last_reviewed=c1)
     assert with_flag["seats"] == [REVIEWER, TEST_SEAT]
     assert with_flag["testPaths"] == ["tests/test_app"]
-    # Why the flag exists: base...c2 alone no longer lists the test, so the whole-PR read seats only the reviewer.
+    # base...c2 alone no longer lists the test; the read of every commit in base..c2 still does.
+    assert _git(repo, "diff", "--name-only", base + "..." + c2).split() == ["src/app"]
     whole_pr_only = _light(capsys, repo, base, c2)
-    assert whole_pr_only["seats"] == [REVIEWER]
-    assert whole_pr_only["testPaths"] == []
+    assert whole_pr_only["seats"] == [REVIEWER, TEST_SEAT]
+    assert whole_pr_only["testPaths"] == ["tests/test_app"]
 
 
 def test_a_test_only_the_delta_read_lists_still_seats_the_test_reviewer_on_the_returning_round(tmp_path, capsys):
@@ -168,6 +169,57 @@ def test_an_unknown_base_sha_seats_the_test_reviewer_and_names_why(tmp_path, cap
     assert out["seats"] == [REVIEWER, TEST_SEAT]
     assert out["testPaths"] == []
     assert isinstance(out["pathsUnreadable"], str) and out["pathsUnreadable"]
+
+
+@pytest.mark.parametrize("which", ["base", "head", "last"])
+@pytest.mark.parametrize("value", ["", "  "])
+def test_an_empty_revision_seats_the_test_reviewer_and_names_why(tmp_path, capsys, which, value):
+    # axis: an empty revision is refused before any range is built — see bite-proof record i2700_light_test_seat
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    head = _commit(repo, "change")
+    args = {"base": base, "head": head, "last": head}
+    args[which] = value
+    out = _light(capsys, repo, args["base"], args["head"], last_reviewed=args["last"])
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert isinstance(out["pathsUnreadable"], str) and "is not a revision" in out["pathsUnreadable"]
+
+
+@pytest.mark.parametrize("which", [1, 2, 3])
+def test_an_option_shaped_revision_is_refused_and_never_reaches_git(tmp_path, which):
+    # axis: a dash-leading revision is refused before git can read it as an option — see bite-proof record i2700_light_test_seat
+    repo, base = _repo(tmp_path)
+    _write(repo, "src/app", "x\n")
+    head = _commit(repo, "change")
+    args = [str(repo), base, head, head]
+    args[which] = "--output=" + str(tmp_path / "written")
+    paths, unreadable = SM._light_changed_paths(*args)
+    assert paths is None
+    assert "is not a revision" in unreadable
+    assert not (tmp_path / "written").exists()
+
+
+def test_a_test_only_the_earlier_round_read_lists_still_seats_the_test_reviewer(tmp_path, capsys):
+    # axis: base...last_reviewed lists a test path that the whole-PR, history and delta reads cannot — see bite-proof record i2700_light_test_seat
+    repo, b0 = _repo(tmp_path, {"README": "base\n", "tests/test_app": "a\n"})
+    _git(repo, "checkout", "-q", "-b", "base")
+    _git(repo, "checkout", "-q", "-b", "old")
+    _write(repo, "tests/test_app", "b\n")
+    last = _commit(repo, "reviewed head edits the test")
+    _git(repo, "checkout", "-q", "base")
+    _write(repo, "tests/test_app", "b\n")
+    b1 = _commit(repo, "base takes the same test edit")
+    _git(repo, "checkout", "-q", "-b", "pr")
+    _write(repo, "src/app", "x\n")
+    head = _commit(repo, "rebuilt PR changes product only")
+    paths_h, _ = SM._light_changed_paths(str(repo), b1, head)
+    assert paths_h == ["src/app"]
+    delta = _git(repo, "diff", "--name-only", last, head)
+    assert "tests/test_app" not in delta.split()
+    out = _light(capsys, repo, b1, head, last_reviewed=last)
+    assert out["seats"] == [REVIEWER, TEST_SEAT]
+    assert out["testPaths"] == ["tests/test_app"]
+    assert out["pathsUnreadable"] is None
 
 
 def test_the_pure_function_seats_the_test_reviewer_for_an_unreadable_change():

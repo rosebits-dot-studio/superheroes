@@ -662,7 +662,7 @@ implementer dispatch is an escalation. An escalated build records every maker fa
 provenance. Every maker family the build records is passed to compose, so no maker's family is seated. Prefer keeping an escalated light build to one
 maker family. Before every round, run `python3 -B ${CLAUDE_PLUGIN_ROOT}/lib/seat_map.py light-seats` on the head under
 review (with `--last-reviewed` on a returning round) and dispatch every seat it returns, each outside every maker's
-family. Re-review to convergence on those seats within the same 4-round cap as the full lane, or honestly park on an open blocker.
+family and each given the same change to review (`review-discipline.md`, The light lane's test seat). Re-review to convergence on those seats within the same 4-round cap as the full lane, or honestly park on an open blocker.
 
 **Record each finding's handling in a dispositions table** in the PR body. Post the review results
 on the PR as a durable receipt that names the head commit it reviewed, so a later reader can tell
@@ -803,7 +803,7 @@ below), not by this table:
 
 **"Receipts only" is checked, not trusted.** A change that touches product code, a test's assertions or fixtures' expected values, prose that states a rule a session or a gate follows, or a claim the PR makes, or that changes behaviour in any other way (configuration, CI, a hook, or test code beyond its assertions, such as a skip mark, a removed test or a changed input) cannot use the first row; choose the second row when it fixes an already-reviewed surface and the third row when it introduces new surface or behavior, and a hunk you cannot clearly call meaningless resolves upward to the second row or higher. A receipts-only change still needs a green CI run on its head. The check this grade must satisfy is the head-coverage check's `judgement` answer (`skills/showrunner/reference/vet-receipt.md` § The review record checks, **The checks ran on the final commit**): the earlier review record covers a receipts-only round only when the vet reads every listed hunk and finds none that changes meaning, so a mis-graded hunk reaches its re-vet held.
 
-**A returning light-lane PR is re-reviewed for what changed.** The returning-review decider answers `full` or `changed`; on `changed` the new session reads only what changed since the last reviewed commit. Its seats still come from `light-seats` with `--last-reviewed`, so a review that seated `test-role` keeps it.
+**A returning light-lane PR is re-reviewed for what changed.** The returning-review decider answers `full` or `changed`; on `changed` the new session reads only what changed since the last reviewed commit. Its seats still come from `light-seats` with `--last-reviewed`, which reads every commit the PR holds, so once any commit of the PR touched a test `test-role` stays seated in every later round.
 
 **The scoped pass writes a review record.** It ends with `review_record.py write` on the head it
 reviewed, as `skills/review-code/reference/review-record.md` says. The new record relists every
