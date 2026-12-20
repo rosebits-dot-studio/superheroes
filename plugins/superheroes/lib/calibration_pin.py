@@ -20,6 +20,7 @@ import calibration_read  # noqa: E402
 import core_md  # noqa: E402
 import engine_pref  # noqa: E402
 import mode_registry  # noqa: E402
+import review_settings  # noqa: E402
 import round_orders  # noqa: E402
 
 PIN_DIR = "calibration-pin"
@@ -32,6 +33,12 @@ REASON_ABSENT = "absent"
 REASON_NO_SESSION_FOLDER = "no-session-folder"
 REASON_UNREADABLE = "unreadable"
 _PREFIX = "calibration-pin: "
+REVIEW_SETTINGS_KEY = "reviewSettings"
+NO_SWEEP = review_settings.PIN_NO_SWEEP
+CI_VERIFY = review_settings.PIN_CI_VERIFY
+# pin field -> the project_config registry slug it reads, both from review_settings, the one home project_config reads
+# too, so this module does not import project_config and its guardian_sweep chain
+_SETTING_SLUGS = ((NO_SWEEP, review_settings.NO_SWEEP_SLUG), (CI_VERIFY, review_settings.CI_VERIFY_SLUG))
 
 
 def load(session_dir):
@@ -121,6 +128,55 @@ def _derive(repo_root, core):
     return risk, prefs, {"storage": "store", "text": text, "provenance": prov, "failure": failure}
 
 
+def _review_settings(repo_root, core):
+    """The review settings stored as JSON ``true`` in the core entry's copy, as ``{field: True}`` (only the on ones).
+
+    Read from the pinned copy only; an entry with no ``path`` reads nothing. Any value but the JSON boolean
+    ``true``, and any failure, reads off. Never raises."""
+    on = {}
+    try:
+        path = core.get("path")
+        if not path:
+            return on
+        for field, slug in _SETTING_SLUGS:
+            try:
+                got = core_md.read_project_config_value(repo_root, slug, path=path)
+                # axis: only the JSON boolean true turns a review setting on, never a truthy string or number
+                if isinstance(got, dict) and got.get("present") is True and got.get("value") is True:
+                    on[field] = True
+            except Exception:
+                continue
+    except Exception:
+        return {}
+    return on
+
+
+def review_settings_at(repo_root, path):
+    """The review settings stored as JSON ``true`` in the core.md at ``path``, as ``{field: True}``.
+
+    The one reading rule for the settings, shared by pin capture and by review-code Setup's
+    verify-command check, so the two never disagree on whether a setting is on. Never raises."""
+    return _review_settings(repo_root, {"path": path})
+
+
+def mode_core(repo_root):
+    """The core.md the storage mode selects, or None (the file pin capture reads the settings from)."""
+    return _mode_core(repo_root)
+
+
+def review_setting(pin, field):
+    """True only when ``pin`` is a dict whose ``reviewSettings`` is a dict whose ``field`` value is JSON ``true``.
+
+    The one place later code reads a review setting from a pin; every other input reads False."""
+    try:
+        if not isinstance(pin, dict):
+            return False
+        settings = pin.get(REVIEW_SETTINGS_KEY)
+        return isinstance(settings, dict) and settings.get(field) is True
+    except Exception:
+        return False
+
+
 def overlay_residuals(sources, residuals):
     """``sources`` (a ``finding_outcomes.decision_sources`` result) with a store-mode pinned residual read in
     place of the live one; unchanged when ``residuals`` is not a store-mode pin. The one home of the overlay:
@@ -172,6 +228,10 @@ def capture(repo_root, session_dir):
         risk, prefs, residuals = _derive(repo_root, files[LABEL_CORE] if mode_core else _absent(refusal))
         pin = {"schema": SCHEMA, "repoRoot": repo_root, "rootRefusal": refusal, "files": files,
                "riskAreas": risk, "enginePrefs": prefs, "residuals": residuals}
+        # a project that stores neither setting as true gets no key at all, so its pin is today's pin
+        settings = _review_settings(repo_root, files[LABEL_CORE]) if mode_core else {}
+        if settings:
+            pin[REVIEW_SETTINGS_KEY] = settings
         try:
             _write_manifest(session_dir, pin)
         except Exception:

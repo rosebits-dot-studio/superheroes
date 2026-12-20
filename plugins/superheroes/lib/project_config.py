@@ -19,6 +19,7 @@ if _LIB_DIR not in sys.path:
 import canon  # noqa: E402
 import core_md  # noqa: E402
 import guardian_sweep  # noqa: E402
+import review_settings  # noqa: E402
 
 HOME_PROJECT_CONFIGURATION = "projectConfiguration"
 HOME_RISK_AND_TRUST = "riskAndTrust"
@@ -42,6 +43,8 @@ REASON_DEPENDENCY_HOOK_UNWRITABLE = "dependency-hook-unwritable"
 MATERIAL_LINE_SLUG = "materialConsequenceLine"
 CLOUD_BUILDS_SLUG = "cloudBuilds"
 CI_WORKFLOW_SLUG = "ciWorkflow"
+REVIEW_NO_SWEEP_SLUG = review_settings.NO_SWEEP_SLUG
+REVIEW_CI_VERIFY_SLUG = review_settings.CI_VERIFY_SLUG
 CLOUD_SETUP_COMMANDS_SLUG = "cloudSetupCommands"
 CLOUD_SETUP_INPUTS_SLUG = "cloudSetupInputs"
 CLOUD_DEPENDENCY_HOOK_SLUG = "cloudDependencyHook"
@@ -223,6 +226,22 @@ ITEMS = (
         "home": HOME_PROJECT_CONFIGURATION,
         "shape": "advisorIssues",
         "plugin_default": None,
+    },
+    {
+        "number": 22,
+        "slug": REVIEW_NO_SWEEP_SLUG,
+        "name": "Review: skip the repository sweep",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "boolean",
+        "plugin_default": False,
+    },
+    {
+        "number": 23,
+        "slug": REVIEW_CI_VERIFY_SLUG,
+        "name": "Review: CI stands in for the verify gate",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "boolean",
+        "plugin_default": False,
     },
 )
 
