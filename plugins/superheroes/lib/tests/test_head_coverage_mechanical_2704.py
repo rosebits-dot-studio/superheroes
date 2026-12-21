@@ -381,7 +381,10 @@ def test_row_8_a_malformed_declaration_reads_declaration_malformed(tmp_path):
 def test_row_8_an_unreadable_declaration_reads_declaration_unreadable(tmp_path, monkeypatch):
     s = gen_scene(tmp_path)
     head = s.hand_merge({GEN_FILE: GEN_RESOLVED})
-    monkeypatch.setattr(PC, "get_item", lambda *a, **k: {"action": "refused", "reason": "unknown-slug"})
+    # the resolver reads item 24 through the strict core.md reader; a read that fails answers unreadable there
+    monkeypatch.setattr(CM, "read_project_config_value", lambda *a, **k: {
+        "present": False, "value": None, "reason": CM.PROJECT_CONFIG_REASON_UNREADABLE,
+        "detail": "planted read failure", "behind": False})
     refused(s, head, "declaration-unreadable")
 
 
