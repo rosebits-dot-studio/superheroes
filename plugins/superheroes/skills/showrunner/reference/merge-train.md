@@ -183,9 +183,9 @@ leaving no declared file as it was seeded.
 
 When the resolver's result says `scratchRemoved: false`, or a coverage or carry check's result
 carries a non-null `mechanical.scratchLeft`, that scratch path stays where it is (a worktree, or
-only its parent directory once git removed the worktree): name it in the send-back, the helper's
-handback, or, when the merge proceeds, the vet receipt, and never delete it or a registration by
-hand.
+only its parent directory once git removed the worktree): name it as soon as the result returns it,
+in the send-back, the helper's handback, or otherwise the vet receipt, whether or not the merge
+proceeds or is held, and never delete it or a registration by hand.
 
 **When the merge proceeds.** Only inside the existing merge word, with the local merge proved
 before the push (step 3), CI green on the exact pushed head and an outcome of `READY`. The merge,
