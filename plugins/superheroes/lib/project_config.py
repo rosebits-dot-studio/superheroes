@@ -56,6 +56,10 @@ REASON_MECHANICAL_NOT_A_LIST = "mechanical-files-not-a-list"
 REASON_MECHANICAL_ENTRY_SHAPE = "mechanical-files-entry-shape"
 REASON_MECHANICAL_PATTERN = "mechanical-files-pattern"
 REASON_MECHANICAL_RULE = "mechanical-files-rule"
+# the one home of the mechanical-file rules: the validator accepts exactly these, and the resolver replays each by name
+MECHANICAL_RULE_GENERATOR = "generator"
+MECHANICAL_RULE_LEDGER = "ledger"
+MECHANICAL_RULES = (MECHANICAL_RULE_GENERATOR, MECHANICAL_RULE_LEDGER)
 REASON_MECHANICAL_COMMAND = "mechanical-files-command"
 ADVISOR_ISSUES_SLUG = "advisorIssues"
 ADVISOR_ISSUES_DECLARED = "declared"
@@ -473,7 +477,7 @@ def _validate_mechanical_files(value):
                 or pattern.startswith(("/", "./")) or "\\" in pattern):
             return REASON_MECHANICAL_PATTERN
     # axis: E-cfg-rule a rule other than generator or ledger is refused — see bite-proof record i2704_mechanical_conflict
-    if any(entry["rule"] not in ("generator", "ledger") for entry in value):
+    if any(entry["rule"] not in MECHANICAL_RULES for entry in value):
         return REASON_MECHANICAL_RULE
     import shlex
 
