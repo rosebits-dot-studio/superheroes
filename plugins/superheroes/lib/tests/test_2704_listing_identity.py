@@ -13,5 +13,5 @@ def test_resolve_refuses_a_foreign_listing_with_a_colliding_pid(tmp_path, monkey
 
     result = world.resolve()
 
-    assert result["reason"] == "command-failed", result
+    assert result["reason"] == MC.REASON_COMMAND_FAILED, result
     assert result["commit"] is None

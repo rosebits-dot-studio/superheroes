@@ -1059,17 +1059,43 @@ def test_the_marker_rule_reads_the_width_git_used_and_the_default(data, width, h
     assert MC._holds_marker(data, width) is holds
 
 
-@pytest.mark.parametrize("attributes, detail", [
-    ("gen.txt working-tree-encoding=ISO-8859-1\n", "working-tree-encoding"),
-    ("gen.txt conflict-marker-size=wide\n", "is not a width"),
-])
-def test_a_path_whose_marker_width_cannot_be_read_refuses(tmp_path, monkeypatch, attributes, detail):
+@pytest.mark.parametrize("size", ["wide", "\u00b2", "0"])
+def test_a_path_whose_marker_width_cannot_be_read_refuses(tmp_path, monkeypatch, size):
     monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
-    world = gen_world(tmp_path, extra={".gitattributes": attributes})
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=%s\n" % size})
     world.declare([GENERATOR])
     got = world.resolve()
-    assert got["reason"] == MC.REASON_COMMAND_FAILED and detail in got["detail"], got
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "is not a width" in got["detail"], got
     assert got["commit"] is None
+
+
+# an untracked attributes file (no undeclared-change check sees it) that sets the width back after git seeded at 12
+REWIDTH = ("import os, subprocess\n"
+           "path = subprocess.run(['git', 'rev-parse', '--git-path', 'info/attributes'], capture_output=True, text=True,\n"
+           "                      check=True).stdout.strip()\n"
+           "os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+           "open(path, 'a').write('gen.txt conflict-marker-size=7\\n')\n"
+           "open('gen.txt', 'w').write('<<<<<<<<<<<< pr\\nfirst=a-pr last=g-main\\n>>>>>>>>>>>> main\\n')\n")
+
+
+def test_a_recipe_that_drops_the_marker_width_still_has_its_markers_read_at_the_seeded_width(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=12\n", "tools/rewidth.py": REWIDTH})
+    world.declare([entry(command="%s tools/rewidth.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holds a git conflict-marker line" in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_path_with_a_working_tree_encoding_is_read_in_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt working-tree-encoding=ISO-8859-1\n"})
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    marked = "<<<<<<< pr\n".encode("utf-16")
+    assert not MC._holds_marker(marked) and MC._holds_marker(MC._as_text(marked, "UTF-16"))
+    assert MC._as_text(b"x", "no-such-encoding") is None and MC._as_text(b"\xff", "UTF-8") is None
 
 
 def test_a_recipe_runs_with_gits_routing_variables_cleared(tmp_path, monkeypatch):
@@ -1097,7 +1123,10 @@ def test_a_recipe_runs_with_gits_routing_variables_cleared(tmp_path, monkeypatch
     got = MC._run_command(str(scratch), "git update-index --add --cacheinfo 100644,%s,stray.txt" % stray, 30)
     assert len(envs) == 1 and not set(envs[0]) & set(MC.git_routing.GIT_ROUTING_VARS), envs
     assert envs[0]["PATH"] == os.environ["PATH"]
-    assert open(index, "rb").read() == before, got
+    assert got is None and open(index, "rb").read() == before, got
+    monkeypatch.delenv("GIT_INDEX_FILE")
+    monkeypatch.delenv("GIT_DIR")
+    assert git(str(scratch), "ls-files", "--cached") == "stray.txt"
 
 
 def test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group(tmp_path, monkeypatch):
@@ -1146,6 +1175,19 @@ def test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is
     finally:
         if alive(pid):
             os.kill(pid, signal.SIGKILL)
+
+
+def test_a_proc_that_is_not_this_namespaces_own_is_not_trusted(monkeypatch):
+    monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    monkeypatch.setattr(MC, "_read_ps", lambda: [(77, "S", 77)])
+    assert MC._group_survivors(77, 77) == []
+    monkeypatch.setattr(MC, "_proc_is_ours", lambda: False)
+    assert MC._group_survivors(77, 77) is None
+
+
+@pytest.mark.proc_containment
+def test_this_processs_own_proc_is_trusted():
+    assert MC._proc_is_ours() is True
 
 
 def test_fix_row_8_a_leftover_check_that_cannot_be_made_counts_the_command_as_failed(tmp_path, monkeypatch):

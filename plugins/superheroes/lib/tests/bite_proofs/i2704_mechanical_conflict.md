@@ -708,8 +708,9 @@ E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail
 .../test_2704_listing_identity.py:16: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
 1 failed, 6 passed in 4.71s
 ```
-With the group condition off, a foreign `/proc` listing holding a colliding pid in another group answered "no survivors" and the
-resolution committed (the review's break-it test). The six passes are the earlier element's cases, which the older condition
+With the group condition off, a foreign listing holding a colliding pid in another group answered "no survivors" and the
+resolution committed (the review's break-it test; the test's `/proc` stand-in holds no leader row, so the colliding row came
+through the `ps` fallback the test supplies). The six passes are the earlier element's cases, which the older condition
 already decides. A foreign process that collides with the leader's pid and also leads its own group is still read as this
 listing: that residue is a finding left for the owner, not guarded here. **restore:** the inverse edit; restored line
 `263:        if rows is not None and any(row[0] == leader and row[2] == leader for row in rows):`.
@@ -738,6 +739,50 @@ With the environment passed through, the recipe saw `GIT_DIR` and `GIT_INDEX_FIL
 second assertion (the caller's index is unchanged after a recipe runs `git update-index --add`) is not reached on the red,
 because the first assertion fails first. **restore:** the inverse edit; restored line
 `281:        env = {k: v for k, v in os.environ.items() if k not in git_routing.GIT_ROUTING_VARS}`.
+
+## Review round 2 of the L1 fix: the seeded width, a width git can parse, the path's encoding, a /proc of this namespace
+
+Run by the orchestrator on 2026-12-21, all four neutralizations in place at once; each test below exercises one of them alone.
+
+- **E-res-markers, seeded width.** `seed_and_run` reads each conflicted path's rule (`_marker_rule`: width and
+  `working-tree-encoding`) after the seed is in place and before any command runs, and the post-check uses that width, so a recipe
+  that sets the width back (an untracked `info/attributes`, which no undeclared-change check sees) cannot hide git's markers.
+  **neutralization:** `        width, encoding, _ = rules[path]` became `        width, encoding, _ = _marker_rule(run, path)  # NEUTRALIZED`.
+- **E-res-markers, width parse.** `if not (size.isascii() and size.isdigit()) or int(size) < 1:` became
+  `if not (size.isdigit()) or int(size) < 1:  # NEUTRALIZED` (`'²'.isdigit()` is true and `int('²')` raises).
+- **E-res-markers, encoding.** A path with a `working-tree-encoding` is no longer refused: its bytes are decoded from that encoding
+  to UTF-8 before the marker check (`_as_text`), and bytes that do not decode refuse. **neutralization:** `    if encoding is None:`
+  became `    if True or encoding is None:  # NEUTRALIZED`.
+- **E-res-own-listing, namespace.** `_group_survivors` returns None (the command counts as failed) when `/proc` exists and
+  `/proc/self` does not name this pid (`_proc_is_ours`); `ps` reads the same `/proc`. **neutralization:** `    if not _proc_is_ours():`
+  became `    if False and not _proc_is_ours():  # NEUTRALIZED`.
+
+**raw red** (`l1tests.sh -k "drops_the_marker_width or cannot_be_read or working_tree_encoding or not_this_namespaces"`; the
+`UV_NATIVE_TLS` and `bringing up nodes...` lines and the `[gw…] linux` lines dropped, tracebacks cut to their last frame):
+```
+..FFFF                                                                   [100%]
+mechanical_conflict.py:446: in _marker_rule
+    if not (size.isdigit()) or int(size) < 1:  # NEUTRALIZED
+E   ValueError: invalid literal for int() with base 10: '²'
+test_mechanical_conflict_2704.py:1180: in test_a_proc_that_is_not_this_namespaces_own_is_not_trusted
+E   assert [] is None
+test_mechanical_conflict_2704.py:1092: in test_a_path_with_a_working_tree_encoding_is_read_in_it
+E   AssertionError: assert (not False and False)
+E    +  where False = <function _holds_marker ...>(b'\xff\xfe<\x00<\x00<\x00<\x00<\x00<\x00<\x00 \x00p\x00r\x00\n\x00')
+4 failed, 2 passed in 2.69s
+```
+The fourth failure in that run was the seeded-width test failing on a different guard (the recipe then rewrote the tracked
+`.gitattributes`, which the undeclared-change check refuses), so the test was moved to `info/attributes` and run red alone
+(`-k "drops_the_marker_width"`):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+E   assert (None == 'command-failed')
+1 failed in 4.31s
+```
+With the width read after the recipe, git's 12-wide block was committed. The two passes in the first run are the `wide` and `0`
+cases, which the neutralized parse still refuses. **restore:** the four inverse edits; `Grep` of `mechanical_conflict.py` for
+`NEUTRALIZED`: `No matches found`. **raw green** (`l1tests.sh`, no `-k`; the same lines dropped): `177 passed in 21.56s`.
 
 ## After the last restore
 

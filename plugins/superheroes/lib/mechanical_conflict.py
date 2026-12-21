@@ -254,9 +254,22 @@ def _read_ps():
         return None
 
 
+def _proc_is_ours():
+    """Whether ``/proc`` (when there is one) is this process's own pid namespace's: ``/proc/self`` names this pid."""
+    if not os.path.isdir("/proc"):
+        return True
+    try:
+        return os.readlink("/proc/self") == str(os.getpid())
+    except OSError:
+        return False
+
+
 def _group_survivors(pgid, leader):
     """Sorted non-zombie pids but ``leader`` in group ``pgid``; None when no listing is trusted (one that does not hold the
     unreaped ``leader`` as the leader of its own group, as ``start_new_session`` made it, is not this process's own)."""
+    # axis: E-res-own-listing a /proc that is not this pid namespace's own (ps reads it too) is not trusted at all — see bite-proof record i2704_mechanical_conflict
+    if not _proc_is_ours():
+        return None
     for read in (_read_proc, _read_ps):
         rows = read()
         # axis: E-res-own-listing a listing is trusted only when it holds the leader leading its own group, so another pid namespace (a colliding pid included) is not read as "no survivors" — see bite-proof record i2704_mechanical_conflict
@@ -378,6 +391,12 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
             seeds[path] = _read_bytes(worktree, path)
         except OSError as exc:
             return failed(REASON_GIT_FAILED, "%s: the seed could not be read: %s" % (path, exc))
+    rules = {}
+    for path in sorted(paths):
+        # axis: E-res-markers the marker width is read when git's seed is in place, before any command can rewrite the attributes — see bite-proof record i2704_mechanical_conflict
+        rules[path] = _marker_rule(run, path)
+        if rules[path][0] is None:
+            return failed(REASON_COMMAND_FAILED, rules[path][2])
     for entry in plan(paths, entries)["entries"]:
         detail = _run_command(worktree, entry["command"], timeout)
         if detail is not None:
@@ -392,11 +411,12 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
             return failed(REASON_COMMAND_FAILED, "%s: the declared commands left it as it was seeded" % path)
         if data is None:
             continue
-        width, detail = _marker_width(run, path)
-        if width is None:
-            return failed(REASON_COMMAND_FAILED, detail)
-        # axis: E-res-markers a path that holds a git conflict-marker line, at git's width for that path, after the commands ran refuses — see bite-proof record i2704_mechanical_conflict
-        if _holds_marker(data, width):
+        width, encoding, _ = rules[path]
+        text = _as_text(data, encoding)
+        if text is None:
+            return failed(REASON_COMMAND_FAILED, "%s: not readable in its working-tree-encoding %s" % (path, encoding))
+        # axis: E-res-markers a path that holds a git conflict-marker line, at the width git seeded it with, after the commands ran refuses — see bite-proof record i2704_mechanical_conflict
+        if _holds_marker(text, width):
             return failed(REASON_COMMAND_FAILED, "%s: holds a git conflict-marker line after the declared commands ran" % path)
     return {"ok": True, "reason": None, "detail": None}
 
@@ -410,22 +430,33 @@ def _read_bytes(worktree, path):
         return fh.read()
 
 
-def _marker_width(run, path):
-    """``(width, None)``: the conflict-marker width git used for ``path`` (its ``conflict-marker-size``, else 7), or
-    ``(None, detail)`` when git cannot say or the path has a ``working-tree-encoding`` (its bytes are not git's text)."""
+def _marker_rule(run, path):
+    """``(width, encoding, None)``: the conflict-marker width git uses for ``path`` (its ``conflict-marker-size``, else
+    7) and its ``working-tree-encoding`` (None when unset), or ``(None, None, detail)`` when git cannot say."""
     code, text = run(["check-attr", "-z", "conflict-marker-size", "working-tree-encoding", "--", path])
     fields = text.split("\0")
     attrs = dict(zip(fields[1::3], fields[2::3]))
     if code != 0 or set(attrs) != {"conflict-marker-size", "working-tree-encoding"}:
-        return None, "%s: check-attr exited %s" % (path, code)
-    if attrs["working-tree-encoding"] not in _UNSET_ATTRS:
-        return None, "%s: its working-tree-encoding hides git's conflict markers from the check" % path
+        return None, None, "%s: check-attr exited %s" % (path, code)
+    encoding = attrs["working-tree-encoding"]
+    encoding = None if encoding in _UNSET_ATTRS or encoding == "set" else encoding
     size = attrs["conflict-marker-size"]
     if size in _UNSET_ATTRS or size == "set":
-        return _MARKER_WIDTH, None
-    if not size.isdigit() or int(size) < 1:
-        return None, "%s: conflict-marker-size %r is not a width" % (path, size)
-    return int(size), None
+        return _MARKER_WIDTH, encoding, None
+    if not (size.isascii() and size.isdigit()) or int(size) < 1:
+        return None, None, "%s: conflict-marker-size %r is not a width" % (path, size)
+    return int(size), encoding, None
+
+
+def _as_text(data, encoding):
+    """``data`` as git reads it: decoded from the path's ``working-tree-encoding`` into UTF-8 (``encoding`` None: as it
+    is), or None when it cannot be decoded."""
+    if encoding is None:
+        return data
+    try:
+        return data.decode(encoding).encode("utf-8")
+    except (LookupError, UnicodeError):
+        return None
 
 
 def _holds_marker(data, width=_MARKER_WIDTH):
