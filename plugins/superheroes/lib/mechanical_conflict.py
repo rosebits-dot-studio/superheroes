@@ -100,9 +100,10 @@ def read_entries(cwd, root=None):
 
 
 def _match_index(path, entries):
-    normalized = path.replace("\\", "/")
+    # git names paths repo-relative with "/" separators; a backslash is part of a POSIX file name, so the path
+    # is matched exactly as git wrote it, never rewritten into a directory separator
     for index, entry in enumerate(entries):
-        if fnmatch.fnmatchcase(normalized, entry["pattern"]):
+        if fnmatch.fnmatchcase(path, entry["pattern"]):
             return index
     return None
 
@@ -160,7 +161,7 @@ def _tail(text):
 
 
 def _unsafe_path(path):
-    return os.path.isabs(path) or ".." in path.replace("\\", "/").split("/")
+    return os.path.isabs(path) or ".." in path.split("/")
 
 
 def _kill_group(pgid):

@@ -318,7 +318,16 @@ def test_row_3_a_directory_star_matches_the_directory_and_one_level_deeper():
     assert MC.match("gen/a.txt", entries) is entries[0]
     assert MC.match("gen/sub/a.txt", entries) is entries[0]
     assert MC.match("other/a.txt", entries) is None
-    assert MC.match("gen\\a.txt", entries) is entries[0]
+
+
+
+def test_row_3_a_backslash_is_part_of_the_file_name_never_a_directory_separator():
+    # on POSIX, git can name a root-level file "gen\a.txt"; it is not gen/a.txt and its declaration does not cover it
+    entries = [{"pattern": "gen/*.txt", "rule": "generator", "command": "x"},
+               {"pattern": "reports/index.json", "rule": "generator", "command": "y"}]
+    assert MC.match("gen\\a.txt", entries) is None
+    assert MC.match("reports\\index.json", entries) is None
+    assert MC.plan(["reports/index.json", "reports\\index.json"], entries)["undeclared"] == ["reports\\index.json"]
 
 
 def test_row_3_the_first_matching_entry_wins():
