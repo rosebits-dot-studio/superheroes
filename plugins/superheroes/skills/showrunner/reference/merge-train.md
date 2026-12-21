@@ -167,16 +167,19 @@ merge and covers it only when they reproduce the committed tree exactly.
 4. On `committed`, prove the merge **before it is pushed**: run the head-coverage check of the
    *The checks ran on the final commit* row of `vet-receipt.md` from the advisor's checkout, with
    `--head` set to the result's `commit` (the unpushed merge, which the throwaway worktree shares
-   with the checkout) and `--mechanical`. Only `proven` with why token `proven-mechanical` lets the
-   merge be pushed. Any other answer leaves the branch untouched: the merge is discarded with the
-   throwaway worktree and the PR goes back to its builder, who brings the base in as before.
+   with the checkout) and `--mechanical`, and with neither `--proof` nor `--union-proof`: either
+   proof is consulted first and would answer without the replay. Only `proven` with why token
+   `proven-mechanical` lets the merge be pushed. Any other answer leaves the branch untouched: the
+   merge is discarded with the throwaway worktree and the PR goes back to its builder, who brings
+   the base in as before.
 5. Push the proved commit to the PR's branch plainly: `git -C <dir> push origin HEAD:<branch>`.
    Never force-push.
 6. Remove the throwaway worktree: `git -C <checkout> worktree remove --force <dir>`.
 7. Read the moved head as any moved head is read: item 6 of [Merging a
    stack](#merging-a-stack) for a layer, the *The checks ran on the final commit* row of
    `vet-receipt.md` for a single PR. Add `--mechanical` to the coverage check and to the carry
-   check; the pushed head must answer `proven-mechanical` again.
+   check, with neither `--proof` nor `--union-proof`; the pushed head must answer
+   `proven-mechanical` again.
 
 **When the merge proceeds.** Only inside the existing merge word, with the local merge proved
 before the push (step 4), CI green on the exact pushed head and an outcome of `READY`. Any answer
