@@ -1,7 +1,9 @@
 # Issue 2704 bite-proof: calibration item 24 (mechanical files) and the conflict resolver
 
-**Provenance:** typed and run by the work-order A implementer on 2026-12-21 in the build worktree. The guards are in
-`lib/project_config.py` (`_validate_mechanical_files`) and `lib/mechanical_conflict.py` (`plan`, `resolve`, `_run_command`,
+**Provenance:** typed and run by the work-order A implementer on 2026-12-21 in the build worktree, and revised by the layer-1 fix
+order (L1-fix, the advisor's fix order items 1 to 3: the resolver works in a scratch worktree of its own, a recipe that leaves a
+file as it was seeded refuses, a recipe process left running refuses). The guards are in `lib/project_config.py`
+(`_validate_mechanical_files`) and `lib/mechanical_conflict.py` (`plan`, `resolve`, `_run_command`, `_group_survivors`,
 `seed_and_run`), proved by `lib/tests/test_mechanical_conflict_2704.py` (the test file is never edited during a proof). Each
 red ran with one targeted text edit in a production file, marked `# NEUTRALIZED`, and each restore was the inverse edit; the
 restored line is quoted in each section. Each command was
@@ -15,10 +17,18 @@ are the bite-proof red halves, not failures of the order.
 
 **Green halves:** the command budget of the order allows one green run after the last restore, not one per element. So each
 section's restore receipt is the restored line quoted back, and the one green is the whole file after the last restore
-(section "After the last restore": `105 passed`). A per-element green was not run; the restored line quoted is the receipt.
+(section "After the last restore": `153 passed, 3 skipped`). A per-element green was not run; the restored line quoted is the receipt.
 
-**Element set:** exactly the ten the order declared. Each section names the axis and which tests went red; where a clause of
-a guard has other clauses beside it, the section says which clause was neutralized.
+**Element sets:** the ten of the original order (the first ten sections below, E-cfg-keys to E-res-ledger-base) and the five the
+L1-fix order declared: E-res-seed-unchanged, E-res-markers, E-res-straggler, E-res-scratch, E-res-scratch-left. Only the five
+new sections were re-run in L1-fix. Every older section was recorded against the tree before L1-fix, on the test names and line
+numbers of that tree; its axis still stands (where the section says "aborts" or "pristine", read: the scratch worktree is
+discarded, and the caller's checkout is never read), and it was not re-run in this order, so the orchestrator's re-run on the
+final head is the receipt for it. Retired by L1-fix, and so removed from this record with their code and tests: E-res-pristine,
+E-res-operation, E-res-ignored, E-res-ignored-conflict, E-res-abort-clean, E-res-abort-scope, E-res-merge-start (a merge git
+refused to start is no longer "never aborted": nothing is ever aborted, the scratch worktree is discarded) and the
+kill-after-success element (a finished recipe's leftover members are no longer signalled after the fact: they refuse the
+command).
 
 ## E-cfg-keys: an entry has exactly the keys pattern, rule and command
 
@@ -150,38 +160,13 @@ since no path is declared and `ok` is still false.
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `    ok = not undeclared`.
 
-## E-res-pristine: the resolver starts only from a pristine worktree (the status clause)
+## E-res-before-merge: a mixed conflict refuses before any scratch worktree is made
 
-**guarded element:** `resolve`, the `git status --porcelain --untracked-files=all` must-be-empty refusal. **Axis:** an untracked or
-modified file refuses `worktree-not-pristine` with nothing touched. The two other clauses of the same guard (HEAD equals `--head`;
-`--head` and `--base` are full 40-hex shas) are neutralized by none of this section; they are covered by
-`test_row_7_a_head_that_is_not_the_pull_request_head_refuses` and `test_row_7_a_sha_that_is_not_a_full_40_hex_refuses`, which
-carry no recorded red here (the order's element set allots one neutralization to the element, and the command budget allowed no more).
-
-**neutralization:** `if code != 0 or text != "":` became `if False and (code != 0 or text != ""):  # NEUTRALIZED`.
-
-**raw red** (`-k "test_row_7_an_untracked or test_row_7_a_modified"`):
-```
-FF                                                                       [100%]
-E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'undeclared-changes', 'detail': 'changed outside the declared files: scratch.txt', ...}
-    assert ('refused' == 'refused'
-        refused and 'undeclared-changes' == 'worktree-not-pristine'
-/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:452: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'undeclared-changes', 'detail': 'changed outside the declared files: scratch.txt', ...}
-E   AssertionError: assert 'undeclared-changes' == 'worktree-not-pristine'
-/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:463: AssertionError: assert 'undeclared-changes' == 'worktree-not-pristine'
-FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_7_an_untracked_file_refuses_and_nothing_is_touched
-FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_7_a_modified_tracked_file_refuses
-2 failed, 103 deselected in 1.21s
-```
-The neutralized resolver went on into the merge and was stopped only by the later delta guard, so the person's own file was
-swept into the replay: the clause is the one that keeps it out.
-
-**restore:** the inverse edit. **restore receipt**, quoted back: `    if code != 0 or text != "":`.
-
-## E-res-before-merge: a mixed conflict refuses before the merge starts
+**Recorded before L1-fix, not re-run in it** (the old test is now `test_row_6_a_mixed_conflict_refuses_before_any_scratch_worktree_or_merge`,
+which also asserts that no `worktree` call was made and that `scratch` and `scratchRemoved` are None).
 
 **guarded element:** `resolve` step 4, `if not planned["ok"]:`. **Axis:** the refusal comes before `git merge` is run, so nothing
-needs aborting and nothing is touched (I2).
+needs discarding and nothing is touched (I2).
 
 **neutralization:** `if not planned["ok"]:` became `if False and not planned["ok"]:  # NEUTRALIZED` (only the step-4 refusal is
 disabled, `plan` itself is unchanged, so the merge starts).
@@ -202,15 +187,16 @@ FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_
 2 failed, 103 deselected in 1.18s
 ```
 On the axis: the mixed-conflict test is red on its no-merge assertion (`merge_started` over the recorded git calls, the first
-assertion of the test), as the order asked. The merge-abort afterwards leaves the repository as it was, which is why the test
-reads the recorded calls and not only the on-disk state.
+assertion of the test), as the order asked.
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `    if not planned["ok"]:`.
 
 ## E-res-delta: the staged tree differs from git's automatic merge only in declared paths
 
+**Recorded before L1-fix, not re-run in it** (the old test is now `test_row_9_a_command_that_also_writes_an_undeclared_file_refuses`).
+
 **guarded element:** `resolve` step 7, `if stray:` (the undeclared-changes refusal). **Axis:** a command that also writes an
-undeclared file refuses `undeclared-changes`, aborts, and nothing is committed (I5).
+undeclared file refuses `undeclared-changes` and nothing is committed (I5).
 
 **neutralization:** `if stray:` became `if False and stray:  # NEUTRALIZED`.
 
@@ -230,7 +216,9 @@ FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_
 
 ## E-res-cmdfail: a command that exits non-zero refuses
 
-**guarded element:** `_run_command`, `if proc.returncode != 0:`. **Axis:** a non-zero exit refuses `command-failed`, aborts, and
+**Recorded before L1-fix, not re-run in it** (the old test is now `test_row_10_a_command_that_exits_non_zero_refuses`).
+
+**guarded element:** `_run_command`, `if proc.returncode != 0:`. **Axis:** a non-zero exit refuses `command-failed` and
 nothing is committed.
 
 **neutralization:** `if proc.returncode != 0:` became `if False and proc.returncode != 0:  # NEUTRALIZED`.
@@ -251,6 +239,8 @@ With the guard off the failing command's merge was committed with the generator 
 **restore:** the inverse edit. **restore receipt**, quoted back: `    if proc.returncode != 0:`.
 
 ## E-res-ledger-base: a ledger path is seeded with the base's version
+
+**Recorded before L1-fix, not re-run in it.**
 
 **guarded element:** `seed_and_run`, `source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`. **Axis:** a ledger
 path starts from the base's version (I4), so the committed file is the base's version plus the command's line.
@@ -274,46 +264,39 @@ FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_
 ```
 
 **restore:** the inverse edit. **restore receipt**, quoted back:
-`        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`.
+`        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`. (The line now reads
+`source = base_side if SEED_FROM[entry["rule"]] == SEED_BASE else conflicted_tree`, with the same axis.)
 
 ## E-res-timeout-group and E-res-interrupt: the recipe runner waits for its output and stops its group (round 2)
 
-**Provenance:** added by the build session on 2026-12-21 for review findings v2, v8, v17 and v25 of PR 2708 round 2, on fix
-commit `fix(superheroes): wait for a recipe's output and stop it on Ctrl-C` in the layer-1 worktree. It replaces the round-1
-proof of this axis (finding v4), whose neutralized line, an unconditional group kill after an `os.waitid` loop, no longer
-exists: that design killed a worker that was still writing the resolution and used a call macOS lacks. One run carried four
-neutralizations, and each red is the test of one element; the fifth element was proved alone after. Command:
-`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py
--q -n auto --tb=line -p no:cacheprovider -k "in_progress or worker or interrupted or platform"`.
+**Recorded before L1-fix, not re-run in it.** Of the five elements of the original section two are retired by L1-fix and their
+lines are dropped below: (E-res-operation, sequencer) with the `_OPERATION_MARKERS` code, and (finished-recipe kill) with the
+kill-after-success; each dropped red is named in the next sentence. The progress line and the summary line are verbatim from
+the run that carried all five (`5 failed, 5 passed`). **Provenance:** added by the build session on 2026-12-21 for review
+findings v2, v8, v17 and v25 of PR 2708 round 2. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
+plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -p no:cacheprovider -k "in_progress or
+worker or interrupted or platform"`.
 
-**guarded elements and axes:**
-- (E-res-operation, sequencer) `"sequencer"` in `_OPERATION_MARKERS`; a paused cherry-pick sequence with no `*_HEAD` file and
-  an empty status refuses `worktree-not-pristine` before the merge.
-- (E-res-timeout-group) `stop()` in `_run_command`'s `TimeoutExpired` branch; a group still running at the deadline is killed,
-  so its worker cannot write after the resolver returns.
+**guarded elements and axes (live):**
+- (E-res-timeout-group) `stop()` in `_run_command`'s timeout branch; a group still running at the deadline is killed, so its
+  worker cannot write after the resolver returns.
 - (output wait) `reader.join(<remaining budget>)` and `if reader.is_alive():`; a recipe is finished only when its output has
   closed, so a worker that writes the resolution after its launcher exits is waited for and its output is committed, and a
   worker still holding the output at the deadline refuses `command-failed` and is stopped.
 - (E-res-interrupt) `stop()` in the `except BaseException:` branch; a Ctrl-C during the wait stops the group before the
   interruption goes on.
-- (finished-recipe kill) `_kill_group(proc.pid)` after a finished recipe; a member that let go of the output and kept running
-  cannot write after the commit.
 
 The test `test_the_recipe_wait_needs_no_platform_specific_wait_call` removes `os.waitid` and is green; it has no neutralization
 of its own, since the runner no longer names that call.
 
-**neutralizations:** `"sequencer", ` removed from the markers; the timeout branch's `stop()` and the interrupt branch's `stop()`
-each became `pass  # NEUTRALIZED stop()`; `reader.join(max(deadline - time.monotonic(), 0))` became `reader.join(0)  #
-NEUTRALIZED` and `if reader.is_alive():` became `if False and reader.is_alive():  # NEUTRALIZED`.
+**neutralizations:** the timeout branch's `stop()` and the interrupt branch's `stop()` each became `pass  # NEUTRALIZED stop()`;
+`reader.join(max(deadline - time.monotonic(), 0))` became `reader.join(0)  # NEUTRALIZED` and `if reader.is_alive():` became
+`if False and reader.is_alive():  # NEUTRALIZED`.
 
-**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped, and, unlike the sections above, the
-test-file path shortened to `...` in the location and `FAILED` lines; this section's elements lie outside the ten the
-preface counts):
+**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped, the test-file path shortened to `...`, and
+the sequencer error pair and `FAILED` line of the retired element dropped):
 ```
 .FF..F.FF.                                                               [100%]
-E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-    assert (None == 'worktree-not-pristine')
-.../test_mechanical_conflict_2704.py:643: AssertionError
 E   AssertionError: assert '<<<<<<< 1091...42ef0ce3727\n' == 'first=a-pr last=g-main\n'
 .../test_mechanical_conflict_2704.py:692: AssertionError
 E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
@@ -323,170 +306,54 @@ E   AssertionError: assert not True
 .../test_mechanical_conflict_2704.py:732: AssertionError
 E   AssertionError: assert not True
 .../test_mechanical_conflict_2704.py:672: AssertionError
-FAILED ...::test_another_git_operation_in_progress_refuses_and_is_left_alone[sequencer]
 FAILED ...::test_a_worker_that_holds_the_output_finishes_the_resolution_after_its_launcher_exits
 FAILED ...::test_a_worker_still_holding_the_output_at_the_deadline_refuses_and_is_stopped
 FAILED ...::test_an_interrupted_wait_stops_the_command_before_the_interruption_goes_on
 FAILED ...::test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns
 5 failed, 5 passed in 11.10s
 ```
-With the sequencer marker off, the merge was committed over a paused cherry-pick sequence; with the output wait off, git's
-conflicted text was committed in place of the worker's resolution, and the worker still holding the output did not refuse;
-with either `stop()` off, the worker wrote `late.txt` after the runner had returned or raised.
+With the output wait off, git's conflicted text was committed in place of the worker's resolution, and the worker still holding
+the output did not refuse; with either `stop()` off, the worker wrote `late.txt` after the runner had returned or raised. (These
+four tests keep their names; since L1-fix their late file is an absolute path outside the repository, because the scratch
+worktree is gone before a late write could land in it.)
 
-The fifth element, alone, with `_kill_group(proc.pid)` after a finished recipe made `pass  # NEUTRALIZED _kill_group(proc.pid)`,
-`-k "leaves_no_worker_that_writes_after_the_commit"`:
-```
-F                                                                        [100%]
-E   AssertionError: assert not True
-.../test_mechanical_conflict_2704.py:682: AssertionError
-FAILED ...::test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit
-1 failed in 7.34s
-```
-The worker that had let go of the output wrote `late.txt` after the commit.
+**restore:** the inverse edits. The original section's green after the restore: `10 passed in 8.64s`.
 
-**restore:** the inverse edits; `git status --porcelain` in the worktree then printed nothing (the restored file is byte-equal
-to the committed fix). Green after the restore, the first command: `10 passed in 8.64s`.
+## E-res-submodules: the staged-tree check sees submodules
 
-## E-res-ignored: an ignored local file at a path the base brings in refuses before the merge
+**Recorded before L1-fix, not re-run in it.** The original section (review findings v7, v28 and v1 of PR 2708 round 1) carried a
+second element, E-res-operation, retired by L1-fix; its lines are dropped, the progress and summary lines are verbatim from the
+run that carried both (`5 failed`). Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
+plugins/superheroes/lib/tests/test_preexisting_merge_2704.py plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto
+--tb=line -k "existing_merge or in_progress or submodule"`.
 
-**Provenance:** added by the build session on 2026-12-21 for review finding v23 of PR 2708 round 1, on the fix's tree in the
-layer-1 worktree. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
-plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -k "ignored"`.
+**guarded element:** the staged-tree `diff`'s `--ignore-submodules=none` (now in `resolve`, run in the scratch worktree);
+**axis:** with `diff.ignoreSubmodules=all` a recipe's undeclared submodule pointer change still refuses `undeclared-changes`.
 
-**guarded element:** `resolve`, `if in_the_way:` after `_ignored_in_the_way`. **Axis:** an ignored local file at a path the base
-side brings in (or a file where an incoming path needs a directory) refuses `worktree-not-pristine` before the merge, and the
-local bytes survive; an ignored file the base does not touch does not block.
+**neutralization:** the staged-tree diff's `"--ignore-submodules=none", ` argument was removed (marked `# NEUTRALIZED`).
 
-**neutralization:** `if in_the_way:` became `if False and in_the_way:  # NEUTRALIZED`.
-
-**raw red** (the `[gw…] linux` lines kept, the banner dropped):
-```
-FF.                                                                      [100%]
-[gw0] linux -- Python 3.12.13 /root/.cache/uv/builds-v0/.tmpSdtyeR/bin/python
-E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-    assert (None == 'worktree-not-pristine')
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:572: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-[gw1] linux -- Python 3.12.13 /root/.cache/uv/builds-v0/.tmpSdtyeR/bin/python
-E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-    assert (None == 'worktree-not-pristine')
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:584: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_an_ignored_local_file_at_a_path_the_base_brings_in_refuses_before_the_merge
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_an_ignored_file_where_an_incoming_path_needs_a_directory_refuses
-2 failed, 1 passed in 2.14s
-```
-With the guard off, both merges were committed over the ignored local file. The third case (an ignored file the base does not
-touch) stays green, as it should.
-
-**restore:** the inverse edit. **restore receipt**, quoted back: `    if in_the_way:`. Green after the restore, the same command:
-`3 passed in 2.72s`.
-
-## E-res-operation and E-res-submodules: an operation in progress refuses; the staged-tree check sees submodules
-
-**Provenance:** added by the build session on 2026-12-21 for review findings v7, v28 and v1 of PR 2708 round 1 (second fix
-batch), in the layer-1 worktree. One run carried both neutralizations, and each red set is the tests of one element. Command:
-`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_preexisting_merge_2704.py
-plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -k "existing_merge or in_progress or submodule"`.
-
-**guarded elements:** (E-res-operation) `resolve`, the `_OPERATION_MARKERS` loop's `if os.path.lexists(...)` refusal; **axis:** a
-merge, cherry-pick, revert or rebase already in progress refuses `worktree-not-pristine` with `aborted` false and the operation
-left in place. (E-res-submodules) the staged-tree `diff`'s `--ignore-submodules=none`; **axis:** with `diff.ignoreSubmodules=all`
-a recipe's undeclared submodule pointer change still refuses `undeclared-changes`.
-
-**neutralizations:** `if os.path.lexists(os.path.join(worktree, text.strip())):` became
-`if False and os.path.lexists(os.path.join(worktree, text.strip())):  # NEUTRALIZED`; and the staged-tree diff's
-`"--ignore-submodules=none", ` argument was removed (marked `# NEUTRALIZED`).
-
-**raw red** (the `[gw…] linux` lines and the banner dropped):
+**raw red** (the `[gw…] linux` lines and the banner dropped; the lines of the retired element dropped):
 ```
 FFFFF                                                                    [100%]
-E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128', ...}
-    assert False
-     +  where False = merge_in_progress()
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_preexisting_merge_2704.py:15: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128', ...}
-E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128 (merge --abort exited 128)', ...}
-    assert ('git-failed' == 'worktree-not-pristine'
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:627: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128 (merge --abort exited 128)', ...}
 E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
     assert (None == 'undeclared-changes')
 /home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:610: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-    assert (None == 'worktree-not-pristine')
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:627: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-(the same two lines again for the third operation case)
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_preexisting_merge_2704.py::test_resolve_leaves_an_existing_merge_with_empty_status_alone
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_another_git_operation_in_progress_refuses_and_is_left_alone[CHERRY_PICK_HEAD]
 FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_an_undeclared_submodule_pointer_is_refused_even_when_local_config_hides_submodules
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_another_git_operation_in_progress_refuses_and_is_left_alone[REVERT_HEAD]
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_another_git_operation_in_progress_refuses_and_is_left_alone[rebase-merge]
 5 failed in 1.91s
 ```
-With the operation check off, the owner's pending merge was aborted, and a cherry-pick or revert in progress was committed over;
-with the submodule flag off, the undeclared pointer was committed.
+With the submodule flag off, the undeclared pointer was committed.
 
-**restore:** the inverse edits. **restore receipts**, quoted back:
-`        if os.path.lexists(os.path.join(worktree, text.strip())):` and
-`    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", tree, staged])`. Green after the
-restore, the same command: `5 passed in 1.53s`.
-
-## E-res-ignored (round 2), E-res-merge-start and E-res-abort-clean: the merge's own paths, no foreign abort, no leftovers
-
-**Provenance:** added by the build session on 2026-12-21 for the round-1 findings of PR 2708 that the round-2 audits read
-not discharged (the ignored-file preflight and the merge-start abort), on fix commit `fix(superheroes): read the merge's own
-paths and never abort a foreign merge` in the layer-1 worktree. One run carried three neutralizations, and each red is the
-test of one element. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
-plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -p no:cacheprovider -k "directory_rename
-or only_the_pull_request_deleted or another_session_started or no_new_file_after"`.
-
-**guarded elements and axes:**
-- (E-res-ignored) `_ignored_in_the_way(run, worktree, head, tree)`, the inventory read against git's own merge tree; an
-  ignored local file at a path a directory rename carries a base file to refuses, and an ignored copy of a file only the pull
-  request deleted does not block.
-- (E-res-merge-start) the `if code != 1:` branch after the merge starts, which refuses without `abort`; a merge another
-  session started after the preflight is left in place.
-- (E-res-abort-clean) `run(["clean", "-fdq"])` after a successful `merge --abort`; a file a failed recipe created does not
-  survive the abort.
-
-**neutralizations:** `_ignored_in_the_way(run, worktree, head, tree)` became `_ignored_in_the_way(run, worktree, head, base)  #
-NEUTRALIZED`; the merge-start refusal became `return abort(REASON_GIT_FAILED, "merge exited %s" % code)  # NEUTRALIZED`; and
-`code, _ = run(["clean", "-fdq"])` became `code = 0  # NEUTRALIZED run(["clean", "-fdq"])`.
-
-**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped, and the test-file path shortened to
-`...`):
-```
-FFFF                                                                     [100%]
-E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'worktree-not-pristine', 'detail': 'ignored local files the merge would overwrite: other.txt', ...}
-    assert 'refused' == 'committed'
-.../test_mechanical_conflict_2704.py:632: AssertionError
-E   AssertionError: assert not True
-.../test_mechanical_conflict_2704.py:642: AssertionError
-E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128', ...}
-    assert ('git-failed' == 'git-failed'
-        git-failed and True is False)
-.../test_mechanical_conflict_2704.py:865: AssertionError
-E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-    assert (None == 'worktree-not-pristine')
-.../test_mechanical_conflict_2704.py:619: AssertionError
-FAILED ...::test_an_ignored_copy_of_a_file_only_the_pull_request_deleted_does_not_block
-FAILED ...::test_a_failed_recipe_leaves_no_new_file_after_the_abort
-FAILED ...::test_a_merge_another_session_started_after_the_preflight_is_never_aborted
-FAILED ...::test_an_ignored_file_where_a_directory_rename_carries_a_base_file_refuses
-4 failed in 5.74s
-```
-Read against the base, the preflight missed the renamed destination (the merge was committed over the local file) and
-blocked a deleted file the merge leaves alone; with the abort back, the other session's merge was aborted; with the clean
-off, the failed recipe's `partial.txt` survived.
-
-**restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same command:
-`4 passed in 5.74s`.
+**restore:** the inverse edit. **restore receipt**, quoted back:
+`    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", tree, staged])` (it now reads
+`inside([...])`, with the same arguments).
 
 ## E-res-rule-seed and the replay order: every rule has a replay decision; recipes run once in declaration order
 
-**Provenance:** added by the build session on 2026-12-21 for the round-1 findings of PR 2708 that the round-2 audits read
-not discharged (the shared rule definitions, the replay-order fixture), on fix commit `fix(superheroes): give every
-mechanical rule an explicit replay decision` in the layer-1 worktree. The E-res-ledger-base section above quotes the seeding
-line as it stood before this commit; it now reads `source = base_side if SEED_FROM[entry["rule"]] == SEED_BASE else
-conflicted_tree`, with the same axis. One run carried two neutralizations. Command:
+**Recorded before L1-fix, not re-run in it.** **Provenance:** added by the build session on 2026-12-21 for the round-1
+findings of PR 2708 that the round-2 audits read not discharged (the shared rule definitions, the replay-order fixture), on fix
+commit `fix(superheroes): give every mechanical rule an explicit replay decision` in the layer-1 worktree. The E-res-ledger-base
+section above quotes the seeding line as it stood before this commit; it now reads `source = base_side if
+SEED_FROM[entry["rule"]] == SEED_BASE else conflicted_tree`, with the same axis. One run carried two neutralizations. Command:
 `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py
 -q -n auto --tb=line -p no:cacheprovider -k "seed_and_run_runs_each or no_replay_decision or every_accepted_rule"`.
 
@@ -520,62 +387,236 @@ first and twice.
 **restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same command:
 `3 passed in 1.00s`.
 
+## E-res-signal-order: the group signal is sent before the leader is reaped
 
-## Review round 3 (bounded pass) of PR 2708: E-res-signal-order, E-res-abort-scope and E-res-ignored-conflict
+**Recorded before L1-fix, not re-run in it.** Of the three elements of the original review-round-3 section, two
+(E-res-abort-scope and E-res-ignored-conflict) are retired by L1-fix and their lines are dropped; the progress and summary lines
+are verbatim from the run that carried all three. **Provenance:** added by the build session on 2026-12-21 for the bounded fix
+of PR 2708 review round 3. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
+plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -p no:cacheprovider -k "signal_is_sent_before
+or appears_after_the_abort or renamed_away"`.
 
-**Provenance:** added by the build session on 2026-12-21 for the bounded fix of PR 2708 review round 3, on fix commit
-`fix(superheroes): signal the recipe group before reaping, scope the abort cleanup`. These three elements lie outside the ten
-the preface names. One run carried three neutralizations; each red is the test of one element. Command:
-`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py
--q -n auto --tb=line -p no:cacheprovider -k "signal_is_sent_before or appears_after_the_abort or renamed_away"`.
+**guarded element:** `_leader_exited` waits through `waitid(..., WNOWAIT)` (a kqueue exit event on macOS), so the leader stays
+unreaped until `stop()` has sent the group signal; the group id cannot have passed to another process. The axis comment now
+sits in `stop()`.
 
-**guarded elements and axes:**
-- (E-res-signal-order) `_leader_exited` waits through `waitid(..., WNOWAIT)` (a kqueue exit event on macOS), so the leader
-  stays unreaped until `stop()` has sent the last group signal; the group id cannot have passed to another process.
-- (E-res-abort-scope) the cleanup after an abort runs `clean -fdq -- <the untracked files listed just before the abort>`, so a
-  file that appears after the abort begins (the owner's own) is kept.
-- (E-res-ignored-conflict) `_ignored_in_the_way` checks every conflicted path as well as the merge result's paths, so an
-  ignored local file at a name both sides renamed away (a conflicted path neither tree holds) refuses before the merge.
+**neutralization:** the `waitid` branch became `if False and ...  # NEUTRALIZED` (so this Linux host fell back to
+`Popen.wait`, which reaps).
 
-**neutralizations:** the `waitid` branch became `if False and ...` (so this Linux host fell back to `Popen.wait`, which
-reaps); the cleanup became `clean -fdq` with no paths; and the conflicted paths were dropped from the checked set (`| set()`).
-Each carried `# NEUTRALIZED`.
-
-**raw red** (the `[gw…] linux` lines and the `+  where` repr lines dropped; temporary paths shortened to `<tmp>`):
+**raw red** (the `[gw…] linux` lines and the `+  where` repr lines dropped; the lines of the two retired elements, and of the
+finished-recipe case of the signal-order test whose parameter L1-fix deleted, dropped):
 ```
 FFFF                                                                     [100%]
-E   AssertionError: ['reap', 'signal']
-    assert ('signal' in ['reap', 'signal'] and 'reap' in ['reap', 'signal'] and 1 < 0)
-.../test_mechanical_conflict_2704.py:784: AssertionError: ['reap', 'signal']
-E   FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/test_the_abort_cleanup_keeps_a0/repo/owner.txt'
-.../test_mechanical_conflict_2704.py:120: FileNotFoundError
-E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
-    assert (None == 'worktree-not-pristine')
-.../test_mechanical_conflict_2704.py:820: AssertionError
 E   AssertionError: ['reap', 'signal', 'reap']
 .../test_mechanical_conflict_2704.py:784: AssertionError: ['reap', 'signal', 'reap']
-FAILED ...::test_the_last_group_signal_is_sent_before_the_leader_is_reaped[tools/gen.py-30]
-FAILED ...::test_the_abort_cleanup_keeps_a_file_that_appears_after_the_abort_begins
-FAILED ...::test_an_ignored_file_at_a_name_both_sides_renamed_away_refuses_before_the_merge
 FAILED ...::test_the_last_group_signal_is_sent_before_the_leader_is_reaped[tools/sleep.py-1]
 4 failed in 4.99s
 ```
-With a reaping wait both recipe shapes (a finished one and a timed-out one) reap before the signal; with a checkout-wide
-clean the owner's file is removed; without the conflicted paths the resolver commits over the ignored file.
+With a reaping wait the timed-out recipe reaps before the signal. (The test is now
+`test_the_group_signal_of_a_timed_out_command_is_sent_before_the_leader_is_reaped`.)
 
-**restore:** the inverse edits; `git status --porcelain` then printed nothing. **raw green** after the restore, same
-selection: `4 passed in 4.04s`.
+**restore:** the inverse edit; `git status --porcelain` then printed nothing. **raw green** after the restore, same selection:
+`4 passed in 4.04s`.
 
 **Not covered here:** the kqueue branch cannot run on this Linux host; it is unverified on macOS (disclosed in the PR body).
+
+## E-res-seed-unchanged: a path a command left exactly as it was seeded refuses (L1-fix, items 1 and 2)
+
+**Provenance:** typed and run by the L1-fix implementer on 2026-12-21 in the layer-1 worktree.
+
+**guarded element:** `seed_and_run`, `if data == seeds[path]:` (the seed is the bytes read right after the seeding checkout, or
+None when the seed removed the file; the comparison is after every matched command exited 0). **Axis:** a declared command that
+leaves its file as it was seeded refuses `command-failed` naming the path, so git's conflict block (a generator) or the base's
+side (a ledger, which drops the pull request's own line) is never committed; one check covers the resolver and the
+head-coverage replay, which call the same function.
+
+**neutralization:** `        if data == seeds[path]:` became `        if False and data == seeds[path]:  # NEUTRALIZED`.
+
+**raw red** (`-k "fix_row_1_ or fix_row_2_ or fix_row_5_"`; the `warning: The UV_NATIVE_TLS` line and the `=== FAILURES ===` banner dropped):
+```
+FFFF                                                                     [100%]
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'command-failed', 'detail': 'gen.txt: holds a git conflict-marker line after the declared commands ran', ...}
+    assert ('gen.txt' in 'gen.txt: holds a git conflict-marker line after the declared commands ran' and 'left it as it was seeded' in 'gen.txt: holds a git conflict-marker line after the declared commands ran')
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:970: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'command-failed', 'detail': 'gen.txt: holds a git conflict-marker line after the declared commands ran', ...}
+E   AssertionError: assert ('left it as it was seeded' in 'gen.txt: holds a git conflict-marker line after the declared commands ran')
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:983: AssertionError: assert ('left it as it was seeded' in 'gen.txt: holds a git conflict-marker line after the declared commands ran')
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'command-failed')
+     +  where 'command-failed' = MC.REASON_COMMAND_FAILED
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1021: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'command-failed')
+     +  where 'command-failed' = MC.REASON_COMMAND_FAILED
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1029: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_1_a_generator_whose_command_is_true_refuses_and_leaves_the_callers_checkout_alone
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_2_a_generator_that_skips_an_existing_file_refuses
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_5_a_ledger_command_that_does_nothing_refuses
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_5_a_ledger_the_base_removed_whose_command_does_nothing_refuses
+4 failed, 150 deselected in 2.90s
+```
+On the axis: rows 1 and 2 (a generator that does nothing or skips the existing file) are red because, with the seed check off, the
+conflict block is still caught, but by the marker refusal and with the marker detail, not the "left it as it was seeded" detail
+the rows assert; rows 5 (a ledger whose command does nothing, and a ledger the base removed whose command does nothing) are red
+because the base's side was committed (`committed`, not `command-failed`): the marker check cannot see a ledger's clean base
+side or a still-absent file. The head-coverage call shape (`test_fix_row_4_the_head_coverage_call_shape...`) is not in this
+selection and was not run red.
+
+**restore:** the inverse edit. **restore receipt**, quoted back (`Grep` after the edit): `383:        if data == seeds[path]:`.
+
+## E-res-markers: a path holding a git conflict-marker line after the commands ran refuses (L1-fix, item 1)
+
+**guarded element:** `seed_and_run`, `if data is not None and _holds_marker(data):` (a line, trailing CR stripped, that starts
+with `<<<<<<< `, `||||||| ` or `>>>>>>> `, or is exactly one of those three without the space; a line of `=======` alone is not
+a marker, so a setext heading underline is not refused). **Axis:** a command that changes the file but leaves git's conflict
+block in it (bytes differ from the seed) still refuses `command-failed` with the marker detail.
+
+**neutralization:** `        if data is not None and _holds_marker(data):` became
+`        if False and data is not None and _holds_marker(data):  # NEUTRALIZED`.
+
+**raw red** (`-k "fix_row_3_"`; the `warning: The UV_NATIVE_TLS` line and the `=== FAILURES ===` banner dropped):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'command-failed')
+     +  where 'command-failed' = MC.REASON_COMMAND_FAILED
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:990: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_3_a_command_that_appends_to_the_conflicted_file_refuses_with_the_marker_detail
+1 failed, 153 deselected in 2.81s
+```
+With the marker check off, the file with the appended line and git's conflict block still in it was committed. The positive
+control for the rule (a generated file whose correct output holds a line of exactly `=======` is committed) is
+`test_fix_row_6_a_generated_file_with_a_line_of_equals_signs_is_committed`, with the rule's cases in
+`test_the_marker_rule_reads_git_blocks_and_not_a_heading_underline`; neither was run red.
+
+**restore:** the inverse edit. **restore receipt**, quoted back (`Grep` after the edit): `386:        if data is not None and _holds_marker(data):`.
+
+## E-res-straggler: a recipe process still running after the leader exited refuses and is stopped (L1-fix, item 3b)
+
+**guarded element:** `_run_command`, `if survivors:` (the survivors are `_group_survivors(pgid, leader)`: the pids other than the
+leader whose group is the command's and whose state is not `Z`, read from `/proc/<pid>/stat` after the last `)`, else from
+`ps -A -o pid= -o pgid= -o stat=`). **Axis:** a member of the command's group still running after the leader exited and its
+output closed refuses `command-failed` ("exited but left a process running (pid N, ...)"), the group is stopped with the leader
+still unreaped, and nothing is staged or committed; a clean finish sends no signal.
+
+**neutralization:** `        if survivors:` became `        if False and survivors:  # NEUTRALIZED`.
+
+**raw red** (`-k "fix_row_7_"`, with `-rs`; the `warning: The UV_NATIVE_TLS` line and the `=== FAILURES ===` banner dropped). The
+red is the stubbed-survivor test, `test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group`, which names
+the survivors itself; the two real-process tests of row 7 skipped (see the disclosure below):
+```
+Fss                                                                      [100%]
+E   AssertionError: None
+    assert (None is not None)
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1069: AssertionError: None
+SKIPPED [1] plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1083: claude write sandbox: /proc here lists another pid namespace than this process's own
+SKIPPED [1] plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1080: claude write sandbox: ps cannot answer here
+1 failed, 2 skipped, 151 deselected in 2.60s
+```
+(With the refusal off, `_run_command` returned None, a clean finish, for a command whose survivors were stubbed as `[4242, 4243]`.)
+
+**Disclosure, Unrunnable here (the real-process half of this element):** the two real-process tests of row 7,
+`test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is_stopped[proc]` and `[ps]`, and the unit test
+`test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader_or_a_zombie`, skip in this sandbox with reasons
+starting `claude write sandbox:` and so have no red here.
+- *What blocked the run, quoted:* `ps -A -o pid= -o pgid= -o stat=` printed `fatal library error, lookup self` and exited 1.
+  `/proc` lists another pid namespace than the one `os.getpid()` and `Popen.pid` use: a probe printed `my pid 4 ppid 2 pgid 4`,
+  `/proc/self/stat: b'11 (python3) R 9 11 1 ...'`, `child pid 5 pgid 5`, `/proc/<child> exists: False`, `listing: [1, 2, 3, 4, 7, 8, 9, 11, 12]`
+  (the child appears there as pid 12), and `_group_survivors(child.pid, child.pid + 1)` answered `[]` for a live child.
+- *The command and environment that can run it:* the same pytest command with `-k "fix_row_7_"` (and the whole file) in a shell
+  whose `/proc` is the shell's own pid namespace and whose `ps` works: the orchestrator's shell and CI.
+- *Substitute evidence produced:* the stubbed-survivor test above (red with the refusal off, green restored), and the green run
+  of the whole file below. It does not discriminate: that `_read_proc` and `_read_ps` parse the real listings, that a real child is
+  found in the group, that the pid file's child is dead within 5 s after `resolve` returns, or that nothing is committed in the
+  real-process case; those are asserted only by the skipped tests.
+- *Outstanding receipt owned by:* the orchestrator (its re-run of this file's `fix_row_7_` selection and one red of the neutralization above,
+  in a shell where the real-process tests run), and CI.
+- *A finding, not a proof gap:* in a nested pid namespace like this sandbox's, the check cannot see the command's group and
+  answers "no survivors" (`[]`), not "cannot tell" (`None`): a leftover process goes unseen there. Detecting that case (for
+  example, `/proc/self/stat`'s pid differing from `os.getpid()`) and answering None is outside the order's contract and was not
+  built; it is reported for the orchestrator to decide.
+
+**restore:** the inverse edit. **restore receipt**, quoted back (`Grep` after the edit): `313:        if survivors:`.
+
+## E-res-scratch: the resolver merges, runs and commits only in its own scratch worktree (L1-fix, item 3a)
+
+**guarded element:** `resolve`, `inside = make_git(worktree)` (the runner for the merge, the seeding, `add -A`, `write-tree`, the
+staged-delta `diff`, `commit` and the final `rev-parse`). **Axis:** the caller's checkout is never written: an untracked file and
+an ignored file in the caller's checkout at paths the base brings in are byte-for-byte the same after a resolution that commits
+(it used to refuse), and the caller's HEAD, branch, index and status are unchanged.
+
+**neutralization:** `        inside = make_git(worktree)` became `        inside = make_git(repo)  # NEUTRALIZED` (the merge and every
+later git step run in the caller's checkout).
+
+**raw red** (`-k "fix_row_9_"`; the `warning: The UV_NATIVE_TLS` line and the `=== FAILURES ===` banner dropped):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 2', ...}
+    assert 'refused' == 'committed'
+      
+      - committed
+      + refused
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1135: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 2', ...}
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_9_the_callers_checkout_is_never_touched_and_a_file_there_the_merge_writes_does_not_refuse
+1 failed, 153 deselected in 1.00s
+```
+With the merge in the caller's checkout, git refused to overwrite the caller's untracked file (exit 2) and the resolution refused;
+in the scratch worktree the same inputs commit.
+
+**restore:** the inverse edit. **restore receipt**, quoted back (`Grep` after the edit): `464:        inside = make_git(worktree)`.
+
+## E-res-scratch-left: a failed removal leaves the scratch where it is and says so (L1-fix, item 3a)
+
+**guarded element:** `resolve`'s `finally`, `if code == 0:` around the only by-hand step (`os.rmdir` of the resolver's own empty
+parent); with no `else`, a failed `worktree remove` leaves the worktree, its registration and its directory alone. **Axis:** a
+failed removal gives `scratchRemoved: False`, the scratch path still exists, `git worktree list` from the caller still names it,
+and nothing deletes or prunes it.
+
+**neutralization:** after the `os.rmdir(scratch)` line, two lines were added: `        else:  # NEUTRALIZED` and
+`            __import__("shutil").rmtree(scratch)  # NEUTRALIZED` (delete the scratch after a failed removal).
+
+**raw red** (`-k "fix_row_10_"`; the `warning: The UV_NATIVE_TLS` line and the `=== FAILURES ===` banner dropped):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert False
+     +  where False = <function isdir at 0x7f9dbd3bd4e0>('/tmp/claude-0/mechanical-conflict-7b5h1483/mechanical-conflict-7b5h1483')
+     +    where <function isdir at 0x7f9dbd3bd4e0> = <module 'posixpath' (frozen)>.isdir
+     +      where <module 'posixpath' (frozen)> = os.path
+
+During handling of the above exception, another exception occurred:
+E   FileNotFoundError: [Errno 2] No such file or directory: '/tmp/claude-0/mechanical-conflict-7b5h1483'
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1172: FileNotFoundError: [Errno 2] No such file or directory: '/tmp/claude-0/mechanical-conflict-7b5h1483'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_fix_row_10_a_worktree_remove_that_fails_leaves_the_scratch_and_says_so
+1 failed, 153 deselected in 0.92s
+```
+The red is the test's `os.path.isdir(got["scratch"])` (the scratch directory was deleted); the `FileNotFoundError` after it is
+the test's own clean-up `os.rmdir` of the directory the neutralized code had already removed.
+
+**restore:** the inverse edit (both added lines removed). **restore receipt**, quoted back (`Grep` after the edit, three lines of
+context):
+```
+509-        # axis: E-res-scratch-left a failed removal leaves the scratch where it is and says so; nothing deletes it by hand — see bite-proof record i2704_mechanical_conflict
+510-        if code == 0:
+511-            with contextlib.suppress(OSError):
+512:                os.rmdir(scratch)  # the now-empty parent this call made, and nothing else
+513-
+514-
+515-def _emit(payload):
+```
+
 ## After the last restore
 
-`Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new
-test file, run once after the last restore (`-q -p no:cacheprovider`, no `-k`):
+`Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or|shutil`: `No matches found`. The three
+test files named by the order (`test_mechanical_conflict_2704.py`, `test_preexisting_merge_2704.py`,
+`test_unreadable_declaration_2704.py`), run once after the last restore (`-q -p no:cacheprovider -n auto -rs`, no `-k`):
 ```
-........................................................................ [ 68%]
-.................................                                        [100%]
-105 passed in 24.16s
+........................................................................ [ 46%]
+.......................................ss...s........................... [ 92%]
+............                                                             [100%]
+SKIPPED [1] plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1083: claude write sandbox: /proc here lists another pid namespace than this process's own
+SKIPPED [1] plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1080: claude write sandbox: ps cannot answer here
+SKIPPED [1] plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1116: claude write sandbox: /proc here lists another pid namespace than this process's own
+153 passed, 3 skipped in 17.75s
 ```
-After that run, only the `# axis:` comments in the two production files were edited (each now cites this record, and
-`_run_command` gained the E-res-cmdfail comment); no code line changed. The new file and the three pinned test files together,
-run once after those comment edits (`-q -p no:cacheprovider -n auto`): `247 passed in 36.03s`.
+After that run no production line was edited (the five neutralizations had all been restored before it, and the only later change is
+this record).
