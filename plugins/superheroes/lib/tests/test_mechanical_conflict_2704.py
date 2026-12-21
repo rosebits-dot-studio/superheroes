@@ -668,13 +668,16 @@ def test_a_worker_still_holding_the_output_at_the_deadline_refuses_and_is_stoppe
     assert not os.path.exists(late)
 
 
-def test_the_recipe_wait_needs_no_platform_specific_wait_call(tmp_path, monkeypatch):
-    # macOS has no os.waitid; the runner waits through Popen alone, so a missing waitid changes nothing
+def test_a_platform_with_no_non_reaping_wait_refuses_every_command_as_unable_to_tell(tmp_path, monkeypatch):
+    # with neither waitid nor kqueue the leader is reaped by Popen.wait, so no listing holds it: fail closed
     monkeypatch.delattr(os, "waitid", raising=False)
+    monkeypatch.delattr(MC.select, "kqueue", raising=False)
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
     got = world.resolve()
-    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None
 
 
 def test_the_group_signal_of_a_timed_out_command_is_sent_before_the_leader_is_reaped(tmp_path, monkeypatch):
@@ -1109,6 +1112,75 @@ def test_fix_row_8_a_leftover_check_that_cannot_be_made_counts_the_command_as_fa
     assert got["reason"] == MC.REASON_COMMAND_FAILED, got
     assert "could not tell whether it left a process running" in got["detail"], got
     assert got["commit"] is None and got["scratchRemoved"] is True
+
+
+def foreign_proc_world(tmp_path, monkeypatch, ps_rows):
+    """A resolution world whose ``/proc`` lists another pid namespace (no row for the leader) and whose ``ps`` answers
+    ``ps_rows(leader)`` (None: it cannot answer). The leader's pid is read off the last ``Popen`` the runner made."""
+    pids = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            pids.append(self.pid)
+
+    monkeypatch.setattr(MC.subprocess, "Popen", Spy)
+    monkeypatch.setattr(MC, "_read_proc", lambda: [(pids[-1] + 100000, "S", pids[-1] + 100000)])
+    monkeypatch.setattr(MC, "_read_ps", lambda: None if ps_rows is None else ps_rows(pids[-1]))
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    return world
+
+
+def test_a_foreign_proc_listing_and_no_ps_refuses_could_not_tell(tmp_path, monkeypatch):
+    world = foreign_proc_world(tmp_path, monkeypatch, None)
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None and got["scratchRemoved"] is True
+
+
+def test_a_foreign_proc_listing_and_a_foreign_ps_listing_refuses_could_not_tell(tmp_path, monkeypatch):
+    world = foreign_proc_world(tmp_path, monkeypatch, lambda leader: [(leader + 200000, "S", leader + 200000)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_foreign_proc_listing_falls_back_to_a_ps_listing_that_holds_the_leader(tmp_path, monkeypatch):
+    world = foreign_proc_world(tmp_path, monkeypatch, lambda leader: [(leader, "Z", leader)])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
+def test_a_foreign_proc_listing_and_a_ps_listing_with_a_live_group_member_refuses_and_stops_the_group(
+        tmp_path, monkeypatch):
+    stopped = []
+    real_kill = MC._kill_group
+    monkeypatch.setattr(MC, "_kill_group", lambda pgid: (stopped.append(pgid), real_kill(pgid))[1])
+    world = foreign_proc_world(
+        tmp_path, monkeypatch, lambda leader: [(leader, "Z", leader), (leader + 1, "S", leader)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "left a process running" in got["detail"] and "could not tell" not in got["detail"], got
+    assert got["commit"] is None and len(stopped) == 1
+
+
+def test_group_survivors_trusts_a_listing_only_when_it_holds_the_leader(monkeypatch):
+    ours = [(10, "Z", 10), (11, "S", 10), (12, "S", 10), (13, "Z", 10), (14, "S", 99)]
+    foreign = [(500, "S", 10), (501, "S", 10)]
+    monkeypatch.setattr(MC, "_read_proc", lambda: foreign)
+    monkeypatch.setattr(MC, "_read_ps", lambda: foreign)
+    assert MC._group_survivors(10, 10) is None
+    monkeypatch.setattr(MC, "_read_ps", lambda: ours)
+    assert MC._group_survivors(10, 10) == [11, 12]
+    monkeypatch.setattr(MC, "_read_proc", lambda: [(10, "Z", 10)])
+    monkeypatch.setattr(MC, "_read_ps", lambda: pytest.fail("ps is not asked when /proc holds the leader"))
+    assert MC._group_survivors(10, 10) == []
+    monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    monkeypatch.setattr(MC, "_read_ps", lambda: None)
+    assert MC._group_survivors(10, 10) is None
 
 
 def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader_or_a_zombie(tmp_path):

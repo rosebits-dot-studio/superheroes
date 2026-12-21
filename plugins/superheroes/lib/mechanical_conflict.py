@@ -190,7 +190,8 @@ def _leader_exited(proc, timeout):
 
     An unreaped leader keeps its pid, and so the group id, out of the kernel's hands, so a group signal sent
     afterwards reaches only this command's group. Linux answers through ``waitid`` with ``WNOWAIT``, macOS and
-    the BSDs through a kqueue exit event; a platform with neither falls back to ``Popen.wait``, which reaps."""
+    the BSDs through a kqueue exit event; a platform with neither falls back to ``Popen.wait``, which reaps.
+    There no listing holds the leader, so every command refuses "could not tell": the intended fail-closed answer."""
     deadline = time.monotonic() + timeout
     if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
         while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
@@ -251,12 +252,13 @@ def _read_ps():
 
 
 def _group_survivors(pgid, leader):
-    """Sorted pids other than ``leader`` in group ``pgid`` that are not zombies; None when neither reader answers."""
-    rows = _read_proc()
-    rows = _read_ps() if rows is None else rows
-    if not rows:
-        return None
-    return sorted(pid for pid, state, pgrp in rows if pgrp == pgid and pid != leader and state != "Z")
+    """Sorted non-zombie pids but ``leader`` in group ``pgid``; None when no listing is trusted (one that does not hold the unreaped ``leader`` is not this process's own)."""
+    for read in (_read_proc, _read_ps):
+        rows = read()
+        # axis: E-res-own-listing a listing is trusted only when it holds the leader, so another pid namespace is not read as "no survivors" — see bite-proof record i2704_mechanical_conflict
+        if rows is not None and any(row[0] == leader for row in rows):
+            return sorted(pid for pid, state, pgrp in rows if pgrp == pgid and pid != leader and state != "Z")
+    return None
 
 
 def _run_command(worktree, command, timeout):

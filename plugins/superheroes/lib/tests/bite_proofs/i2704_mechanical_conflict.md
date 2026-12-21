@@ -286,8 +286,9 @@ worker or interrupted or platform"`.
 - (E-res-interrupt) `stop()` in the `except BaseException:` branch; a Ctrl-C during the wait stops the group before the
   interruption goes on.
 
-The test `test_the_recipe_wait_needs_no_platform_specific_wait_call` removes `os.waitid` and is green; it has no neutralization
-of its own, since the runner no longer names that call.
+The test formerly named `test_the_recipe_wait_needs_no_platform_specific_wait_call` removed `os.waitid` and was green; since
+L1-fix-2 it is `test_a_platform_with_no_non_reaping_wait_refuses_every_command_as_unable_to_tell` and expects the refusal "could
+not tell whether it left a process running" (see E-res-own-listing).
 
 **neutralizations:** the timeout branch's `stop()` and the interrupt branch's `stop()` each became `pass  # NEUTRALIZED stop()`;
 `reader.join(max(deadline - time.monotonic(), 0))` became `reader.join(0)  # NEUTRALIZED` and `if reader.is_alive():` became
@@ -602,6 +603,67 @@ context):
 513-
 514-
 515-def _emit(payload):
+```
+
+## E-res-own-listing: a process listing is trusted only when it holds the leader (L1-fix-2)
+
+**guarded element:** `_group_survivors`, `if rows is not None and any(row[0] == leader for row in rows):` (the `# axis:
+E-res-own-listing` line sits above it). **Axis:** a listing that does not hold the still-unreaped leader is not this process's own
+(`/proc` of another pid namespace, answering `[]` for a live child); it is not trusted: `/proc` is tried, then `ps`, and when
+neither holds the leader the answer is None ("could not tell whether it left a process running", the command refuses). The
+leader is unreaped on the `waitid`/`WNOWAIT` and kqueue paths of `_leader_exited`; on its last fallback `Popen.wait` reaps it, so
+no listing holds it and every command refuses (the advisor's ruling: a leftover check that cannot be made counts as a failure).
+
+**neutralization:** `        if rows is not None and any(row[0] == leader for row in rows):` became
+`        if rows is not None:  # NEUTRALIZED` (the leader-presence condition dropped).
+
+**raw red** (`-k "foreign_proc or trusts_a_listing or non_reaping"`, `--tb=line`; the `warning: The UV_NATIVE_TLS` line, the
+`bringing up nodes...` lines, the `=== FAILURES ===` banner and the `[gw…] linux` lines dropped; the test-file path shortened to
+`...`):
+```
+FFFF.F                                                                   [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert None == 'command-failed'
+.../test_mechanical_conflict_2704.py:1138: AssertionError
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert None == 'command-failed'
+.../test_mechanical_conflict_2704.py:1146: AssertionError
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert None == 'command-failed'
+.../test_mechanical_conflict_2704.py:678: AssertionError
+E   assert [500, 501] is None
+.../test_mechanical_conflict_2704.py:1175: assert [500, 501] is None
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert None == 'command-failed'
+.../test_mechanical_conflict_2704.py:1165: AssertionError
+FAILED ...::test_a_foreign_proc_listing_and_no_ps_refuses_could_not_tell
+FAILED ...::test_a_foreign_proc_listing_and_a_foreign_ps_listing_refuses_could_not_tell
+FAILED ...::test_a_platform_with_no_non_reaping_wait_refuses_every_command_as_unable_to_tell
+FAILED ...::test_group_survivors_trusts_a_listing_only_when_it_holds_the_leader
+FAILED ...::test_a_foreign_proc_listing_and_a_ps_listing_with_a_live_group_member_refuses_and_stops_the_group
+5 failed, 1 passed in 3.84s
+```
+With the condition off, a foreign `/proc` listing answered "no survivors" and the resolution committed (tests 1, the foreign-ps
+case, and the reaping-fallback test, which in this sandbox reads the real foreign `/proc`), and with a live group member in the
+`ps` listing the foreign `/proc` answer won and the refusal "left a process running" did not happen (test 3); the unit test saw
+`[500, 501]` for a listing that held no leader. The one pass is the case where `ps` holds the leader and no other member
+(`test_a_foreign_proc_listing_falls_back_to_a_ps_listing_that_holds_the_leader`): a committed resolution is also what the
+neutralized code does there, so that test does not discriminate this element; it guards the `ps` fallback going through.
+
+**restore:** the inverse edit. **restore receipt**, quoted back (`Grep` after the edit, three lines before and two after):
+```
+256-    for read in (_read_proc, _read_ps):
+257-        rows = read()
+258-        # axis: E-res-own-listing a listing is trusted only when it holds the leader, so another pid namespace is not read as "no survivors" — see bite-proof record i2704_mechanical_conflict
+259:        if rows is not None and any(row[0] == leader for row in rows):
+260-            return sorted(pid for pid, state, pgrp in rows if pgrp == pgid and pid != leader and state != "Z")
+261-    return None
+```
+
+**raw green** (same command, same dropped lines):
+```
+......                                                                   [100%]
+6 passed in 4.17s
 ```
 
 ## After the last restore
