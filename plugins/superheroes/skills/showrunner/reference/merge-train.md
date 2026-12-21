@@ -4,6 +4,7 @@
 - [A merge train's "green" includes post-merge `main` CI](#a-merge-trains-green-includes-post-merge-main-ci)
 - [Union fixes ride the last *open* PR, disclosed](#union-fixes-ride-the-last-open-pr-disclosed)
 - [A PR that conflicts with its base goes back to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder)
+- [A mechanical conflict the advisor resolves itself](#a-mechanical-conflict-the-advisor-resolves-itself)
 - [Merging a stack](#merging-a-stack)
 - [Merging a spec PR](#merging-a-spec-pr)
 - [Selecting the run to watch](#selecting-the-run-to-watch)
@@ -103,7 +104,9 @@ layer of a stack, conflicts with its base, or bringing it current meets a confli
 its builder, who makes the merge commit, pushes it and hands back. The vet judges the builder's
 conflict fix first; a scoped returning review of the merge runs only when the vet calls the fix
 material, or when the head-coverage check answers `needs-review` for another reason. The advisor
-never commits a conflict resolution itself, and no subagent commits one under its recipe.
+never commits a conflict resolution itself, and no subagent commits one under its recipe, except a
+conflict whose every file is declared mechanical, which [A mechanical conflict the advisor resolves
+itself](#a-mechanical-conflict-the-advisor-resolves-itself) says how to resolve.
 
 **Why.** The vet must be independent of whoever made the fix, and it must not judge a fix it made.
 A resolution the advisor commits is a fix by the seat that vets, so it has no independent judge,
@@ -130,6 +133,52 @@ fresh vet of its new head, which judges the conflict fix first. The builder runs
 review of the merge, as its charter's post-handback loop grades it, only when the vet calls the fix
 material or the head-coverage check answers `needs-review` for another reason. This rule leaves unchanged the red train's craft fix and a union fix riding the
 last open PR (§ Union fixes ride the last *open* PR, disclosed).
+
+## A mechanical conflict the advisor resolves itself
+
+**The exception.** When bringing a PR or a stack layer current meets a conflict, and every
+conflicting file matches an entry of the project's declared mechanical files, the advisor resolves
+the conflict itself, or a helper does under the recipe below. The declaration is configuration item
+24 (`mechanicalFiles`). Each entry is a path pattern with a rule and a command. A `generator` entry
+names a file that its command rewrites from its sources. A `ledger` entry names an append-only
+record: the resolution takes the base's side of the file, then runs the entry's regenerate or
+re-measure command, which adds this PR's lines. The exception is all or nothing: one conflicting
+file outside the declared list sends the whole PR back to its builder, as [A PR that conflicts with
+its base goes back to its
+builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder) says. A project that declares
+nothing has no exception.
+
+**Why it is safe.** A declared file's correct content is reproduced by a machine, so no judgement
+is left for an independent vet to make. The head-coverage check reruns the same commands on the
+merge and covers it only when they reproduce the committed tree exactly.
+
+**The recipe.**
+
+1. Make a throwaway worktree, detached at the PR's head, from the advisor's own checkout:
+   `git -C <checkout> worktree add --detach <dir> <PR head sha>`. The base is the base branch's tip;
+   for a stack layer, it is the layer below's head.
+2. Run `python3 -B <plugin root>/lib/mechanical_conflict.py resolve --worktree <dir> --head <PR head sha> --base <base sha> --declarations-from <checkout>`.
+   `--declarations-from` is the advisor's own checkout, never the PR's, so a PR cannot declare its
+   own files mechanical.
+3. On `committed`, push that commit to the PR's branch plainly:
+   `git -C <dir> push origin HEAD:<branch>`. Never force-push. On `refused`, nothing was committed:
+   the PR goes back to its builder as [A PR that conflicts with its base goes back to its
+   builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder) says, and the send-back
+   names the result's `reason` and, for `undeclared-files`, the files in `undeclared`.
+4. Remove the throwaway worktree: `git -C <checkout> worktree remove --force <dir>`.
+5. Read the moved head as any moved head is read: item 6 of [Merging a
+   stack](#merging-a-stack) for a layer, the *The checks ran on the final commit* row of
+   `vet-receipt.md` for a single PR. Add `--mechanical` to the coverage check and to the carry
+   check.
+
+**When the merge proceeds.** Only inside the existing merge word, with CI green on the exact pushed
+head and an outcome of `READY`. Any answer other than `proven` with why token `proven-mechanical`
+sends the PR back to its builder. The vet never clears a `judgement` on a merge the advisor made, a
+`conflict-fix` judgement included.
+
+**A helper.** A helper runs the recipe under the three conditions of duty 6 in
+`skills/showrunner/SKILL.md`. It hands back the push, which is a gated step, and every refusal, and
+it never improvises.
 
 ## Merging a stack
 
@@ -405,8 +454,9 @@ against a stack **number** can act on a pull request the owner never saw. Nothin
    (2) **Coverage check, for every removed layer.** Run the head-coverage check and `outcome` on its
    new head, with its new base's tip as `--base`, as item 6 says. A layer GitHub left conflicting goes
    back to its builder for a bring-current merge (item 6; [A PR that conflicts with its base goes back
-   to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder)) and then takes this
-   check.
+   to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder)), unless every
+   conflicting file is declared mechanical ([A mechanical conflict the advisor resolves
+   itself](#a-mechanical-conflict-the-advisor-resolves-itself)), and then takes this check.
    That merge puts a merge commit back into the layer, and the base still has its queue, so the
    remaining layers go through item 4 (a) to (f) again, as a whole, before step 3;
    the heads that straightening proves are the ones steps 3 to 7 use.

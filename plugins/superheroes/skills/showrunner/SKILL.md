@@ -573,12 +573,14 @@ above).
    builder's conflict fix first; a scoped returning review of the merge runs only when the vet calls
    the fix material, or when the head-coverage check answers `needs-review` for another reason. The
    advisor never commits a conflict resolution itself, and no subagent commits one under its
-   recipe. How it goes back on each kind of lane, and why:
+   recipe, except a conflict whose every file the project declares mechanical, resolved as
+   [merge-train.md](${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/merge-train.md) § A mechanical
+   conflict the advisor resolves itself says. How it goes back on each kind of lane, and why:
    [merge-train.md](${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/merge-train.md) § A PR that
    conflicts with its base goes back to its builder.
    **Issuing the merge command is yours alone.** No subagent issues it. The mechanical duties
-   around it (sequencing, a branch-update that meets no conflict, waiting for CI green on the
-   recorded head, and post-merge hygiene) may be handed to a subagent under the three conditions
+   around it (sequencing, a branch-update that meets no conflict, a mechanical conflict's recipe,
+   waiting for CI green on the recorded head, and post-merge hygiene) may be handed to a subagent under the three conditions
    below. A merge train's "green" includes post-merge `main` CI
    ([merge-train.md](${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/merge-train.md) § A merge
    train's "green" says when a merge is reported done without waiting for that run), and union

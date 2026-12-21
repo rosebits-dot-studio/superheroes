@@ -293,6 +293,30 @@ action that owns it, leaving the rest of the calibration untouched:
   was saved. A review session reads the setting once, when it starts, so a change reaches the next
   review, never one already running.
 
+- **Declare mechanical files (item 24)** → write only item 24, a JSON list. Unset by default: a
+  project that sets nothing has no exception, and every conflicting PR goes back to its builder.
+  Each entry is an object with exactly three keys. `pattern` is a repo-relative glob (Python
+  `fnmatch`, matched against the path from the repository root, `*` also crosses `/`; not absolute,
+  not starting with `./`, no backslash). `rule` is `generator` or `ledger`. `command` is one line,
+  run without a shell. A `generator` file is rewritten from its sources by the command. A `ledger`
+  file is an append-only record: the resolution takes the base's side, then the command regenerates
+  or re-measures it and adds the PR's lines. When every file of a conflict matches an entry, the
+  advisor resolves the conflict itself, as `skills/showrunner/reference/merge-train.md` § A
+  mechanical conflict the advisor resolves itself says.
+
+  ```bash
+  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
+  python3 -B "$ROOT_DIR/lib/project_config.py" set --item mechanicalFiles --cwd . <<'SUPERHEROES_ANSWER'
+  [{"pattern": "docs/reference/*.md", "rule": "generator", "command": "python3 -B scripts/build_docs.py"}]
+  SUPERHEROES_ANSWER
+  ```
+
+  Read the result the same way as the `stackingTool` write above: only `written` or `noop` means it
+  was saved, and `refused` names a `reason` beginning `mechanical-files-` for a value that is not a
+  list of entries of that shape. Store `[]` to turn the exception off. The commands run in the
+  advisor's throwaway worktree and again in the vet's head-coverage check, so each must give the same
+  output every time and touch only the files its entry declares.
+
 - **Item 13 after the move into Canon** → once item 13 points to Canon, it holds no value of its
   own, and `set --item materialConsequenceLine` is refused with `material-line-in-canon`. Record a
   new example of what counts as a material consequence in Canon as a standing ruling, by

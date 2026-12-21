@@ -351,7 +351,10 @@ carries the earlier review, and any finding still open is re-checked against the
 finding comes from the lower layer's code. After handback, a catch-up that fixes a code conflict on a
 layer already handed back (a send-back) is judged by the vet first, as
 `skills/showrunner/reference/merge-train.md` § A PR that conflicts with its base goes back to its
-builder says, and its returning review runs only when the vet calls the fix material. The handback check (`lib/vet_slot.py handback --pr <n>
+builder says, and its returning review runs only when the vet calls the fix material. A conflict whose
+every file is declared mechanical is resolved by the advisor instead
+(`skills/showrunner/reference/merge-train.md` § A mechanical conflict the advisor resolves itself).
+The handback check (`lib/vet_slot.py handback --pr <n>
 --repo <owner/name>`) refuses `stack-not-caught-up` until the layer's pushed head holds the lower
 layer's current head. The tax it removes is per-layer re-review on bring-currents whose content did not change.
 

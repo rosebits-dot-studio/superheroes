@@ -257,11 +257,15 @@ conflicts and authors nothing — carries **no** review expectation; re-panellin
 branch cannot win. A post-handback commit that **authors content** — an advisor integration
 fold — keeps the union-fix **micro floor** in
 `skills/showrunner/reference/merge-train.md`: one reviewer outside every maker's family on the final head, whose reading the
-review record shows. A conflict resolution is never the advisor's: the PR goes back to its builder,
-who makes the merge commit and hands back. The vet judges the conflict fix first, and a scoped
-returning review of the merge runs only when the vet calls the fix material or the head-coverage
-check answers `needs-review` for another reason (`skills/showrunner/reference/merge-train.md` § A PR
-that conflicts with its base goes back to its builder).
+review record shows. A conflict resolution is never the advisor's, except a mechanical one
+(`skills/showrunner/reference/merge-train.md` § A mechanical conflict the advisor resolves itself).
+Any other conflict goes back to its builder, who makes the merge commit and hands back. The vet judges the
+conflict fix first, and a scoped returning review of the merge runs only when the vet calls the fix
+material or the head-coverage check answers `needs-review` for another reason
+(`skills/showrunner/reference/merge-train.md` § A PR that conflicts with its base goes back to its
+builder). A mechanical resolution that the head-coverage check reads `proven-mechanical` carries the
+earlier review, because a machine reproduces its content. Any other content the advisor authors keeps
+the micro floor stated just before.
 
 ## The driver mandate — the review record
 
