@@ -11,8 +11,10 @@ One test per row of the order, and the fail-closed edges:
 M7: a declared-only resolution reads proven (proven-mechanical), two bring-currents too, and a ledger rule too;
 M4: an extra undeclared changed file, or an undeclared conflicting path, reads ``undeclared``;
 M5: a declared file whose bytes are not its generator's output reads ``not-reproduced``; a generator that skips an
-existing file reads ``not-reproduced`` (the replay seeds git's conflicted text); a failing command reads
-``command-failed``; a command that moves HEAD reads ``head-moved``; the throwaway worktree is always removed;
+existing file reads ``command-failed``, whether the merge holds a hand resolution or git's own conflicted text (the replay
+seeds each path from its side and refuses a file the commands left as seeded or holding a conflict marker); a failing
+command reads ``command-failed``; a command that moves HEAD reads ``head-moved``; the throwaway worktree is removed, and a
+removal git refuses leaves the scratch and its registration where they are and says so (``mechanical.scratchLeft``);
 M3: a plain commit, a merge of a side branch and a merge built on an older commit read ``not-a-bring-current``;
 M6: nothing declared, or a malformed declaration, reads the declaration's reason;
 M1: without the flag the result is today's, key for key;
@@ -23,7 +25,6 @@ Bite-proof record: i2704_head_coverage_mechanical
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -134,6 +135,9 @@ class Scene:
     def resolve(self, base=None):
         got = MC.resolve(self.repo.root, self.tip(), base or self.base, self.repo.root)
         assert got["outcome"] == "committed", got
+        # the resolver never moves the caller's branch: ``pr`` is moved to its commit here, by a fast-forward only
+        self.repo.git("merge", "--ff-only", got["commit"])
+        assert self.tip() == got["commit"]
         return got["commit"]
 
     def start_merge(self):
@@ -216,7 +220,7 @@ def test_row_1_a_declared_only_resolution_reads_proven_mechanical(tmp_path):
     assert got["why"][0].startswith("proven-mechanical: ") and "1 merge(s)" in got["why"][0]
     assert "2 declared path(s)" in got["why"][0]
     assert got["mechanical"] == {"used": True, "reason": None, "merges": [head], "entries": [GENERATOR, LEDGER],
-                                 "paths": [LEDGER_FILE, GEN_FILE]}
+                                 "paths": [LEDGER_FILE, GEN_FILE], "scratchLeft": None}
     assert HC.outcome(got["answer"], "green") == {"outcome": "READY", "why": "covered", "review": "none", "sheet": "none"}
     assert s.tip() == head and s.repo.git("status", "--porcelain") == ""
 
@@ -285,14 +289,37 @@ def test_row_3_the_same_scene_with_the_generators_own_output_reads_proven(tmp_pa
 # --- row 4 (M5): a generator that skips an existing file ---------------------------------------------------------------------
 
 
-def test_row_4_a_generator_that_skips_an_existing_file_reads_not_reproduced_because_the_replay_seeds_gits_text(tmp_path):
+LEFT_AS_SEEDED = "left it as it was seeded"
+
+
+def test_row_4_a_generator_that_skips_an_existing_file_reads_command_failed_because_the_replay_leaves_it_as_seeded(tmp_path):
     skipping = {"pattern": GEN_FILE, "rule": "generator", "command": "%s tools/skip.py" % PY}
     s = gen_scene(tmp_path, entries=(skipping,))
     head = s.hand_merge({GEN_FILE: GEN_RESOLVED})
-    got = refused(s, head, "not-reproduced")
-    assert got["mechanical"]["differs"] == [GEN_FILE]
+    got = refused(s, head, "command-failed")
+    assert LEFT_AS_SEEDED in got["mechanical"]["detail"], got
     s.declare([GENERATOR])
     assert s.check(head)["answer"] == "proven"
+
+
+@pytest.mark.parametrize("command", ["%s tools/skip.py" % PY, "true"], ids=["skip-script", "true"])
+def test_row_4_a_merge_that_committed_gits_conflict_block_is_refused_by_the_proof_and_by_the_resolver(
+        tmp_path, monkeypatch, command):
+    # this test's point is not the leftover-process check, so that check is told there is none
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    s = gen_scene(tmp_path, entries=({"pattern": GEN_FILE, "rule": "generator", "command": command},))
+    before = s.tip()
+    # the merge the old resolver made: git's own merge, then add -A and a commit; no byte is typed by hand
+    head = s.hand_merge({})
+    committed = s.repo.git("cat-file", "blob", "%s:%s" % (head, GEN_FILE))
+    assert "<<<<<<<" in committed and "=======" in committed and ">>>>>>>" in committed, committed
+    got = refused(s, head, "command-failed")
+    assert LEFT_AS_SEEDED in got["mechanical"]["detail"], got
+    assert got["mechanical"]["used"] is False and got["mechanical"]["merges"] == [], got
+    refusal = MC.resolve(s.repo.root, before, s.base, s.repo.root)
+    assert refusal["outcome"] == "refused" and refusal["reason"] == "command-failed" and refusal["commit"] is None, refusal
+    assert LEFT_AS_SEEDED in refusal["detail"], refusal
+    assert s.tip() == head and s.repo.git("status", "--porcelain") == ""
 
 
 # --- row 5 (M3): a plain commit -----------------------------------------------------------------------------------------------
@@ -550,20 +577,96 @@ def test_every_failed_git_read_of_the_proof_leaves_the_answer_as_it_was(tmp_path
     tampered(monkeypatch, predicate, code, text)
     got = refused(s, head, "git-failed")
     assert got["mechanical"]["merges"] == [] and got["mechanical"]["paths"] == []
+    assert got["mechanical"]["scratchLeft"] is None, got
     assert len(s.worktrees()) == 1
 
 
-def test_a_worktree_removal_that_fails_never_changes_the_answer_and_nothing_is_left_behind(tmp_path, monkeypatch):
-    s = both_scene(tmp_path)
-    head = s.resolve()
+def _registrations(s):
+    """The names under ``.git/worktrees`` (git's records of the repository's linked worktrees)."""
+    admin = os.path.join(s.repo.root, ".git", "worktrees")
+    return set(os.listdir(admin)) if os.path.isdir(admin) else set()
+
+
+def _drop_left_behind(s, scratch):
+    """The scratch a failed removal left: git's own removal of the checkout, then its empty parent."""
+    subprocess.run(["git", "-C", s.repo.root, "worktree", "remove", "--force", os.path.join(scratch, os.path.basename(scratch))],
+                   capture_output=True, text=True)
+    if os.path.isdir(scratch):
+        os.rmdir(scratch)
+
+
+@pytest.mark.parametrize("wrong", [False, True], ids=["proves", "refuses"])
+def test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so(tmp_path, monkeypatch, wrong):
+    # the replay runs real commands; this test's point is not the leftover-process check
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    s = gen_scene(tmp_path)
+    head = s.hand_merge({GEN_FILE: "first=a-pr last=WRONG\n" if wrong else GEN_RESOLVED})
+    works = s.check(head)
+    assert (works["answer"] == "proven") is (not wrong), works
+    assert works["mechanical"]["used"] is (not wrong) and works["mechanical"]["scratchLeft"] is None, works
+    before = _registrations(s)
+    made, calls = [], []
+    real_mkdtemp = tempfile.mkdtemp
+    make = R.production_git
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                calls.append(list(argv))
+                return 1, ""
+            return real(argv)
+        return run
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(HC.tempfile, "mkdtemp", lambda *a, **k: made.append(real_mkdtemp(*a, **k)) or made[-1])
+            patch.setattr(R, "production_git", production_git)
+            got = s.check(head)
+        left = got["mechanical"]["scratchLeft"]
+        # the answer is the answer with the removal working: only the state's scratchLeft differs
+        assert {k: v for k, v in got.items() if k != "mechanical"} == {k: v for k, v in works.items() if k != "mechanical"}
+        assert got["mechanical"] == {**works["mechanical"], "scratchLeft": left}, got
+        # git was asked twice, for the worktree the replay checked out (the child of the scratch directory)
+        assert len(made) == 1 and len(calls) == 2 and calls[0] == calls[1], (made, calls)
+        assert left == calls[0][-1] == os.path.join(made[0], os.path.basename(made[0])), (left, made)
+        assert os.path.isdir(left)
+        # git still names it, and no registration was deleted: the only new one is this worktree's own
+        assert os.path.realpath(left) in [os.path.realpath(line[len("worktree "):]) for line in s.worktrees()], s.worktrees()
+        after = _registrations(s)
+        assert before <= after and after - before == {os.path.basename(left)}, (before, after)
+    finally:
+        for scratch in made:
+            _drop_left_behind(s, scratch)
+    assert not os.path.exists(made[0]) and len(s.worktrees()) == 1
+
+
+@pytest.mark.parametrize("add_fails", [False, True], ids=["after-a-removal", "after-a-failed-add"])
+def test_a_scratch_directory_that_cannot_be_removed_is_named_in_the_state(tmp_path, monkeypatch, add_fails):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    s = gen_scene(tmp_path)
+    head = s.hand_merge({GEN_FILE: GEN_RESOLVED})
     made = []
-    real = tempfile.mkdtemp
-    monkeypatch.setattr(HC.tempfile, "mkdtemp", lambda *a, **k: made.append(real(*a, **k)) or made[-1])
-    tampered(monkeypatch, lambda a: a[:2] == ["worktree", "remove"], 128, "")
-    got = s.check(head)
-    assert got["answer"] == "proven" and got["mechanical"]["used"] is True
-    assert len(made) == 1 and not os.path.exists(made[0])
-    assert len(s.worktrees()) == 1
+    real_mkdtemp, real_rmdir = tempfile.mkdtemp, os.rmdir
+
+    def rmdir(path, *args, **kwargs):
+        if path in made:
+            raise OSError("planted: the scratch directory cannot be removed")
+        return real_rmdir(path, *args, **kwargs)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(HC.tempfile, "mkdtemp", lambda *a, **k: made.append(real_mkdtemp(*a, **k)) or made[-1])
+            patch.setattr(os, "rmdir", rmdir)
+            if add_fails:
+                tampered(patch, lambda a: a[:2] == ["worktree", "add"], 128, "")
+            got = s.check(head)
+        assert len(made) == 1 and got["mechanical"]["scratchLeft"] == made[0], (got, made)
+        assert os.path.isdir(made[0]) and len(s.worktrees()) == 1
+        assert got["mechanical"]["used"] is (not add_fails), got
+        assert (got["answer"] == "proven") is (not add_fails), got
+    finally:
+        for scratch in made:
+            _drop_left_behind(s, scratch)
 
 
 # --- row 12 (M5): cleanup ----------------------------------------------------------------------------------------------------------
@@ -669,17 +772,18 @@ def test_an_undeclared_gitlink_hidden_by_ignore_submodules_reads_undeclared(tmp_
 
 
 def test_an_ignored_cache_one_replay_wrote_never_feeds_the_next(tmp_path):
+    # the resolver writes its cache in its own scratch worktree, never in the caller's checkout, so this test removes nothing
+    # there and asserts on the replay's side only: the check's replay writes the cache for the first merge and must not
+    # read it for the second
     s = gen_scene(tmp_path, entries=(CACHED,), fork={"tools/cache.py": CACHE_SCRIPT, ".gitignore": "gen.cache\n"})
-    cache = os.path.join(s.repo.root, "gen.cache")
     first = s.resolve()
-    os.remove(cache)
+    assert not os.path.exists(os.path.join(s.repo.root, "gen.cache"))
     s.repo.git("checkout", "-q", "main")
     s.repo.write(SRC_FILE, SRC.replace("g\n", "g-main2\n"))
     s.repo.write(GEN_FILE, "first=a last=g-main2\n")
     second_base = s.repo.commit("base moves again")
     s.repo.git("checkout", "-q", "pr")
     second = s.resolve(base=second_base)
-    os.remove(cache)
     s.base = second_base
     assert s.repo.git("show", "%s:%s" % (second, GEN_FILE)) == "first=a-pr last=g-main2"
     got = s.check(second)
@@ -701,91 +805,21 @@ def test_an_ignored_nested_repository_cache_never_feeds_the_next_replay(tmp_path
     # the cache lives in an ignored directory that is its own git repository, which a single-force clean leaves in place
     nested = {"pattern": GEN_FILE, "rule": "generator", "command": "%s tools/nested.py" % PY}
     s = gen_scene(tmp_path, entries=(nested,), fork={"tools/nested.py": NESTED_CACHE_SCRIPT, ".gitignore": "cache/\n"})
-    cache = os.path.join(s.repo.root, "cache")
+    # as above: the resolver's cache lives in its own scratch worktree, so nothing is removed in the caller's checkout and
+    # the assertion is on the replay's side only
     first = s.resolve()
-    shutil.rmtree(cache)
+    assert not os.path.exists(os.path.join(s.repo.root, "cache"))
     s.repo.git("checkout", "-q", "main")
     s.repo.write(SRC_FILE, SRC.replace("g\n", "g-main2\n"))
     s.repo.write(GEN_FILE, "first=a last=g-main2\n")
     second_base = s.repo.commit("base moves again")
     s.repo.git("checkout", "-q", "pr")
     second = s.resolve(base=second_base)
-    shutil.rmtree(cache)
     s.base = second_base
     assert s.repo.git("show", "%s:%s" % (second, GEN_FILE)) == "first=a-pr last=g-main2"
     got = s.check(second)
     assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
     assert got["mechanical"]["merges"] == [first, second], got
-
-
-def test_a_registration_is_deleted_only_while_it_still_names_the_replay_checkout(tmp_path):
-    admin = tmp_path / "worktrees" / "reg"
-    admin.mkdir(parents=True)
-    mine = tmp_path / "scratch" / "mine"
-    mine.mkdir(parents=True)
-    (admin / "gitdir").write_bytes(os.fsencode(os.path.join(str(mine), ".git")) + b"\n")
-    assert HC._registration_owned_by(str(admin), str(mine)) is True
-    (admin / "gitdir").write_bytes(os.fsencode(os.path.join(str(tmp_path), "someone-else", ".git")) + b"\n")
-    assert HC._registration_owned_by(str(admin), str(mine)) is False
-
-
-def test_a_failed_removal_leaves_a_registration_another_checkout_took_over(tmp_path, monkeypatch):
-    s = both_scene(tmp_path)
-    head = s.resolve()
-    taken = []
-    make = R.production_git
-
-    def production_git(path):
-        real = make(path)
-
-        def run(argv):
-            if list(argv[:2]) == ["worktree", "remove"]:
-                # another checkout takes the registration over before the fallback runs
-                replay = argv[-1]
-                admin = HC._worktree_admin(replay)
-                with open(os.path.join(admin, "gitdir"), "w", encoding="utf-8") as fh:
-                    fh.write(os.path.join(str(tmp_path), "another", ".git") + "\n")
-                taken.append(admin)
-                return 128, ""
-            return real(argv)
-        return run
-    monkeypatch.setattr(R, "production_git", production_git)
-    got = s.check(head)
-    assert got["answer"] == "proven", got
-    # git's removal is tried twice, both refused here
-    assert len(taken) == 2 and len(set(taken)) == 1 and os.path.isdir(taken[0]), taken
-    assert os.path.basename(taken[0]) != "worktree"
-
-
-def test_a_registration_taken_over_after_the_checkout_is_deleted_is_left_in_place(tmp_path, monkeypatch):
-    s = both_scene(tmp_path)
-    head = s.resolve()
-    seen = {}
-    make = R.production_git
-    real_rmtree = shutil.rmtree
-
-    def production_git(path):
-        real = make(path)
-
-        def run(argv):
-            if list(argv[:2]) == ["worktree", "remove"]:
-                seen["admin"] = HC._worktree_admin(argv[-1])
-                seen["scratch"] = os.path.dirname(argv[-1])
-                return 128, ""
-            return real(argv)
-        return run
-
-    def rmtree(path, *args, **kwargs):
-        real_rmtree(path, *args, **kwargs)
-        if path == seen.get("scratch"):
-            # the checkout is gone; another checkout takes the freed registration over at once
-            with open(os.path.join(seen["admin"], "gitdir"), "w", encoding="utf-8") as fh:
-                fh.write(os.path.join(str(tmp_path), "another", ".git") + "\n")
-    monkeypatch.setattr(R, "production_git", production_git)
-    monkeypatch.setattr(HC.shutil, "rmtree", rmtree)
-    got = s.check(head)
-    assert got["answer"] == "proven", got
-    assert os.path.isdir(seen["admin"]), seen
 
 
 def test_a_removal_that_fails_once_is_tried_again_by_git(tmp_path, monkeypatch):
@@ -808,6 +842,7 @@ def test_a_removal_that_fails_once_is_tried_again_by_git(tmp_path, monkeypatch):
     got = s.check(head)
     assert got["answer"] == "proven", got
     assert len(calls) == 2 and calls[0] == calls[1], calls
+    assert got["mechanical"]["scratchLeft"] is None, got
     assert s.repo.git("worktree", "list", "--porcelain").count("worktree ") == 1
 
 
@@ -817,19 +852,10 @@ def test_the_proof_spells_no_resolver_reason_token_itself():
     with open(HC.__file__, encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
     literals = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    # the proof's own ``WHY_*`` tokens are its own vocabulary, and one (``input-invalid``) now shares its name with a
+    # resolver reason; those constants are excluded here, and a spelled copy of any other resolver token still fails
+    literals -= {value for name, value in vars(HC).items() if name.startswith("WHY_") and isinstance(value, str)}
     assert not literals & set(MC.REASONS), sorted(literals & set(MC.REASONS))
-
-
-def test_the_registration_lookup_reads_a_path_that_is_not_utf8(tmp_path):
-    worktree = tmp_path / "wt"
-    worktree.mkdir()
-    admin_bytes = os.fsencode(str(tmp_path)) + b"/repo-\xe9/.git/worktrees/wt"
-    try:
-        os.makedirs(admin_bytes)
-    except OSError:
-        pytest.skip("this filesystem cannot name a non-UTF-8 path")
-    (worktree / ".git").write_bytes(b"gitdir: " + admin_bytes + b"\n")
-    assert HC._worktree_admin(str(worktree)) == os.fsdecode(admin_bytes)
 
 
 def test_direct_git_failures_report_the_resolvers_own_reason_token(tmp_path, monkeypatch):
@@ -851,6 +877,12 @@ def test_a_failed_removal_never_prunes_another_worktrees_registration(tmp_path, 
     os.rename(other, other + ".moved")
     tampered(monkeypatch, lambda a: a[:2] == ["worktree", "remove"], 128, "")
     got = s.check(head)
-    assert got["answer"] == "proven" and got["mechanical"]["used"] is True, got
-    assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
-    assert len(s.worktrees()) == 2, s.worktrees()
+    left = got["mechanical"]["scratchLeft"]
+    try:
+        assert got["answer"] == "proven" and got["mechanical"]["used"] is True, got
+        # the failed removal leaves the replay's own worktree and touches no record: the moved worktree stays registered too
+        assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
+        assert len(s.worktrees()) == 3 and left is not None, s.worktrees()
+    finally:
+        if left is not None:
+            _drop_left_behind(s, os.path.dirname(left))

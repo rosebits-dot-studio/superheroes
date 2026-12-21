@@ -2,12 +2,18 @@
 """Issue 2704: declared mechanical files (calibration item 24) and the conflict resolver, on real repositories.
 
 A project declares the files a machine reproduces; ``mechanical_conflict.resolve`` brings a pull request current when
-every file that conflicts is declared, in one merge commit, and refuses everything else before anything is committed.
+every file that conflicts is declared, in one merge commit made in a scratch worktree of its own, and refuses everything
+else before anything is committed. The caller's checkout is never written.
 
 Rows: 1 the validator; 2 ``read_entries``; 3 ``match`` / ``plan``; 4 a generator conflict is committed; 5 a ledger
-conflict is committed; 6 a mixed conflict refuses before the merge starts; 7 a dirty worktree refuses; 8 a clean merge
-refuses ``no-conflict``; 9 a command that also writes an undeclared file refuses; 10 a failing command refuses;
-11 nothing declared refuses; 12 the CLI. The fail-closed edges (git failing at each step, a timeout, an OSError) follow.
+conflict is committed; 6 a mixed conflict refuses before any scratch worktree is made; 8 a clean merge refuses
+``no-conflict``; 9 a command that also writes an undeclared file refuses; 10 a failing command refuses; 11 nothing
+declared refuses; 12 the CLI. The fail-closed edges (git failing at each step, a timeout, an OSError) follow.
+The ``fix_row_N`` tests are the layer-1 fix order's rows: 1 a command that does nothing, 2 a command that skips an
+existing file, 3 a command that leaves the marker lines, 4 the head-coverage call shape, 5 a ledger command that does
+nothing, 6 a ``=======`` line is not a marker, 7 a process left running, 8 a leftover check that cannot be made,
+9 the caller's checkout is never touched, 10 a failed scratch removal, 11 a refusal before any scratch, 12 a clean
+finish sends no signal, 13 the CLI.
 
 Bite-proof record: i2704_mechanical_conflict
 """
@@ -54,6 +60,8 @@ APPEND_SCRIPT = (
 )
 FAIL_SCRIPT = "import sys\nsys.exit(3)\n"
 SLEEP_SCRIPT = "import time\ntime.sleep(60)\n"
+SKIP_SCRIPT = "import os\nif not os.path.exists('gen.txt'):\n    open('gen.txt', 'w').write('generated\\n')\n"
+SETEXT_SCRIPT = "open('gen.txt', 'w').write('Title\\n=======\\nbody\\n')\n"
 SRC = "".join(c + "\n" for c in "abcdefg")
 
 GENERATOR = {"pattern": "gen.txt", "rule": "generator", "command": "%s tools/gen.py" % PY}
@@ -80,9 +88,17 @@ def git(root, *args):
     return proc.stdout.strip()
 
 
+def blob(root, commit, rel):
+    """The text of ``rel`` in ``commit``, exactly (``git`` above strips)."""
+    proc = subprocess.run(["git", "-C", root, "show", "%s:%s" % (commit, rel)], capture_output=True, text=True)
+    assert proc.returncode == 0, (commit, rel, proc.stderr)
+    return proc.stdout
+
+
 class World:
     """A repository on ``pr`` (the pull request) beside ``main`` (the moved base), and a separate directory that
-    holds the calibration. ``head`` and ``base`` are the two tips."""
+    holds the calibration. ``head`` and ``base`` are the two tips. ``resolve`` runs the resolver and asserts, on every
+    outcome, that the caller's checkout is as it was and that no worktree but the caller's is left (unless told)."""
 
     def __init__(self, tmp_path, pr, main, extra=None):
         self.root = str(tmp_path / "repo")
@@ -93,7 +109,8 @@ class World:
         CM.write(self.decl, dict(CORE_FACTS), "confirmed")
         files = {"src.txt": SRC, "gen.txt": "first=a last=g\n", "ledger.txt": "l0\n", "other.txt": "o0\n",
                  "tools/gen.py": GEN_SCRIPT, "tools/stray.py": STRAY_SCRIPT, "tools/append.py": APPEND_SCRIPT,
-                 "tools/fail.py": FAIL_SCRIPT, "tools/sleep.py": SLEEP_SCRIPT, **(extra or {})}
+                 "tools/fail.py": FAIL_SCRIPT, "tools/sleep.py": SLEEP_SCRIPT, "tools/skip.py": SKIP_SCRIPT,
+                 "tools/setext.py": SETEXT_SCRIPT, **(extra or {})}
         self.write_all(files)
         self.commit("base files")
         git(self.root, "checkout", "-q", "-b", "pr")
@@ -132,47 +149,111 @@ class World:
         path = git(self.root, "rev-parse", "--git-path", "MERGE_HEAD")
         return os.path.exists(os.path.join(self.root, path))
 
-    def status(self):
-        return git(self.root, "status", "--porcelain", "--untracked-files=all")
+    def snapshot(self):
+        """Everything of the caller's checkout the resolver must leave alone: HEAD, branch, index, working,
+        untracked and ignored files, and any merge in progress."""
+        return (git(self.root, "rev-parse", "HEAD"), git(self.root, "symbolic-ref", "-q", "HEAD"),
+                git(self.root, "ls-files", "-s"),
+                git(self.root, "status", "--porcelain", "--untracked-files=all", "--ignored"),
+                self.merge_in_progress())
 
-    def resolve(self, **kwargs):
-        return MC.resolve(self.root, self.head, self.base, self.decl, **kwargs)
+    def worktrees(self):
+        out = git(self.root, "worktree", "list", "--porcelain")
+        return [os.path.realpath(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
+
+    def only_the_caller(self):
+        assert self.worktrees() == [os.path.realpath(self.root)]
+
+    def resolve(self, solo=True, **kwargs):
+        args = {"head": self.head, "base": self.base}
+        args.update({key: kwargs.pop(key) for key in ("head", "base") if key in kwargs})
+        before = self.snapshot()
+        got = MC.resolve(self.root, args["head"], args["base"], self.decl, **kwargs)
+        assert self.snapshot() == before, "the resolver wrote the caller's checkout"
+        if solo:
+            self.only_the_caller()
+        if got["scratchRemoved"] is True:
+            assert not os.path.exists(os.path.dirname(got["scratch"]))
+        return got
 
     def recording(self):
-        """A git runner over the repository that notes every argv it is given."""
-        real = R.production_git(self.root)
+        """A git seam over the repository that notes every argv it is given (``calls``), and which runner (by its
+        working directory) was given which (``make.by_cwd``)."""
         calls = []
 
-        def run(argv):
-            calls.append(list(argv))
-            return real(argv)
-        return run, calls
+        def make(cwd):
+            real = R.production_git(cwd)
+            mine = make.by_cwd.setdefault(cwd, [])
+
+            def run(argv):
+                calls.append(list(argv))
+                mine.append(list(argv))
+                return real(argv)
+            return run
+        make.by_cwd = {}
+        return make, calls
 
 
 def merge_started(calls):
     return any("merge" in argv for argv in calls)
 
 
-def tampered(world, predicate, code=1, text="", real_first=False):
-    """A git runner that answers ``(code, text)`` for the argv ``predicate`` picks (after running the real command
-    when ``real_first``) and is the real runner for every other."""
-    real = R.production_git(world.root)
+def tampered(predicate, code=1, text="", real_first=False):
+    """A git seam whose runners answer ``(code, text)`` for the argv ``predicate`` picks (after running the real
+    command when ``real_first``) and are the real runner for every other."""
+    def make(cwd):
+        real = R.production_git(cwd)
 
-    def run(argv):
-        if predicate(argv):
-            if real_first:
-                real(argv)
-            return code, text
-        return real(argv)
-    return run
+        def run(argv):
+            if predicate(argv):
+                if real_first:
+                    real(argv)
+                return code, text
+            return real(argv)
+        return run
+    return make
 
 
 def gen_world(tmp_path, **kwargs):
     return World(tmp_path, GEN_PR, GEN_MAIN, **kwargs)
 
 
+def ledger_dropped_world(tmp_path):
+    """The base deletes the ledger and the pull request edits it: a modify/delete conflict; the base's side has no file."""
+    world = World(tmp_path, LEDGER_PR, OTHER_MAIN)
+    git(world.root, "checkout", "-q", "main")
+    git(world.root, "rm", "-q", "ledger.txt")
+    git(world.root, "commit", "-q", "-m", "base drops the ledger")
+    world.base = git(world.root, "rev-parse", "HEAD")
+    git(world.root, "checkout", "-q", "pr")
+    return world
+
+
 def entry(**changes):
     return {**GENERATOR, **changes}
+
+
+def _exclude(world, pattern):
+    path = os.path.join(world.root, git(world.root, "rev-parse", "--git-path", "info/exclude"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(pattern + "\n")
+
+
+def alive(pid):
+    """Whether ``pid`` is a running process (a zombie is not)."""
+    if os.path.isdir("/proc"):
+        try:
+            with open("/proc/%d/stat" % pid, "rb") as fh:
+                text = fh.read().decode("utf-8", "replace")
+        except OSError:
+            return False
+        return text[text.rindex(")") + 1:].split()[0] != "Z"
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 # --- row 1: the validator ------------------------------------------------------------------------------------------
@@ -293,12 +374,13 @@ def test_row_2_a_duplicate_key_reads_declaration_unreadable_never_the_last_recip
     world.declare([GENERATOR])
     path = Path(CM.core_path(world.decl, persist_backfill=False))
     text = path.read_text(encoding="utf-8")
-    second = '"mechanicalFiles": %s,\n    "mechanicalFiles":' % json.dumps([LEDGER])
-    assert text.count('"mechanicalFiles":') == 1
-    path.write_text(text.replace('"mechanicalFiles":', second, 1), encoding="utf-8")
+    key = "%s:" % json.dumps(SLUG)
+    second = "%s %s,\n    %s" % (key, json.dumps([LEDGER]), key)
+    assert text.count(key) == 1
+    path.write_text(text.replace(key, second, 1), encoding="utf-8")
     got = MC.read_entries(world.decl)
     assert got["entries"] == [] and got["reason"] == MC.REASON_DECLARATION_UNREADABLE, got
-    assert "duplicate-core-key" in got["detail"]
+    assert CM.DUPLICATE_CORE_KEY_REASON in got["detail"]
 
 
 def test_row_2_a_read_that_raises_reads_declaration_unreadable(tmp_path, monkeypatch):
@@ -319,7 +401,6 @@ def test_row_3_a_directory_star_matches_the_directory_and_one_level_deeper():
     assert MC.match("gen/a.txt", entries) is entries[0]
     assert MC.match("gen/sub/a.txt", entries) is entries[0]
     assert MC.match("other/a.txt", entries) is None
-
 
 
 def test_row_3_a_backslash_is_part_of_the_file_name_never_a_directory_separator():
@@ -386,13 +467,15 @@ def test_row_4_a_generator_conflict_is_committed_as_one_merge_of_the_head_and_th
     world.declare([GENERATOR])
     got = world.resolve()
     assert got["ok"] is True and got["outcome"] == MC.OUTCOME_COMMITTED and got["reason"] is None, got
-    assert got["conflicts"] == ["gen.txt"] and got["undeclared"] == [] and got["aborted"] is False
+    assert set(got) == {"ok", "outcome", "reason", "detail", "undeclared", "conflicts", "commit", "scratch",
+                        "scratchRemoved"}
+    assert got["conflicts"] == ["gen.txt"] and got["undeclared"] == [] and got["scratchRemoved"] is True
     parents = git(world.root, "rev-list", "--parents", "-n", "1", got["commit"]).split()
     assert parents == [got["commit"], world.head, world.base]
-    assert git(world.root, "rev-parse", "HEAD") == got["commit"]
-    assert world.read("gen.txt") == "first=a-pr last=g-main\n"
-    assert "a-pr" in world.read("src.txt") and "g-main" in world.read("src.txt")
-    assert world.status() == "" and not world.merge_in_progress()
+    assert git(world.root, "rev-parse", "HEAD") == world.head
+    assert blob(world.root, got["commit"], "gen.txt") == "first=a-pr last=g-main\n"
+    src = blob(world.root, got["commit"], "src.txt")
+    assert "a-pr" in src and "g-main" in src
 
 
 def test_row_4_a_generator_path_is_seeded_with_gits_conflicted_text_before_its_command_runs(tmp_path):
@@ -402,9 +485,9 @@ def test_row_4_a_generator_path_is_seeded_with_gits_conflicted_text_before_its_c
     world.declare([entry(command="%s tools/peek.py" % PY, pattern="*.txt")])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_COMMITTED, got
-    seed = world.read("seen.txt")
+    seed = blob(world.root, got["commit"], "seen.txt")
     assert "<<<<<<<" in seed and "=======" in seed and ">>>>>>>" in seed
-    assert world.read("gen.txt") == "first=a-pr last=g-main\n"
+    assert blob(world.root, got["commit"], "gen.txt") == "first=a-pr last=g-main\n"
 
 
 def test_row_5_a_ledger_conflict_is_committed_as_the_bases_version_plus_the_commands_line(tmp_path):
@@ -412,41 +495,32 @@ def test_row_5_a_ledger_conflict_is_committed_as_the_bases_version_plus_the_comm
     world.declare([LEDGER])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_COMMITTED, got
-    assert world.read("ledger.txt") == "l0\nmain-line\npr-line\n"
+    assert blob(world.root, got["commit"], "ledger.txt") == "l0\nmain-line\npr-line\n"
     parents = git(world.root, "rev-list", "--parents", "-n", "1", got["commit"]).split()
     assert parents[1:] == [world.head, world.base]
-    assert world.status() == ""
 
 
 def test_row_5_a_ledger_path_the_base_removed_is_removed_before_the_command_runs(tmp_path):
-    # the base deletes the ledger, the pull request edits it: modify/delete conflict; the base's side has no file
-    world = World(tmp_path, LEDGER_PR, OTHER_MAIN)
-    git(world.root, "checkout", "-q", "main")
-    git(world.root, "rm", "-q", "ledger.txt")
-    git(world.root, "commit", "-q", "-m", "base drops the ledger")
-    world.base = git(world.root, "rev-parse", "HEAD")
-    git(world.root, "checkout", "-q", "pr")
+    world = ledger_dropped_world(tmp_path)
     world.declare([LEDGER])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_COMMITTED, got
-    assert world.read("ledger.txt") == "pr-line\n"
+    assert blob(world.root, got["commit"], "ledger.txt") == "pr-line\n"
 
 
-# --- row 6: a mixed conflict refuses before the merge starts -------------------------------------------------------
+# --- row 6: a mixed conflict refuses before any scratch worktree is made -------------------------------------------
 
 
-def test_row_6_a_mixed_conflict_refuses_before_any_merge_starts(tmp_path):
+def test_row_6_a_mixed_conflict_refuses_before_any_scratch_worktree_or_merge(tmp_path):
     world = World(tmp_path, {**GEN_PR, **OTHER_PR}, {**GEN_MAIN, **OTHER_MAIN})
     world.declare([GENERATOR])
-    run, calls = world.recording()
-    got = world.resolve(git=run)
-    assert not merge_started(calls), calls
-    assert not world.merge_in_progress()
-    assert git(world.root, "rev-parse", "HEAD") == world.head
-    assert world.status() == ""
+    make, calls = world.recording()
+    got = world.resolve(git=make)
+    assert not merge_started(calls) and not any(argv[0] == "worktree" for argv in calls), calls
     assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_UNDECLARED_FILES, got
     assert got["undeclared"] == ["other.txt"] and got["conflicts"] == ["gen.txt", "other.txt"]
-    assert got["commit"] is None and got["aborted"] is False and got["ok"] is False
+    assert got["commit"] is None and got["ok"] is False
+    assert got["scratch"] is None and got["scratchRemoved"] is None
     assert "other.txt" in got["detail"] and "gen.txt" not in got["detail"]
 
 
@@ -457,63 +531,20 @@ def test_row_6_a_conflict_that_is_wholly_undeclared_names_every_path(tmp_path):
     assert got["reason"] == MC.REASON_UNDECLARED_FILES and got["undeclared"] == ["ledger.txt", "other.txt"]
 
 
-# --- row 7: a dirty worktree ---------------------------------------------------------------------------------------
-
-
-def test_row_7_an_untracked_file_refuses_and_nothing_is_touched(tmp_path):
-    world = gen_world(tmp_path)
-    world.declare([GENERATOR])
-    world.write("scratch.txt", "mine\n")
-    run, calls = world.recording()
-    got = world.resolve(git=run)
-    assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE, got
-    assert not merge_started(calls) and not world.merge_in_progress()
-    assert git(world.root, "rev-parse", "HEAD") == world.head
-    assert world.status() == "?? scratch.txt"
-    assert world.read("scratch.txt") == "mine\n"
-
-
-def test_row_7_a_modified_tracked_file_refuses(tmp_path):
-    world = gen_world(tmp_path)
-    world.declare([GENERATOR])
-    world.write("other.txt", "edited\n")
-    assert world.resolve()["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE
-    assert world.read("other.txt") == "edited\n"
-
-
-def test_row_7_a_head_that_is_not_the_pull_request_head_refuses(tmp_path):
-    world = gen_world(tmp_path)
-    world.declare([GENERATOR])
-    git(world.root, "checkout", "-q", "main")
-    got = world.resolve()
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "HEAD" in got["detail"]
-    assert git(world.root, "rev-parse", "HEAD") == world.base
-
-
-@pytest.mark.parametrize("which", ["head", "base"])
-@pytest.mark.parametrize("bad", ["main", "abc123", "", "G" * 40, "a" * 39, None])
-def test_row_7_a_sha_that_is_not_a_full_40_hex_refuses(tmp_path, which, bad):
-    world = gen_world(tmp_path)
-    world.declare([GENERATOR])
-    args = {"head": world.head, "base": world.base, which: bad}
-    got = MC.resolve(world.root, args["head"], args["base"], world.decl)
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and which in got["detail"], got
-    assert not world.merge_in_progress() and world.status() == ""
-
-
 # --- row 8: a clean merge ------------------------------------------------------------------------------------------
 
 
 def test_row_8_a_clean_merge_refuses_no_conflict(tmp_path):
     world = World(tmp_path, OTHER_PR, LEDGER_MAIN)
     world.declare([GENERATOR])
-    run, calls = world.recording()
-    got = world.resolve(git=run)
+    make, calls = world.recording()
+    got = world.resolve(git=make)
     assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_NO_CONFLICT and got["conflicts"] == [], got
-    assert not merge_started(calls) and git(world.root, "rev-parse", "HEAD") == world.head
+    assert not merge_started(calls) and not any(argv[0] == "worktree" for argv in calls)
+    assert got["scratch"] is None and got["scratchRemoved"] is None
 
 
-# --- rows 9 and 10: a replay that goes wrong aborts ----------------------------------------------------------------
+# --- rows 9 and 10: a replay that goes wrong refuses ---------------------------------------------------------------
 
 
 CLOBBER_SCRIPT = GEN_SCRIPT + "open('other.txt', 'w').write('clobbered\\n')\n"
@@ -525,132 +556,47 @@ REMOVE_SCRIPT = GEN_SCRIPT + "import os\nos.remove('other.txt')\n"
     ("tools/clobber.py", "other.txt"),   # overwrites an undeclared tracked file
     ("tools/remove.py", "other.txt"),    # deletes an undeclared tracked file
 ])
-def test_row_9_a_command_that_also_writes_an_undeclared_file_refuses_and_aborts(tmp_path, script, stray):
+def test_row_9_a_command_that_also_writes_an_undeclared_file_refuses(tmp_path, script, stray):
     world = gen_world(tmp_path, extra={"tools/clobber.py": CLOBBER_SCRIPT, "tools/remove.py": REMOVE_SCRIPT})
     world.declare([entry(command="%s %s" % (PY, script))])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_UNDECLARED_CHANGES, got
-    assert got["undeclared"] == [stray] and got["aborted"] is True and got["commit"] is None
-    assert not world.merge_in_progress()
-    assert git(world.root, "rev-parse", "HEAD") == world.head
-    assert world.status() == ""
-    assert world.read("other.txt") == "o0\n"
+    assert got["undeclared"] == [stray] and got["commit"] is None and got["scratchRemoved"] is True
+    assert world.read("other.txt") == "o0\n" and not os.path.exists(os.path.join(world.root, "stray.txt"))
 
 
-def test_row_10_a_command_that_exits_non_zero_refuses_and_aborts(tmp_path):
+def test_row_10_a_command_that_exits_non_zero_refuses(tmp_path):
     world = gen_world(tmp_path)
     world.declare([entry(command="%s tools/fail.py" % PY)])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_COMMAND_FAILED, got
     assert "tools/fail.py" in got["detail"] and "exit 3" in got["detail"]
-    assert got["aborted"] is True and got["commit"] is None
-    assert not world.merge_in_progress()
-    assert git(world.root, "rev-parse", "HEAD") == world.head
+    assert got["scratchRemoved"] is True and got["commit"] is None
 
 
-def test_a_command_that_cannot_start_refuses_and_aborts(tmp_path):
+def test_a_command_that_cannot_start_refuses(tmp_path):
     world = gen_world(tmp_path)
     world.declare([entry(command="tools/no-such-program")])
     got = world.resolve()
     assert got["reason"] == MC.REASON_COMMAND_FAILED and "tools/no-such-program" in got["detail"], got
-    assert got["aborted"] is True and not world.merge_in_progress()
+    assert got["scratchRemoved"] is True
 
 
-def test_a_command_that_runs_past_the_timeout_refuses_and_aborts(tmp_path):
+def test_a_command_that_runs_past_the_timeout_refuses(tmp_path):
     world = gen_world(tmp_path)
     world.declare([entry(command="%s tools/sleep.py" % PY)])
     got = world.resolve(timeout=1)
     assert got["reason"] == MC.REASON_COMMAND_FAILED and "timed out" in got["detail"], got
-    assert got["aborted"] is True and not world.merge_in_progress()
-    assert git(world.root, "rev-parse", "HEAD") == world.head
+    assert got["scratchRemoved"] is True
 
 
-def _exclude(world, pattern):
-    path = os.path.join(world.root, git(world.root, "rev-parse", "--git-path", "info/exclude"))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(pattern + "\n")
-
-
-def test_an_ignored_local_file_at_a_path_the_base_brings_in_refuses_before_the_merge(tmp_path):
-    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "local.env": "from-base\n"})
-    world.declare([GENERATOR])
-    _exclude(world, "local.env")
-    world.write("local.env", "my-local-secret\n")
-    assert world.status() == ""
-    run, calls = world.recording()
-    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "local.env" in got["detail"], got
-    assert not merge_started(calls)
-    assert world.read("local.env") == "my-local-secret\n"
-    assert git(world.root, "rev-parse", "HEAD") == world.head
-
-
-def test_an_ignored_file_where_an_incoming_path_needs_a_directory_refuses(tmp_path):
-    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "cache/data.json": "{}\n"})
-    world.declare([GENERATOR])
-    _exclude(world, "cache")
-    world.write("cache", "a local file named cache\n")
-    got = world.resolve()
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "cache" in got["detail"], got
-    assert world.read("cache") == "a local file named cache\n"
-
-
-def _pr_commit(world, *argv):
-    """Change the pull request tip with one more commit made by the git command ``argv``."""
-    git(world.root, *argv)
-    world.commit("pull request, more")
-    world.head = git(world.root, "rev-parse", "HEAD")
-
-
-def test_an_ignored_file_where_a_directory_rename_carries_a_base_file_refuses(tmp_path):
-    # the pull request renames old/ to moved/ and the base adds old/local.env; with directory renames on, git's merge
-    # writes the base's file at moved/local.env, a path neither tip tracks
-    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "old/local.env": "from-base\n"},
-                  extra={"old/a.txt": "a\n", "old/b.txt": "b\n"})
-    _pr_commit(world, "mv", "old", "moved")
-    git(world.root, "config", "merge.directoryRenames", "true")
-    world.declare([GENERATOR])
-    _exclude(world, "local.env")
-    world.write("moved/local.env", "my-local-secret\n")
-    assert world.status() == ""
-    run, calls = world.recording()
-    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "moved/local.env" in got["detail"], got
-    assert not merge_started(calls)
-    assert world.read("moved/local.env") == "my-local-secret\n"
-
-
-def test_an_ignored_copy_of_a_file_only_the_pull_request_deleted_does_not_block(tmp_path):
-    world = gen_world(tmp_path)
-    _pr_commit(world, "rm", "-q", "other.txt")
-    world.declare([GENERATOR])
-    _exclude(world, "other.txt")
-    world.write("other.txt", "my local copy\n")
-    assert world.status() == ""
-    got = world.resolve()
-    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
-    assert world.read("other.txt") == "my local copy\n"
-
-
-def test_a_failed_recipe_leaves_no_new_file_after_the_abort(tmp_path):
+def test_a_failed_recipe_leaves_no_new_file_in_the_callers_checkout(tmp_path):
     partial = "open('partial.txt', 'w').write('partial\\n')\nraise SystemExit(3)\n"
     world = gen_world(tmp_path, extra={"tools/partial.py": partial})
     world.declare([entry(command="%s tools/partial.py" % PY)])
     got = world.resolve()
-    assert got["reason"] == MC.REASON_COMMAND_FAILED and got["aborted"] is True, got
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
     assert not os.path.exists(os.path.join(world.root, "partial.txt"))
-    assert world.status() == "" and git(world.root, "rev-parse", "HEAD") == world.head
-
-
-def test_an_ignored_file_the_base_does_not_touch_does_not_block_the_resolution(tmp_path):
-    world = gen_world(tmp_path)
-    world.declare([GENERATOR])
-    _exclude(world, "*.tmp")
-    world.write("scratch.tmp", "keep me\n")
-    got = world.resolve()
-    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
-    assert world.read("scratch.tmp") == "keep me\n"
 
 
 GITLINK_SCRIPT = GEN_SCRIPT + (
@@ -666,69 +612,42 @@ def test_an_undeclared_submodule_pointer_is_refused_even_when_local_config_hides
     world.declare([entry(command="%s tools/gitlink.py %s" % (PY, world.base))])
     got = world.resolve()
     assert got["reason"] == MC.REASON_UNDECLARED_CHANGES and got["undeclared"] == ["sub"], got
-    assert got["aborted"] is True and not world.merge_in_progress()
-    assert git(world.root, "rev-parse", "HEAD") == world.head
+    assert got["scratchRemoved"] is True and got["commit"] is None
 
 
-@pytest.mark.parametrize("marker", ["CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "rebase-merge"])
-def test_another_git_operation_in_progress_refuses_and_is_left_alone(tmp_path, marker):
-    world = gen_world(tmp_path)
-    world.declare([GENERATOR])
-    path = os.path.join(world.root, git(world.root, "rev-parse", "--git-path", marker))
-    if marker == "sequencer":
-        # a paused multi-commit cherry-pick keeps only its sequence: no *_HEAD file, an empty status
-        os.makedirs(path)
-        with open(os.path.join(path, "todo"), "w", encoding="utf-8") as fh:
-            fh.write("pick %s next\n" % world.base)
-    elif marker == "rebase-merge":
-        os.makedirs(path)
-    else:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(world.base + "\n")
-    run, calls = world.recording()
-    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and marker in got["detail"], got
-    assert got["aborted"] is False and not merge_started(calls)
-    assert os.path.lexists(path)
+# --- the recipe runner: waiting, timeouts, interruptions, leftover processes ---------------------------------------
 
-
-LATE_WORKER = "import sys, time\ntime.sleep(float(sys.argv[1]))\nopen('late.txt', 'w').write('late\\n')\n"
+# the late worker writes the file named by its second argument after the delay in its first, an absolute path outside
+# the repository: the scratch worktree is gone by then, so a late write there could not be seen
+LATE_WORKER = "import sys, time\ntime.sleep(float(sys.argv[1]))\nopen(sys.argv[2], 'w').write('late\\n')\n"
 WAITS_ON_WORKER = (
     "import subprocess, sys\n"
-    "subprocess.Popen([sys.executable, 'tools/late.py', '3']).wait()\n"
+    "subprocess.Popen([sys.executable, 'tools/late.py', '3', sys.argv[1]]).wait()\n"
 )
-LEAVES_WORKER = GEN_SCRIPT + (
-    "import subprocess, sys\n"
-    "subprocess.Popen([sys.executable, 'tools/late.py', '1.5'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-)
+HOLDS_OUTPUT = "import subprocess, sys\nsubprocess.Popen([sys.executable, 'tools/late.py', '3', sys.argv[1]])\n"
 # the launcher exits 0 at once; the worker it starts keeps the captured output and writes the resolution later
 DELEGATES = (
     "import subprocess, sys\n"
     "subprocess.Popen([sys.executable, 'tools/worker.py'])\n"
 )
 DELEGATED_WORKER = "import time\ntime.sleep(1)\n" + GEN_SCRIPT
+# the recipe is correct, but it leaves a child running with its output redirected away (so the reader closes)
+STRAGGLER = GEN_SCRIPT + (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(25)'],\n"
+    "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+)
 
 
 def test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns(tmp_path):
+    late = str(tmp_path / "late.txt")
     world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/waits.py": WAITS_ON_WORKER})
-    world.declare([entry(command="%s tools/waits.py" % PY)])
-    _exclude(world, "late.txt")  # no cleanup can remove a late write, so only a stopped worker leaves no file
+    world.declare([entry(command="%s tools/waits.py %s" % (PY, shlex.quote(late)))])
     got = world.resolve(timeout=1)
     assert got["reason"] == MC.REASON_COMMAND_FAILED and "timed out" in got["detail"], got
-    assert got["aborted"] is True
     time.sleep(3.5)
-    assert not os.path.exists(os.path.join(world.root, "late.txt"))
-    assert world.status() == ""
-
-
-def test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit(tmp_path):
-    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/leaves.py": LEAVES_WORKER})
-    world.declare([entry(command="%s tools/leaves.py" % PY)])
-    got = world.resolve(timeout=30)
-    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
-    time.sleep(2.5)
-    assert not os.path.exists(os.path.join(world.root, "late.txt"))
-    assert world.status() == ""
+    assert not os.path.exists(late)
 
 
 def test_a_worker_that_holds_the_output_finishes_the_resolution_after_its_launcher_exits(tmp_path):
@@ -737,33 +656,32 @@ def test_a_worker_that_holds_the_output_finishes_the_resolution_after_its_launch
     got = world.resolve(timeout=30)
     assert got["outcome"] == MC.OUTCOME_COMMITTED, got
     # the worker's own output is committed, never the conflicted text the path was seeded with
-    assert git(world.root, "show", "HEAD:gen.txt") + "\n" == "first=a-pr last=g-main\n"
+    assert blob(world.root, got["commit"], "gen.txt") == "first=a-pr last=g-main\n"
 
 
 def test_a_worker_still_holding_the_output_at_the_deadline_refuses_and_is_stopped(tmp_path):
-    holds = "import subprocess, sys\nsubprocess.Popen([sys.executable, 'tools/late.py', '3'])\n"
-    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/holds.py": holds})
-    world.declare([entry(command="%s tools/holds.py" % PY)])
-    _exclude(world, "late.txt")  # no cleanup can remove a late write, so only a stopped worker leaves no file
+    late = str(tmp_path / "late.txt")
+    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/holds.py": HOLDS_OUTPUT})
+    world.declare([entry(command="%s tools/holds.py %s" % (PY, shlex.quote(late)))])
     got = world.resolve(timeout=1)
     assert got["reason"] == MC.REASON_COMMAND_FAILED and "holding its output" in got["detail"], got
-    assert got["aborted"] is True
     time.sleep(3.5)
-    assert not os.path.exists(os.path.join(world.root, "late.txt"))
-    assert world.status() == ""
+    assert not os.path.exists(late)
 
 
-def test_the_recipe_wait_needs_no_platform_specific_wait_call(tmp_path, monkeypatch):
-    # macOS has no os.waitid; the runner waits through Popen alone, so a missing waitid changes nothing
+def test_a_platform_with_no_non_reaping_wait_refuses_every_command_as_unable_to_tell(tmp_path, monkeypatch):
+    # with neither waitid nor kqueue the leader is reaped by Popen.wait, so no listing holds it: fail closed
     monkeypatch.delattr(os, "waitid", raising=False)
+    monkeypatch.delattr(MC.select, "kqueue", raising=False)
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
     got = world.resolve()
-    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None
 
 
-@pytest.mark.parametrize("script, timeout", [("tools/gen.py", 30), ("tools/sleep.py", 1)])
-def test_the_last_group_signal_is_sent_before_the_leader_is_reaped(tmp_path, monkeypatch, script, timeout):
+def test_the_group_signal_of_a_timed_out_command_is_sent_before_the_leader_is_reaped(tmp_path, monkeypatch):
     # a reaped leader frees its pid, and so the group id, for another process; the signal must come first
     world = gen_world(tmp_path)
     order = []
@@ -780,50 +698,13 @@ def test_the_last_group_signal_is_sent_before_the_leader_is_reaped(tmp_path, mon
         return real_wait(self, *args, **kwargs)
     monkeypatch.setattr(MC, "_kill_group", kill)
     monkeypatch.setattr(subprocess.Popen, "wait", wait)
-    MC._run_command(world.root, "%s %s" % (PY, script), timeout)
+    MC._run_command(world.root, "%s tools/sleep.py" % PY, 1)
     assert "signal" in order and "reap" in order and order.index("signal") < order.index("reap"), order
-
-
-def test_the_abort_cleanup_keeps_a_file_that_appears_after_the_abort_begins(tmp_path):
-    partial = "open('partial.txt', 'w').write('partial\\n')\nraise SystemExit(3)\n"
-    world = gen_world(tmp_path, extra={"tools/partial.py": partial})
-    world.declare([entry(command="%s tools/partial.py" % PY)])
-    real = R.production_git(world.root)
-
-    def owner_writes_during_the_abort(argv):
-        if argv == ["merge", "--abort"]:
-            world.write("owner.txt", "mine\n")
-        return real(argv)
-    got = world.resolve(git=owner_writes_during_the_abort)
-    assert got["reason"] == MC.REASON_COMMAND_FAILED and got["aborted"] is True, got
-    assert not os.path.exists(os.path.join(world.root, "partial.txt"))
-    assert world.read("owner.txt") == "mine\n"
-
-
-def test_an_ignored_file_at_a_name_both_sides_renamed_away_refuses_before_the_merge(tmp_path):
-    # the pull request renames x.gen to y.gen and the base renames it to z.gen; x.gen is then a conflicted path that
-    # neither tip nor git's merge result holds, and seeding would remove whatever is on disk there
-    world = gen_world(tmp_path, extra={"x.gen": "x\n"})
-    git(world.root, "checkout", "-q", "main")
-    git(world.root, "mv", "x.gen", "z.gen")
-    world.commit("base renames")
-    world.base = git(world.root, "rev-parse", "HEAD")
-    git(world.root, "checkout", "-q", "pr")
-    _pr_commit(world, "mv", "x.gen", "y.gen")
-    world.declare([GENERATOR, entry(pattern="*.gen")])
-    _exclude(world, "x.gen")
-    world.write("x.gen", "my-local-copy\n")
-    assert world.status() == ""
-    run, calls = world.recording()
-    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
-    assert "x.gen" in MC.merge_conflicts(run, world.head, world.base)["conflicts"]
-    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "x.gen" in got["detail"], got
-    assert not merge_started(calls)
-    assert world.read("x.gen") == "my-local-copy\n"
 
 
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs an interval timer to interrupt the wait")
 def test_an_interrupted_wait_stops_the_command_before_the_interruption_goes_on(tmp_path):
+    late = str(tmp_path / "late.txt")
     world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER})
 
     def interrupt(signum, frame):
@@ -833,12 +714,27 @@ def test_an_interrupted_wait_stops_the_command_before_the_interruption_goes_on(t
     try:
         signal.setitimer(signal.ITIMER_REAL, 0.5)
         with pytest.raises(KeyboardInterrupt):
-            MC._run_command(world.root, "%s tools/late.py 2" % PY, 30)
+            MC._run_command(world.root, "%s tools/late.py 2 %s" % (PY, shlex.quote(late)), 30)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
     time.sleep(2.5)
-    assert not os.path.exists(os.path.join(world.root, "late.txt"))
+    assert not os.path.exists(late)
+
+
+def test_an_interrupt_during_a_command_still_removes_the_scratch_worktree(tmp_path, monkeypatch):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(MC, "_run_command", interrupted)
+    before = world.snapshot()
+    with pytest.raises(KeyboardInterrupt):
+        MC.resolve(world.root, world.head, world.base, world.decl)
+    assert world.snapshot() == before
+    world.only_the_caller()
 
 
 def test_the_failed_commands_detail_keeps_only_the_last_2000_characters_of_its_output(tmp_path):
@@ -856,8 +752,8 @@ def test_two_declared_conflicts_are_each_committed_by_their_own_command(tmp_path
     world.declare([GENERATOR, LEDGER])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_COMMITTED and got["conflicts"] == ["gen.txt", "ledger.txt"], got
-    assert world.read("gen.txt") == "first=a-pr last=g-main\n"
-    assert world.read("ledger.txt") == "l0\nmain-line\npr-line\n"
+    assert blob(world.root, got["commit"], "gen.txt") == "first=a-pr last=g-main\n"
+    assert blob(world.root, got["commit"], "ledger.txt") == "l0\nmain-line\npr-line\n"
 
 
 ORDER_GEN = GEN_SCRIPT + "open('other.txt', 'w').write('o-resolved\\n')\nopen('replay.txt', 'a').write('generator\\n')\n"
@@ -872,154 +768,145 @@ def test_each_matched_recipe_runs_once_in_declaration_order_not_once_per_path(tm
                    {"pattern": "*.txt", "rule": "generator", "command": "%s tools/order_gen.py" % PY}])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_COMMITTED and got["conflicts"] == ["gen.txt", "ledger.txt", "other.txt"], got
-    assert git(world.root, "show", "HEAD:replay.txt") == "ledger\ngenerator"
-    assert world.read("ledger.txt") == "l0\nmain-line\npr-line\n"
-    assert world.read("other.txt") == "o-resolved\n"
+    assert blob(world.root, got["commit"], "replay.txt") == "ledger\ngenerator\n"
+    assert blob(world.root, got["commit"], "ledger.txt") == "l0\nmain-line\npr-line\n"
+    assert blob(world.root, got["commit"], "other.txt") == "o-resolved\n"
 
 
 # --- the fail-closed edges: git failing at each step ---------------------------------------------------------------
 
 
-def test_a_merge_tree_that_cannot_answer_refuses_git_failed_before_the_merge(tmp_path):
+def test_a_merge_tree_that_cannot_answer_refuses_git_failed_before_any_scratch(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    got = world.resolve(git=tampered(world, lambda argv: argv[0] == "merge-tree", code=2))
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is False
-    assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
+    got = world.resolve(git=tampered(lambda argv: argv[0] == "merge-tree", code=2))
+    assert got["reason"] == MC.REASON_GIT_FAILED and got["scratch"] is None and got["scratchRemoved"] is None
 
 
-def test_a_merge_that_exits_clean_after_merge_tree_said_conflict_aborts_conflicts_differ(tmp_path):
+def test_a_worktree_add_that_fails_refuses_git_failed_and_the_empty_directory_is_left_alone(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    run = tampered(world, lambda argv: "--no-commit" in argv, code=0, real_first=True)
-    got = world.resolve(git=run)
-    assert got["reason"] == MC.REASON_CONFLICTS_DIFFER and got["aborted"] is True, got
-    assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
+    got = world.resolve(git=tampered(lambda argv: argv[:2] == ["worktree", "add"], code=128))
+    try:
+        assert got["reason"] == MC.REASON_GIT_FAILED and "worktree add" in got["detail"], got
+        # nothing was registered, so the removal fails too: the result says the scratch was not removed, and the
+        # empty directory the resolver made is not deleted by hand
+        assert got["scratchRemoved"] is False and os.path.isdir(os.path.dirname(got["scratch"]))
+    finally:
+        os.rmdir(os.path.dirname(got["scratch"]))
 
 
-def test_a_merge_that_exits_other_than_0_or_1_refuses_git_failed_without_an_abort(tmp_path):
+def test_a_scratch_worktree_that_is_not_at_the_head_refuses_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    run, calls = world.recording()
-    tamper = tampered(world, lambda argv: "--no-commit" in argv, code=128)
-
-    def both(argv):
-        calls.append(list(argv))
-        return tamper(argv)
-    got = world.resolve(git=both)
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is False, got
-    assert ["merge", "--abort"] not in calls
-    assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
+    got = world.resolve(git=tampered(lambda argv: argv == ["rev-parse", "HEAD"], code=0, text="0" * 40 + "\n"))
+    assert got["reason"] == MC.REASON_GIT_FAILED and "scratch worktree is not at" in got["detail"], got
+    assert got["scratchRemoved"] is True and got["commit"] is None
 
 
-def test_a_merge_another_session_started_after_the_preflight_is_never_aborted(tmp_path):
+def test_a_merge_that_exits_clean_after_merge_tree_said_conflict_refuses_conflicts_differ(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    real = R.production_git(world.root)
-
-    def owner_merges_first(argv):
-        if "--no-commit" in argv and "-s" not in argv:
-            # the owner's own merge lands between the preflight and the resolver's merge, which git then refuses
-            real(["merge", "--no-ff", "--no-commit", "-s", "ours", world.base])
-            return real(argv)
-        return real(argv)
-    got = world.resolve(git=owner_merges_first)
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is False, got
-    assert world.merge_in_progress() and git(world.root, "rev-parse", "MERGE_HEAD") == world.base
+    got = world.resolve(git=tampered(lambda argv: "--no-commit" in argv, code=0, real_first=True))
+    assert got["reason"] == MC.REASON_CONFLICTS_DIFFER and got["scratchRemoved"] is True, got
+    assert got["commit"] is None
 
 
-def test_an_unmerged_set_that_differs_from_merge_tree_aborts_conflicts_differ(tmp_path):
+def test_a_merge_that_exits_other_than_0_or_1_refuses_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    run = tampered(world, lambda argv: "--diff-filter=U" in argv, code=0, text="other.txt\0")
-    got = world.resolve(git=run)
-    assert got["reason"] == MC.REASON_CONFLICTS_DIFFER and got["aborted"] is True, got
-    assert not world.merge_in_progress()
+    got = world.resolve(git=tampered(lambda argv: "--no-commit" in argv, code=128))
+    assert got["reason"] == MC.REASON_GIT_FAILED and "merge exited 128" in got["detail"], got
+    assert got["scratchRemoved"] is True
 
 
-def test_an_unmerged_read_that_fails_aborts_git_failed(tmp_path):
+def test_an_unmerged_set_that_differs_from_merge_tree_refuses_conflicts_differ(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    got = world.resolve(git=tampered(world, lambda argv: "--diff-filter=U" in argv, code=128))
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True and not world.merge_in_progress()
+    got = world.resolve(git=tampered(lambda argv: "--diff-filter=U" in argv, code=0, text="other.txt\0"))
+    assert got["reason"] == MC.REASON_CONFLICTS_DIFFER and got["scratchRemoved"] is True, got
 
 
-def test_a_seed_that_fails_aborts_git_failed(tmp_path):
+def test_an_unmerged_read_that_fails_refuses_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    got = world.resolve(git=tampered(world, lambda argv: argv[0] == "checkout", code=1))
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True and not world.merge_in_progress()
+    got = world.resolve(git=tampered(lambda argv: "--diff-filter=U" in argv, code=128))
+    assert got["reason"] == MC.REASON_GIT_FAILED and got["scratchRemoved"] is True
 
 
-def test_an_add_that_fails_aborts_git_failed(tmp_path):
+def test_a_seed_checkout_that_fails_refuses_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    real = R.production_git(world.root)
-    adds = []
-
-    def run(argv):
-        if argv[:2] == ["add", "-A"]:
-            adds.append(argv)
-            if len(adds) == 1:
-                return 1, ""
-        return real(argv)
-
-    got = world.resolve(git=run)
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True and not world.merge_in_progress(), got
-    assert git(world.root, "rev-parse", "HEAD") == world.head and world.status() == ""
+    got = world.resolve(git=tampered(lambda argv: argv[0] == "checkout", code=1))
+    assert got["reason"] == MC.REASON_GIT_FAILED and "checkout" in got["detail"], got
+    assert got["scratchRemoved"] is True
 
 
-def test_a_command_that_half_writes_a_seeded_path_and_fails_still_aborts_cleanly(tmp_path):
+def test_a_seed_removal_that_fails_refuses_git_failed(tmp_path):
+    world = ledger_dropped_world(tmp_path)
+    world.declare([LEDGER])
+    got = world.resolve(git=tampered(lambda argv: argv[0] == "rm", code=1))
+    assert got["reason"] == MC.REASON_GIT_FAILED and "rm exited" in got["detail"], got
+    assert got["scratchRemoved"] is True
+
+
+def test_an_add_that_fails_refuses_git_failed(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    got = world.resolve(git=tampered(lambda argv: argv[:2] == ["add", "-A"], code=1))
+    assert got["reason"] == MC.REASON_GIT_FAILED and "add -A" in got["detail"], got
+    assert got["scratchRemoved"] is True and got["commit"] is None
+
+
+def test_a_command_that_half_writes_a_seeded_path_and_fails_refuses(tmp_path):
     half = "open('gen.txt', 'w').write('partial\\n')\nraise SystemExit(3)\n"
     world = gen_world(tmp_path, extra={"tools/half.py": half})
     world.declare([entry(command="%s tools/half.py" % PY)])
     got = world.resolve()
-    assert got["reason"] == MC.REASON_COMMAND_FAILED and got["aborted"] is True, got
-    assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
-    assert world.status() == ""
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and got["scratchRemoved"] is True, got
 
 
-def test_a_write_tree_that_fails_aborts_unresolved(tmp_path):
+def test_a_write_tree_that_fails_refuses_unresolved(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    got = world.resolve(git=tampered(world, lambda argv: argv == ["write-tree"], code=128))
-    assert got["reason"] == MC.REASON_UNRESOLVED and got["aborted"] is True and not world.merge_in_progress()
+    got = world.resolve(git=tampered(lambda argv: argv == ["write-tree"], code=128))
+    assert got["reason"] == MC.REASON_UNRESOLVED and got["scratchRemoved"] is True, got
 
 
-def test_a_staged_delta_read_that_fails_aborts_git_failed(tmp_path):
+def test_a_staged_delta_read_that_fails_refuses_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    # the staged-tree diff names git's merge tree and the staged tree, never the head (the preflight's names the head)
-    run = tampered(world, lambda argv: "--no-renames" in argv and world.head not in argv, code=128)
-    got = world.resolve(git=run)
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True and not world.merge_in_progress()
+    got = world.resolve(git=tampered(lambda argv: "--no-renames" in argv, code=128))
+    assert got["reason"] == MC.REASON_GIT_FAILED and "staged tree" in got["detail"], got
+    assert got["scratchRemoved"] is True
 
 
-@pytest.mark.parametrize("step", ["incoming", "tracked"])
-def test_a_failed_read_of_the_paths_the_base_brings_in_refuses_before_the_merge(tmp_path, step):
+def test_a_commit_that_fails_refuses_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    if step == "incoming":
-        picks = lambda argv: "--no-renames" in argv and world.head in argv  # noqa: E731
-    else:
-        picks = lambda argv: argv[:1] == ["ls-files"]  # noqa: E731
-    real, calls = world.recording()
-    run = tampered(world, picks, code=128)
-
-    def both(argv):
-        calls.append(list(argv))
-        return run(argv)
-    got = world.resolve(git=both)
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is False, got
-    assert not merge_started(calls)
+    got = world.resolve(git=tampered(lambda argv: argv[0] == "commit", code=1))
+    assert got["reason"] == MC.REASON_GIT_FAILED and got["commit"] is None and got["scratchRemoved"] is True
 
 
-def test_a_commit_that_fails_aborts_git_failed(tmp_path):
+def test_a_final_head_read_that_fails_refuses_git_failed_and_names_no_commit(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    got = world.resolve(git=tampered(world, lambda argv: argv[0] == "commit", code=1))
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True and got["commit"] is None
-    assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
+    seen = []
+
+    def make(cwd):
+        real = R.production_git(cwd)
+
+        def run(argv):
+            if argv == ["rev-parse", "HEAD"]:
+                seen.append(argv)
+                if len(seen) == 2:  # the first read checks the scratch worktree, the second reads the commit
+                    return 128, ""
+            return real(argv)
+        return run
+
+    got = world.resolve(git=make)
+    assert got["reason"] == MC.REASON_GIT_FAILED and "HEAD could not be read" in got["detail"], got
+    assert got["commit"] is None and got["scratchRemoved"] is True
 
 
 ARGV_SCRIPT = "import sys\nopen('gen.txt', 'w').write(sys.argv[1] + '\\n')\n"
@@ -1030,10 +917,23 @@ def test_the_resolver_never_pushes_or_runs_a_shell(tmp_path, monkeypatch):
     monkeypatch.setenv("MECHANICAL_TEST_VALUE", "expanded")
     world = gen_world(tmp_path, extra={"tools/argv.py": ARGV_SCRIPT})
     world.declare([entry(command="%s tools/argv.py $MECHANICAL_TEST_VALUE" % PY)])
-    run, calls = world.recording()
-    assert world.resolve(git=run)["outcome"] == MC.OUTCOME_COMMITTED
+    make, calls = world.recording()
+    got = world.resolve(git=make)
+    assert got["outcome"] == MC.OUTCOME_COMMITTED
     assert not any(argv and argv[0] in ("push", "fetch", "pull") for argv in calls)
-    assert git(world.root, "show", "HEAD:gen.txt") == "$MECHANICAL_TEST_VALUE"
+    assert blob(world.root, got["commit"], "gen.txt") == "$MECHANICAL_TEST_VALUE\n"
+
+
+def test_the_resolver_runs_only_merge_tree_and_worktree_add_and_remove_through_the_callers_checkout(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    make, calls = world.recording()
+    got = world.resolve(git=make)
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert len(make.by_cwd) == 2 and world.root in make.by_cwd, list(make.by_cwd)
+    assert {" ".join(argv[:2]) if argv[0] == "worktree" else argv[0] for argv in make.by_cwd[world.root]} == {
+        "merge-tree", "worktree add", "worktree remove"}
+    assert not any("prune" in argv for argv in calls)
 
 
 # --- row 11: nothing declared --------------------------------------------------------------------------------------
@@ -1041,8 +941,8 @@ def test_the_resolver_never_pushes_or_runs_a_shell(tmp_path, monkeypatch):
 
 def test_row_11_nothing_declared_refuses_with_the_reason_read_entries_gave(tmp_path):
     world = gen_world(tmp_path)
-    run, calls = world.recording()
-    got = world.resolve(git=run)
+    make, calls = world.recording()
+    got = world.resolve(git=make)
     assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.read_entries(world.decl)["reason"] == MC.REASON_NONE_DECLARED
     assert calls == [] and not world.merge_in_progress()
 
@@ -1052,6 +952,470 @@ def test_row_11_a_malformed_declaration_refuses_declaration_malformed(tmp_path):
     CM.write_project_config_item(world.decl, SLUG, "not-a-list")
     got = world.resolve()
     assert got["reason"] == MC.REASON_DECLARATION_MALFORMED and got["detail"] == PC.REASON_MECHANICAL_NOT_A_LIST
+    assert got["scratch"] is None
+
+
+def test_row_11_an_unreadable_declaration_refuses_declaration_unreadable(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    Path(CM.core_path(world.decl, persist_backfill=False)).write_text("corrupt calibration\n", encoding="utf-8")
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_DECLARATION_UNREADABLE and got["scratch"] is None, got
+
+
+# --- the layer-1 fix order's rows ----------------------------------------------------------------------------------
+
+
+def test_fix_row_1_a_generator_whose_command_is_true_refuses_and_leaves_the_callers_checkout_alone(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([entry(command="true")])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "gen.txt" in got["detail"] and "left it as it was seeded" in got["detail"], got
+    assert got["commit"] is None and got["scratchRemoved"] is True
+    assert not os.path.exists(got["scratch"]) and not os.path.exists(os.path.dirname(got["scratch"]))
+    assert git(world.root, "rev-parse", "HEAD") == world.head
+    assert git(world.root, "symbolic-ref", "HEAD") == "refs/heads/pr"
+    assert git(world.root, "status", "--porcelain", "--untracked-files=all", "--ignored") == ""
+
+
+def test_fix_row_2_a_generator_that_skips_an_existing_file_refuses(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([entry(command="%s tools/skip.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "gen.txt" in got["detail"], got
+    assert "left it as it was seeded" in got["detail"] and got["commit"] is None and got["scratchRemoved"] is True
+
+
+def test_fix_row_3_a_command_that_appends_to_the_conflicted_file_refuses_with_the_marker_detail(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([entry(command="%s tools/append.py gen.txt more" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "gen.txt" in got["detail"], got
+    assert "holds a git conflict-marker line" in got["detail"] and "seeded" not in got["detail"], got
+    assert got["commit"] is None and got["scratchRemoved"] is True
+
+
+def test_fix_row_4_the_head_coverage_call_shape_refuses_a_command_that_leaves_gits_conflict_block(tmp_path):
+    world = gen_world(tmp_path)
+    run = R.production_git(world.root)
+    merged = MC.merge_conflicts(run, world.head, world.base)
+    # a merge commit that holds git's own conflict block, made by git itself: merge, add, commit
+    merging = subprocess.run(["git", "-C", world.root, *IDENT, "merge", "--no-ff", "--no-commit", world.base],
+                             capture_output=True, text=True)
+    assert merging.returncode == 1, (merging.stdout, merging.stderr)
+    git(world.root, "add", "-A")
+    git(world.root, "commit", "-q", "--no-edit")
+    assert "<<<<<<< HEAD" in world.read("gen.txt")
+    # p2 is the base's side, the conflicted tree is merge-tree's
+    nothing = MC.seed_and_run(run, world.root, merged["conflicts"], [entry(command="true")], world.base,
+                              merged["tree"], 30)
+    assert nothing["ok"] is False and nothing["reason"] == MC.REASON_COMMAND_FAILED, nothing
+    assert "gen.txt" in nothing["detail"] and "left it as it was seeded" in nothing["detail"]
+    real = MC.seed_and_run(run, world.root, merged["conflicts"], [GENERATOR], world.base, merged["tree"], 30)
+    assert real == {"ok": True, "reason": None, "detail": None}
+    assert world.read("gen.txt") == "first=a-pr last=g-main\n"
+
+
+def test_fix_row_5_a_ledger_command_that_does_nothing_refuses(tmp_path):
+    world = World(tmp_path, LEDGER_PR, LEDGER_MAIN)
+    world.declare([{**LEDGER, "command": "true"}])
+    got = world.resolve()
+    # committed, the base's side would stand and the pull request's own line be lost
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "ledger.txt" in got["detail"], got
+    assert "left it as it was seeded" in got["detail"] and got["commit"] is None
+
+
+def test_fix_row_5_a_ledger_the_base_removed_whose_command_does_nothing_refuses(tmp_path):
+    world = ledger_dropped_world(tmp_path)
+    world.declare([{**LEDGER, "command": "true"}])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "ledger.txt" in got["detail"], got
+    assert "left it as it was seeded" in got["detail"] and got["commit"] is None
+
+
+def test_fix_row_6_a_generated_file_with_a_line_of_equals_signs_is_committed(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([entry(command="%s tools/setext.py" % PY)])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert blob(world.root, got["commit"], "gen.txt") == "Title\n=======\nbody\n"
+
+
+@pytest.mark.parametrize("data, holds", [
+    (b"a\n<<<<<<< pr\nx\n", True), (b"<<<<<<<\n", True), (b"||||||| base\n", True), (b">>>>>>>\r\n", True),
+    (b">>>>>>> main", True), (b"ok\n=======\n", False), (b"ok\r\n=======\r\n", False),
+    (b"x <<<<<<< y\n", False), (b"<<<<<<<x\n", False), (b"", False),
+])
+def test_the_marker_rule_reads_git_blocks_and_not_a_heading_underline(data, holds):
+    assert MC._holds_marker(data) is holds
+
+
+@pytest.mark.parametrize("data, width, holds", [
+    (b"<<<<<<<<<<<< pr\n", 12, True), (b">>>>>>>>>>>>\n", 12, True), (b"<<<<<<< pr\n", 12, True),
+    (b"<<<<<<<<<<<< pr\n", 7, False), (b"<<<<<<<<<<<<< pr\n", 12, False), (b"||| x\n", 3, True),
+])
+def test_the_marker_rule_reads_the_width_git_used_and_the_default(data, width, holds):
+    assert MC._holds_marker(data, width) is holds
+
+
+@pytest.mark.parametrize("size", ["wide", "\u00b2", "0"])
+def test_a_path_whose_marker_width_cannot_be_read_refuses(tmp_path, monkeypatch, size):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=%s\n" % size})
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "is not a width" in got["detail"], got
+    assert got["commit"] is None
+
+
+# an untracked attributes file (no undeclared-change check sees it) that sets the width back after git seeded at 12
+REWIDTH = ("import os, subprocess\n"
+           "path = subprocess.run(['git', 'rev-parse', '--git-path', 'info/attributes'], capture_output=True, text=True,\n"
+           "                      check=True).stdout.strip()\n"
+           "os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+           "open(path, 'a').write('gen.txt conflict-marker-size=7\\n')\n"
+           "open('gen.txt', 'w').write('<<<<<<<<<<<< pr\\nfirst=a-pr last=g-main\\n>>>>>>>>>>>> main\\n')\n")
+
+
+def test_a_recipe_that_drops_the_marker_width_still_has_its_markers_read_at_the_seeded_width(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=12\n", "tools/rewidth.py": REWIDTH})
+    world.declare([entry(command="%s tools/rewidth.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holds a git conflict-marker line" in got["detail"], got
+    assert got["commit"] is None
+
+
+# keeps git's conflict block but writes it in UTF-16, and tells git (untracked attributes) to stage the path from UTF-16
+TRANSCODE = ("import os, subprocess\n"
+             "path = subprocess.run(['git', 'rev-parse', '--git-path', 'info/attributes'], capture_output=True, text=True,\n"
+             "                      check=True).stdout.strip()\n"
+             "os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+             "open(path, 'a').write('gen.txt working-tree-encoding=UTF-16\\n')\n"
+             "block = '<<<<<<< pr\\nfirst=a-pr last=g-main\\n>>>>>>> main\\n'\n"
+             "open('gen.txt', 'wb').write(block.encode('utf-16'))\n")
+DELETE = "import os\nos.remove('gen.txt')\n"
+
+
+def test_a_recipe_that_moves_the_path_to_another_encoding_still_has_its_markers_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={"tools/transcode.py": TRANSCODE})
+    world.declare([entry(command="%s tools/transcode.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holds a git conflict-marker line" in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_recipe_that_removes_a_path_with_an_unreadable_width_is_not_refused_for_the_width(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=wide\n", "tools/delete.py": DELETE})
+    world.declare([entry(command="%s tools/delete.py" % PY)])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
+def test_a_path_with_a_working_tree_encoding_is_read_in_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt working-tree-encoding=ISO-8859-1\n"})
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    marked = "<<<<<<< pr\n".encode("utf-16")
+    assert not MC._holds_marker(marked) and MC._holds_marker(MC._as_text(marked, "UTF-16"))
+    assert MC._as_text(b"x", "no-such-encoding") is None and MC._as_text(b"\xff", "UTF-8") is None
+
+
+def test_a_recipe_runs_with_gits_routing_variables_cleared(tmp_path, monkeypatch):
+    # an inherited GIT_INDEX_FILE would send a recipe's own git calls to the caller's index
+    envs = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            envs.append(kwargs.get("env"))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(MC.subprocess, "Popen", Spy)
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path)
+    (tmp_path / "stray").write_text("stray\n")
+    stray = git(world.root, "hash-object", "-w", str(tmp_path / "stray"))
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    subprocess.run(["git", "init", "-q", str(scratch)], check=True)
+    index = os.path.join(world.root, ".git", "index")
+    before = open(index, "rb").read()
+    monkeypatch.setenv("GIT_INDEX_FILE", index)
+    monkeypatch.setenv("GIT_DIR", os.path.join(world.root, ".git"))
+    envs.clear()  # the spy patches the shared subprocess module, so the fixture's own git calls came through it
+    got = MC._run_command(str(scratch), "git update-index --add --cacheinfo 100644,%s,stray.txt" % stray, 30)
+    assert len(envs) == 1 and not set(envs[0]) & set(MC.git_routing.GIT_ROUTING_VARS), envs
+    assert envs[0]["PATH"] == os.environ["PATH"]
+    assert got is None and open(index, "rb").read() == before, got
+    monkeypatch.delenv("GIT_INDEX_FILE")
+    monkeypatch.delenv("GIT_DIR")
+    assert git(str(scratch), "ls-files", "--cached") == "stray.txt"
+
+
+def test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group(tmp_path, monkeypatch):
+    # the refusal branch alone, with the survivors named by the test, so it runs where /proc and ps cannot see
+    stopped = []
+    real_kill = MC._kill_group
+    monkeypatch.setattr(MC, "_kill_group", lambda pgid: (stopped.append(pgid), real_kill(pgid))[1])
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [4242, 4243])
+    got = MC._run_command(str(tmp_path), "true", 30)
+    assert got is not None and got.endswith("exited but left a process running (pid 4242, 4243)"), got
+    assert len(stopped) == 1
+    stopped.clear()
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    assert MC._run_command(str(tmp_path), "true", 30) is None and stopped == []
+
+
+NO_PROC = "this platform has no /proc"
+
+
+# each case reads through one reader alone, the other turned off, so a reader that breaks fails its case; the skips are the
+# shared guard's (proc_namespace: only in the claude write sandbox), never a skip on the production reader's own answer
+@pytest.mark.parametrize("reader", [
+    pytest.param("proc", marks=pytest.mark.proc_containment),
+    pytest.param("ps", marks=pytest.mark.process_listing),
+])
+def test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is_stopped(tmp_path, monkeypatch, reader):
+    if reader == "ps":
+        monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    else:
+        if not os.path.isdir("/proc"):
+            pytest.skip(NO_PROC)
+        monkeypatch.setattr(MC, "_read_ps", lambda: None)
+    pidfile = str(tmp_path / "child.pid")
+    world = gen_world(tmp_path, extra={"tools/straggler.py": STRAGGLER})
+    world.declare([entry(command="%s tools/straggler.py %s" % (PY, shlex.quote(pidfile)))])
+    got = world.resolve(timeout=30)
+    pid = int(Path(pidfile).read_text())
+    try:
+        assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == MC.REASON_COMMAND_FAILED, got
+        assert "left a process running" in got["detail"] and str(pid) in got["detail"], got
+        assert got["commit"] is None and got["scratchRemoved"] is True
+        deadline = time.monotonic() + 5
+        while alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not alive(pid)
+    finally:
+        if alive(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+def test_a_proc_that_is_not_this_namespaces_own_is_not_trusted(monkeypatch):
+    monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    monkeypatch.setattr(MC, "_read_ps", lambda: [(77, "S", 77)])
+    monkeypatch.setattr(MC, "_proc_is_ours", lambda: True)  # the host's own /proc is not what this case reads
+    assert MC._group_survivors(77, 77) == []
+    monkeypatch.setattr(MC, "_proc_is_ours", lambda: False)
+    assert MC._group_survivors(77, 77) is None
+
+
+@pytest.mark.proc_containment
+def test_this_processs_own_proc_is_trusted():
+    assert MC._proc_is_ours() is True
+
+
+def test_fix_row_8_a_leftover_check_that_cannot_be_made_counts_the_command_as_failed(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    monkeypatch.setattr(MC, "_read_ps", lambda: None)
+    assert MC._group_survivors(1, 1) is None
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None and got["scratchRemoved"] is True
+
+
+def foreign_proc_world(tmp_path, monkeypatch, ps_rows):
+    """A resolution world whose ``/proc`` lists another pid namespace (no row for the leader) and whose ``ps`` answers
+    ``ps_rows(leader)`` (None: it cannot answer). The leader's pid is read off the last ``Popen`` the runner made."""
+    pids = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            pids.append(self.pid)
+
+    monkeypatch.setattr(MC.subprocess, "Popen", Spy)
+    monkeypatch.setattr(MC, "_read_proc", lambda: [(pids[-1] + 100000, "S", pids[-1] + 100000)])
+    monkeypatch.setattr(MC, "_read_ps", lambda: None if ps_rows is None else ps_rows(pids[-1]))
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    return world
+
+
+def test_a_foreign_proc_listing_and_no_ps_refuses_could_not_tell(tmp_path, monkeypatch):
+    world = foreign_proc_world(tmp_path, monkeypatch, None)
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None and got["scratchRemoved"] is True
+
+
+def test_a_foreign_proc_listing_and_a_foreign_ps_listing_refuses_could_not_tell(tmp_path, monkeypatch):
+    world = foreign_proc_world(tmp_path, monkeypatch, lambda leader: [(leader + 200000, "S", leader + 200000)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "could not tell whether it left a process running" in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_foreign_proc_listing_falls_back_to_a_ps_listing_that_holds_the_leader(tmp_path, monkeypatch):
+    world = foreign_proc_world(tmp_path, monkeypatch, lambda leader: [(leader, "Z", leader)])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
+def test_a_foreign_proc_listing_and_a_ps_listing_with_a_live_group_member_refuses_and_stops_the_group(
+        tmp_path, monkeypatch):
+    stopped = []
+    real_kill = MC._kill_group
+    monkeypatch.setattr(MC, "_kill_group", lambda pgid: (stopped.append(pgid), real_kill(pgid))[1])
+    world = foreign_proc_world(
+        tmp_path, monkeypatch, lambda leader: [(leader, "Z", leader), (leader + 1, "S", leader)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED, got
+    assert "left a process running" in got["detail"] and "could not tell" not in got["detail"], got
+    assert got["commit"] is None and len(stopped) == 1
+
+
+def test_group_survivors_trusts_a_listing_only_when_it_holds_the_leader(monkeypatch):
+    ours = [(10, "Z", 10), (11, "S", 10), (12, "S", 10), (13, "Z", 10), (14, "S", 99)]
+    foreign = [(500, "S", 10), (501, "S", 10)]
+    monkeypatch.setattr(MC, "_read_proc", lambda: foreign)
+    monkeypatch.setattr(MC, "_read_ps", lambda: foreign)
+    assert MC._group_survivors(10, 10) is None
+    monkeypatch.setattr(MC, "_read_ps", lambda: ours)
+    assert MC._group_survivors(10, 10) == [11, 12]
+    monkeypatch.setattr(MC, "_read_proc", lambda: [(10, "Z", 10)])
+    monkeypatch.setattr(MC, "_read_ps", lambda: pytest.fail("ps is not asked when /proc holds the leader"))
+    assert MC._group_survivors(10, 10) == []
+    monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    monkeypatch.setattr(MC, "_read_ps", lambda: None)
+    assert MC._group_survivors(10, 10) is None
+
+
+@pytest.mark.proc_containment
+def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader(tmp_path, monkeypatch):
+    if not os.path.isdir("/proc"):
+        pytest.skip(NO_PROC)
+    monkeypatch.setattr(MC, "_read_ps", lambda: None)  # the /proc reader alone answers, so its break fails here
+    # the leader starts its own member, so the member inherits the leader's group (setpgid refuses a
+    # move into a group of another session, so the test cannot place a member there itself)
+    leader = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(30)\"])\n"
+        "print(child.pid, flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", leader], start_new_session=True, stdout=subprocess.PIPE, text=True)
+    try:
+        member_pid = int(proc.stdout.readline())
+        assert MC._group_survivors(proc.pid, proc.pid) == [member_pid]
+        assert MC._group_survivors(proc.pid + 100000, proc.pid) == []
+    finally:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        proc.stdout.close()
+
+
+def test_fix_row_9_the_callers_checkout_is_never_touched_and_a_file_there_the_merge_writes_does_not_refuse(tmp_path):
+    # the base brings in local.env (ignored in the caller's checkout) and notes.txt (untracked there)
+    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "local.env": "from-base\n", "notes.txt": "from-base\n"})
+    world.declare([GENERATOR])
+    _exclude(world, "local.env")
+    world.write("local.env", "my-local-secret\n")
+    world.write("notes.txt", "my untracked notes\n")
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert world.read("local.env") == "my-local-secret\n" and world.read("notes.txt") == "my untracked notes\n"
+    assert git(world.root, "rev-parse", "HEAD") == world.head
+    assert git(world.root, "symbolic-ref", "HEAD") == "refs/heads/pr"
+    status = git(world.root, "status", "--porcelain", "--untracked-files=all", "--ignored")
+    assert sorted(status.splitlines()) == ["!! local.env", "?? notes.txt"]
+    assert git(world.root, "cat-file", "-t", got["commit"]) == "commit"
+    parents = git(world.root, "rev-list", "--parents", "-n", "1", got["commit"]).split()
+    assert parents == [got["commit"], world.head, world.base]
+    assert blob(world.root, got["commit"], "local.env") == "from-base\n"
+
+
+def test_fix_row_10_a_worktree_remove_that_fails_leaves_the_scratch_and_says_so(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    calls = []
+
+    def seam(cwd):
+        real = R.production_git(cwd)
+
+        def run(argv):
+            calls.append(list(argv))
+            if argv[:2] == ["worktree", "remove"]:
+                return 1, ""
+            return real(argv)
+        return run
+
+    got = world.resolve(solo=False, git=seam)
+    try:
+        assert got["outcome"] == MC.OUTCOME_COMMITTED and got["scratchRemoved"] is False, got
+        assert os.path.isdir(got["scratch"]), got
+        assert os.path.realpath(got["scratch"]) in world.worktrees()
+        # nothing deleted it by hand and nothing pruned the registration
+        assert sum(1 for argv in calls if argv[:2] == ["worktree", "remove"]) == 1
+        assert not any("prune" in argv for argv in calls)
+    finally:
+        git(world.root, "worktree", "remove", "--force", got["scratch"])
+        os.rmdir(os.path.dirname(got["scratch"]))
+    world.only_the_caller()
+
+
+@pytest.mark.parametrize("case", ["undeclared", "no-conflict", "none-declared", "bad-sha", "bad-base"])
+def test_fix_row_11_a_refusal_before_any_scratch_names_none_and_registers_no_worktree(tmp_path, case):
+    declared, kwargs, reason = True, {}, None
+    if case == "undeclared":
+        world, reason = World(tmp_path, {**GEN_PR, **OTHER_PR}, {**GEN_MAIN, **OTHER_MAIN}), MC.REASON_UNDECLARED_FILES
+    elif case == "no-conflict":
+        world, reason = World(tmp_path, OTHER_PR, LEDGER_MAIN), MC.REASON_NO_CONFLICT
+    elif case == "none-declared":
+        world, reason, declared = gen_world(tmp_path), MC.REASON_NONE_DECLARED, False
+    else:
+        world, reason = gen_world(tmp_path), MC.REASON_INPUT_INVALID
+        kwargs = {"head": "main"} if case == "bad-sha" else {"base": "a" * 39}
+    if declared:
+        world.declare([GENERATOR])
+    make, calls = world.recording()
+    got = world.resolve(git=make, **kwargs)
+    assert got["outcome"] == MC.OUTCOME_REFUSED and got["reason"] == reason, got
+    assert got["scratch"] is None and got["scratchRemoved"] is None, got
+    assert not any(argv[0] == "worktree" for argv in calls)
+    world.only_the_caller()
+
+
+@pytest.mark.parametrize("which", ["head", "base"])
+@pytest.mark.parametrize("bad", ["main", "abc123", "", "G" * 40, "a" * 39, None])
+def test_a_sha_that_is_not_a_full_40_hex_refuses_input_invalid(tmp_path, which, bad):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    got = world.resolve(**{which: bad})
+    assert got["reason"] == MC.REASON_INPUT_INVALID and which in got["detail"], got
+    assert got["scratch"] is None and got["scratchRemoved"] is None
+
+
+def test_fix_row_12_a_clean_finish_sends_no_group_signal(tmp_path, monkeypatch):
+    sent = []
+    real = os.killpg
+    monkeypatch.setattr(os, "killpg", lambda *args: (sent.append(args), real(*args))[1])
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert MC._run_command(world.root, "true", 30) is None
+    assert sent == []
 
 
 # --- row 12: the CLI -----------------------------------------------------------------------------------------------
@@ -1065,22 +1429,27 @@ def run_cli(*args):
 def test_row_12_the_cli_prints_a_refusal_and_exits_1(tmp_path):
     world = gen_world(tmp_path)
     world.declare([entry(command="%s tools/fail.py" % PY)])
-    code, out, err = run_cli("resolve", "--worktree", world.root, "--head", world.head, "--base", world.base,
+    code, out, err = run_cli("resolve", "--repo", world.root, "--head", world.head, "--base", world.base,
                              "--declarations-from", world.decl)
     assert code == 1, (out, err)
     payload = json.loads(out)
-    assert payload["outcome"] == MC.OUTCOME_REFUSED and payload["reason"] == MC.REASON_COMMAND_FAILED and payload["aborted"] is True
+    assert payload["outcome"] == MC.OUTCOME_REFUSED and payload["reason"] == MC.REASON_COMMAND_FAILED
+    assert payload["scratchRemoved"] is True and "aborted" not in payload
+    world.only_the_caller()
 
 
 def test_row_12_the_cli_commits_and_exits_0(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    code, out, err = run_cli("resolve", "--worktree", world.root, "--head", world.head, "--base", world.base,
+    before = world.snapshot()
+    code, out, err = run_cli("resolve", "--repo", world.root, "--head", world.head, "--base", world.base,
                              "--declarations-from", world.decl, "--timeout", "30")
     assert code == 0, (out, err)
     payload = json.loads(out)
     assert payload["outcome"] == MC.OUTCOME_COMMITTED and payload["ok"] is True
-    assert git(world.root, "rev-parse", "HEAD") == payload["commit"]
+    assert git(world.root, "cat-file", "-t", payload["commit"]) == "commit"
+    assert world.snapshot() == before and git(world.root, "rev-parse", "HEAD") == world.head
+    world.only_the_caller()
 
 
 def test_row_12_the_cli_entries_prints_read_entries_and_exits_0(tmp_path):
@@ -1091,8 +1460,12 @@ def test_row_12_the_cli_entries_prints_read_entries_and_exits_0(tmp_path):
     assert json.loads(out) == {"entries": [GENERATOR], "reason": None, "detail": None}
 
 
-def test_row_12_the_cli_exits_2_on_a_usage_error():
-    code, out, err = run_cli("resolve", "--worktree", "x")
+def test_row_12_the_cli_exits_2_on_a_usage_error_and_no_longer_takes_worktree(tmp_path):
+    code, out, err = run_cli("resolve", "--repo", "x")
+    assert code == 2 and out == ""
+    world = gen_world(tmp_path)
+    code, out, err = run_cli("resolve", "--worktree", world.root, "--head", world.head, "--base", world.base,
+                             "--declarations-from", world.decl)
     assert code == 2 and out == ""
 
 
@@ -1133,9 +1506,9 @@ def test_every_accepted_rule_has_a_replay_decision():
 
 
 def test_seed_and_run_refuses_a_rule_with_no_replay_decision_before_seeding(tmp_path):
-    run, calls = gen_world(tmp_path).recording()
+    make, calls = gen_world(tmp_path).recording()
     future = {"pattern": "gen.txt", "rule": "future-rule", "command": "true"}
-    got = MC.seed_and_run(run, str(tmp_path), ["gen.txt"], [future], "a" * 40, "b" * 40, 5)
+    got = MC.seed_and_run(make(str(tmp_path)), str(tmp_path), ["gen.txt"], [future], "a" * 40, "b" * 40, 5)
     assert got["ok"] is False and got["reason"] == MC.REASON_DECLARATION_MALFORMED and "future-rule" in got["detail"]
     assert calls == []
 
@@ -1152,7 +1525,7 @@ def test_the_reason_and_outcome_spellings_are_pinned_once():
     # the CLI prints these words for a caller to read, so their spelling is pinned here, and only here
     assert MC.REASONS == (
         "none-declared", "declaration-malformed", "declaration-unreadable", "undeclared-files",
-        "worktree-not-pristine", "no-conflict", "git-failed", "conflicts-differ", "command-failed",
+        "input-invalid", "no-conflict", "git-failed", "conflicts-differ", "command-failed",
         "undeclared-changes", "unresolved",
     )
     assert (MC.OUTCOME_COMMITTED, MC.OUTCOME_REFUSED) == ("committed", "refused")

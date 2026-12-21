@@ -93,13 +93,15 @@ outside every repository, checks out each merge detached, seeds every such path 
 parent, a generator file from git's conflicted automatic merge, so a committed resolution is never the replay's input), runs
 each matched entry's command once, and requires HEAD unmoved (``head-moved``) and the tree written by ``add -A`` equal to the
 merge's tree (``not-reproduced``, the paths in ``mechanical.differs``); a seed or a command that fails reads ``git-failed`` or
-``command-failed``. Any failure, or an exception anywhere in the proof, leaves the answer, ``files``, ``hunks`` and ``why``
+``command-failed``, and so does a path the commands left as it was seeded or holding a conflict-marker line (the resolver's
+own check). Any failure, or an exception anywhere in the proof, leaves the answer, ``files``, ``hunks`` and ``why``
 exactly as they were, adds one ``mechanical-ignored: <reason>`` line and sets ``mechanical.used`` false; so a proof never
 makes the answer worse. On success the answer is proven with no files or hunks and one ``proven-mechanical`` line, and
 ``mechanical`` lists the merges, the matched entries and the declared paths. The author rule does not apply on this path:
 the content is machine-reproduced, not read. ``mechanical`` is in the result only when the flag was given; without it the
 result is exactly as it was, and the check still writes nothing. With it the check creates and removes one throwaway
-worktree (git writes the objects it needs) and runs the project's declared commands in it.
+worktree (git writes the objects it needs) and runs the project's declared commands in it. When git cannot remove it, the
+worktree and its registration stay where they are and ``mechanical.scratchLeft`` names the path (else None).
 
 ``outcome(answer, ci, judged_clear, sheet, sheet_commit, head)`` is covered when the answer is proven, or judgement
 with ``judged_clear``. CI red is NOT-READY (``ci-red``, no review owed: the fix arrives as a new commit); not covered
@@ -124,7 +126,6 @@ import io
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 import tokenize
@@ -880,16 +881,17 @@ def _with_union(repo_root, base, record, head, proof, builder_author, git, base_
 # the mechanical-resolution proof (--mechanical)
 # --------------------------------------------------------------------------------------------
 
-def _mechanical_state(reason, detail=None, undeclared=(), differs=()):
-    """The ``mechanical`` object of a proof that was not used (``reason`` None: it had nothing to do)."""
+def _mechanical_state(reason, detail=None, undeclared=(), differs=(), scratch_left=None):
+    """The ``mechanical`` object of a proof that was not used (``reason`` None: it had nothing to do). ``scratchLeft`` is
+    the path of a replay worktree (or its directory) that could not be removed, else None."""
     return {"used": False, "reason": reason, "detail": detail, "merges": [], "entries": [], "paths": [],
-            "undeclared": list(undeclared), "differs": list(differs)}
+            "undeclared": list(undeclared), "differs": list(differs), "scratchLeft": scratch_left}
 
 
-def _mechanical_ignored(result, reason, detail=None, undeclared=(), differs=(), text=None):
+def _mechanical_ignored(result, reason, detail=None, undeclared=(), differs=(), text=None, scratch_left=None):
     """``result`` with one ``mechanical-ignored`` line and a ``mechanical`` that was not used; the answer is untouched."""
     result["why"].append(_line(WHY_MECHANICAL_IGNORED, text if text is not None else reason))
-    result["mechanical"] = _mechanical_state(reason, detail, undeclared, differs)
+    result["mechanical"] = _mechanical_state(reason, detail, undeclared, differs, scratch_left)
     return result
 
 
@@ -939,90 +941,70 @@ def _mechanical_steps(run, base, x, head, entries):
     return steps, None
 
 
-def _worktree_admin(worktree):
-    """The registration directory git made for ``worktree`` (``<git dir>/worktrees/<name>``, read from the worktree's
-    ``.git`` file), or None when it cannot be read or is not such a directory. The pointer is a filesystem path, so it
-    is read as bytes and decoded the way the filesystem names it (``os.fsdecode``), never as strict UTF-8."""
-    try:
-        with open(os.path.join(worktree, ".git"), "rb") as fh:
-            line = os.fsdecode(fh.read().strip())
-    except (OSError, ValueError):
-        return None
-    if not line.startswith("gitdir: "):
-        return None
-    admin = os.path.normpath(os.path.join(worktree, line[len("gitdir: "):]))
-    if os.path.basename(os.path.dirname(admin)) != "worktrees" or not os.path.isdir(admin):
-        return None
-    return admin
-
-
-def _registration_owned_by(admin, worktree):
-    """Whether the registration directory ``admin`` still names ``worktree`` (its ``gitdir`` file points at the
-    worktree's ``.git``), so a fallback deletion never takes a registration another worktree now holds."""
-    try:
-        with open(os.path.join(admin, "gitdir"), "rb") as fh:
-            named = os.fsdecode(fh.read().strip())
-    except (OSError, ValueError):
-        return False
-    # realpath on both sides: git may write the path through a symlinked temp directory (/tmp on macOS, say)
-    return os.path.realpath(named) == os.path.realpath(os.path.join(worktree, ".git"))
-
-
 def _mechanical_replay(run, steps, entries):
-    """Replay each merge of ``steps`` in one throwaway worktree: the state of the first refusal, or None when every
-    replay reproduced its merge's tree. The worktree and its directory are removed afterwards; a failed removal changes
-    nothing."""
+    """Replay each merge of ``steps`` in one throwaway worktree: ``(state, left)``, with ``state`` the first refusal (None
+    when every replay reproduced its merge's tree) and ``left`` the path git could not remove: the worktree when
+    ``worktree remove`` failed, the scratch directory when only its ``rmdir`` failed, else None. A failed removal leaves
+    the scratch and its registration where they are and changes no answer; nothing here deletes either by hand."""
     scratch = tempfile.mkdtemp(prefix="head-coverage-mechanical-")
     # the checkout's basename names its registration (``worktrees/<name>``), so it is the scratch directory's own unique
     # name: no other replay, and no other worktree a session adds, gets the same registration name while this one lives
     worktree = os.path.join(scratch, os.path.basename(scratch))
     attempted = False
     removed = False
-    admin = None
+    state = None
+    left = None
     try:
-        attempted = True
         code, _ = run(["worktree", "add", "--detach", worktree, steps[0]["merge"]])
-        if code != 0:
-            return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not add the throwaway worktree (exit %s)" % code)
-        admin = _worktree_admin(worktree)
+        attempted = code == 0
+        if not attempted:
+            state = _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not add the throwaway worktree (exit %s)" % code)
         inside = returning_review.production_git(worktree)
-        for step in steps:
+        for step in (steps if attempted else ()):
             merge = step["merge"]
             code, _ = inside(["checkout", "-q", "-f", "--detach", merge])
             if code != 0:
-                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not check out %s (exit %s)" % (merge[:8], code))
+                state = _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not check out %s (exit %s)" % (merge[:8], code))
+                break
             # axis: the clean removes ignored files too, and (the second -f) an ignored nested repository, so a cache one replay wrote never feeds the next — see bite-proof record i2704_head_coverage_mechanical (E-m-clean)
             code, _ = inside(["clean", "-ffdxq"])
             if code != 0:
-                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not clean the throwaway worktree (exit %s)" % code)
-            # axis: the replay seeds each path from its side (a ledger from the second parent, a generator from git's conflicted automatic merge) before the command runs, so a generator that skips an existing file cannot pass on the committed bytes — see bite-proof record i2704_head_coverage_mechanical (E-m-seed)
+                state = _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not clean the throwaway worktree (exit %s)" % code)
+                break
+            # axis: the replay seeds each path from its side and refuses a file the commands left as seeded or holding a conflict marker, so a generator that skips an existing file never reproduces a merge, whether its bytes differ from git's conflicted text or are that text — see bite-proof record i2704_head_coverage_mechanical (E-m-seed)
             seeded = mechanical_conflict.seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],
                                                       MECHANICAL_TIMEOUT)
             if not seeded["ok"]:
                 passed_on = (mechanical_conflict.REASON_GIT_FAILED, mechanical_conflict.REASON_COMMAND_FAILED)
                 reason = seeded["reason"] if seeded["reason"] in passed_on else mechanical_conflict.REASON_GIT_FAILED
-                return _mechanical_state(reason, seeded["detail"])
+                state = _mechanical_state(reason, seeded["detail"])
+                break
             code, text = inside(["rev-parse", "HEAD"])
             if code != 0 or not isinstance(text, str):
-                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not read HEAD of the throwaway worktree (exit %s)" % code)
+                state = _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not read HEAD of the throwaway worktree (exit %s)" % code)
+                break
             # axis: a declared command that moves HEAD is refused, so the tree written below is the merge's own replay — see bite-proof record i2704_head_coverage_mechanical (E-m-head)
             if text.strip() != merge:
-                return _mechanical_state("head-moved", "a declared command moved HEAD away from %s" % merge[:8])
+                state = _mechanical_state("head-moved", "a declared command moved HEAD away from %s" % merge[:8])
+                break
             code, _ = inside(["add", "-A"])
             if code != 0:
-                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git add -A exited %s" % code)
+                state = _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git add -A exited %s" % code)
+                break
             code, text = inside(["write-tree"])
             written = text.strip() if isinstance(text, str) else ""
             wanted = _tree_of(run, merge)
             if code != 0 or not returning_review._is_sha(written) or wanted is None:
-                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not write or read a tree for %s" % merge[:8])
+                state = _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not write or read a tree for %s" % merge[:8])
+                break
             # axis: the tree the replay writes is the merge's own tree, byte and mode, so a declared file whose committed content is not what its command makes is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-tree)
             if written != wanted:
                 code, text = inside(["diff", "--cached", "--name-only", "-z", "--ignore-submodules=none", merge])
                 differs = sorted({name for name in text.split("\0") if name}) if code == 0 and isinstance(text, str) else []
-                return _mechanical_state("not-reproduced", "the replay of %s wrote another tree" % merge[:8], differs=differs)
-        return None
+                state = _mechanical_state("not-reproduced", "the replay of %s wrote another tree" % merge[:8], differs=differs)
+                break
     finally:
+        # axis: a failed removal leaves the scratch worktree and its registration where they are and the state names it, so nothing is deleted by hand and nothing left is unsaid — see bite-proof record i2704_head_coverage_mechanical (E-m-left-behind)
         if attempted:
             # git's own removal, by the exact checkout path, is tried twice while the checkout still exists
             for _attempt in range(2):
@@ -1030,14 +1012,13 @@ def _mechanical_replay(run, steps, entries):
                 removed = code == 0
                 if removed:
                     break
-        # the ownership check reads the registration before the checkout goes, while both still name each other
-        owned = attempted and not removed and admin is not None and _registration_owned_by(admin, worktree)
-        shutil.rmtree(scratch, ignore_errors=True)
-        # axis: a failed removal deletes only the throwaway worktree's own registration, and only while it still names this checkout, never a repository-wide prune that could take another worktree's — see bite-proof record i2704_head_coverage_mechanical (E-m-cleanup-scope)
-        # the registration is read again at the last moment: once the checkout is gone, git may free it for another
-        # checkout, which a deletion here would strip of its index
-        if owned and _registration_owned_by(admin, worktree):
-            shutil.rmtree(admin, ignore_errors=True)
+            left = None if removed else worktree
+        if removed or not attempted:
+            try:
+                os.rmdir(scratch)  # the now-empty directory this call made, and nothing else
+            except OSError:
+                left = scratch
+    return state, left
 
 
 def _mechanical_proof(repo_root, base, head, x):
@@ -1052,8 +1033,9 @@ def _mechanical_proof(repo_root, base, head, x):
     steps, refusal = _mechanical_steps(run, base, x, head, entries)
     if refusal is not None:
         return refusal
-    refusal = _mechanical_replay(run, steps, entries)
+    refusal, left = _mechanical_replay(run, steps, entries)
     if refusal is not None:
+        refusal["scratchLeft"] = left
         return refusal
     paths = sorted({path for step in steps for path in step["paths"]})
     matched = []
@@ -1062,7 +1044,8 @@ def _mechanical_proof(repo_root, base, head, x):
             if entry not in matched:
                 matched.append(entry)
     matched.sort(key=entries.index)
-    return {"used": True, "reason": None, "merges": [step["merge"] for step in steps], "entries": matched, "paths": paths}
+    return {"used": True, "reason": None, "merges": [step["merge"] for step in steps], "entries": matched, "paths": paths,
+            "scratchLeft": left}
 
 
 def _with_mechanical(repo_root, base, head, got, git=None):
@@ -1085,7 +1068,8 @@ def _with_mechanical(repo_root, base, head, got, git=None):
         return _mechanical_ignored(got, mechanical_conflict.REASON_GIT_FAILED, detail,
                                   text="%s (%s)" % (mechanical_conflict.REASON_GIT_FAILED, " ".join(detail.split())))
     if state["reason"] is not None:
-        return _mechanical_ignored(got, state["reason"], state["detail"], state["undeclared"], state["differs"])
+        return _mechanical_ignored(got, state["reason"], state["detail"], state["undeclared"], state["differs"],
+                                   scratch_left=state["scratchLeft"])
     got["answer"] = PROVEN
     got["files"] = []
     got["hunks"] = []

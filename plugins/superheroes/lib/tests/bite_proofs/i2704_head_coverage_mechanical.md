@@ -179,12 +179,47 @@ guard's own claim is the reason and the listed paths.
 ## E-m-seed (M5): the replay seeds each path from its side before the command runs
 
 **guarded element:** `_mechanical_replay`, the call `seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"], ...)`.
-**Axis:** a generator that skips an existing output file cannot pass on the committed bytes.
+**Axis:** the replay seeds each path from its side and refuses a file the commands left as seeded or holding a conflict marker,
+so a generator that skips an existing file never reproduces a merge, whether its bytes differ from git's conflicted text or are
+that text. (The guarantee is the seeding **and** layer 1's left-as-seeded and conflict-marker checks in
+`mechanical_conflict.seed_and_run`; the seeding alone would reproduce a merge that committed git's conflicted text.)
 
 **neutralization:** the call's `step["p2"], step["tree"]` became `merge, merge`, so every path is seeded from the merge's own
 committed version and the committed bytes stay (the commands still run).
 
-**raw red** (`-k row_4`):
+**Re-run under work order L2-fix (layer 1's checks now exist).** Its first red, below, was recorded before layer 1; its test
+(`test_row_4_a_generator_that_skips...`) now reads `command-failed` and is not what bites. The neutralization was applied again
+(`...entries, merge, merge,` and `MECHANICAL_TIMEOUT)  # NEUTRALIZED`) and the new item-4 test run alone, with the
+leftover-process check stubbed in the test (`MC._group_survivors` patched, so the run is real in the write sandbox):
+
+**raw run under the neutralization** (`scripts/pinned-python -B -X pycache_prefix=/tmp/sh-pyc-2704-l2 -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_4_a_merge_that_committed_gits_conflict_block_is_refused_by_the_proof_and_by_the_resolver -q -p no:cacheprovider --tb=short -n0`):
+```
+..                                                                       [100%]
+2 passed in 1.86s
+```
+**It does not go red there, and that is said plainly:** with the seeding neutralized, a generator that skips an existing file is
+refused anyway, with the same detail (`left it as it was seeded`), because layer 1's left-as-seeded check fires first. The
+new item-4 test therefore proves the guarantee as a whole (seeding and the checks), and does not discriminate the seeding.
+
+**The bite that does: the ledger half.** `merge, merge` also seeds a ledger path from the merge's committed version instead of
+the base's side, so `tools/append.py` appends a second `pr-line` and the replay writes another tree (`not-reproduced`). The
+tests expected red are `test_row_14_a_ledger_whose_rule_is_the_bases_side_then_one_appended_line_reads_covered`,
+`test_row_1_a_declared_only_resolution_reads_proven_mechanical` and
+`test_row_1_two_bring_currents_are_replayed_in_one_throwaway_worktree`. **That red and its green are unrun here.**
+
+**Unrunnable here.** *What blocked the run:* these tests run a real declared command, and in the write sandbox `/proc` lists
+another pid namespace, so layer 1's leftover-process check refuses every real command: `.../bin/python tools/append.py entries.ledger pr-line: could not tell whether it left a process running`
+(seen in the first run of this dispatch). A red here could come from that refusal rather than from the neutralized seeding, so none
+is recorded. *The exact command and environment that can run it:* in the builder's own shell (`/proc` its own), apply the
+neutralization above and run `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest <the three node ids above> -q -p no:cacheprovider --tb=short -n0`;
+restore by the inverse edit and run the same command. *Substitute evidence produced:* the run above (the item-4 test stays green
+under the neutralization; layer 1's check holds that scene). *Cases it does not discriminate:* ledger-side against
+generator-side seeding (both are neutralized together), and the generator-side seed source alone (git's conflicted text against
+the committed bytes): after layer 1 no test in this file tells them apart, since a skipping generator is refused with the same detail
+whichever text it was seeded with, so the generator half of the seeding is held by layer 1's check (its own record,
+i2704_mechanical_conflict) and its protection here is unverified. *Owner of the outstanding receipt:* the builder.
+
+**raw red** (the first red, before layer 1; `-k row_4`, the test then named `..._reads_not_reproduced_because_the_replay_seeds_gits_text`):
 ```
 F                                                                        [100%]
 E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'c8e34d167cedfadb3156ae0fb96ca64049833586', 'head': 'b7fd496647b96e31caa41ef1077c19f8524624e2', ...}
@@ -195,8 +230,17 @@ FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test
 ```
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `            seeded = mechanical_conflict.seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],`
-(line 962). **raw green:** the single green above (it holds the same test: a skipping generator reads `not-reproduced`, and
-the same scene with the real generator reads proven).
+(line 962 then). **raw green** (the single green above, then; it held the old test).
+
+**Re-run, restore and green (work order L2-fix).** The restore was the inverse edit; the lines read, quoted back from
+`head_coverage.py` (975-976):
+`            seeded = mechanical_conflict.seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],`
+`                                                      MECHANICAL_TIMEOUT)`
+and a search of the file for `NEUTRALIZED` found nothing. **raw green** (the same command as the run above, after the restore):
+```
+..                                                                       [100%]
+2 passed in 1.79s
+```
 
 ## E-m-head (M5): HEAD is unmoved after the commands
 
@@ -344,21 +388,12 @@ E       assert ('judgement' == 'proven'
 The second replay reused the first replay's ignored cache, wrote the first merge's output and was refused `not-reproduced`, so
 the answer stayed the check's own `judgement`.
 
-### E-m-cleanup-scope: a failed removal deletes only the throwaway worktree's own registration
+### E-m-cleanup-scope: retired
 
-**guarded element:** `_mechanical_replay`'s `finally`, `shutil.rmtree(admin, ignore_errors=True)` on a failed removal, where
-`admin` is the registration directory read from the throwaway worktree's `.git` file. **Axis:** never a repository-wide prune
-that could take another worktree's registration.
+Retired by work order L2-fix (item 6): the replay no longer deletes a registration by hand, so the axis and its red are gone;
+the guard that replaces it is E-m-left-behind, at the end of this file.
 
-**neutralization:** `shutil.rmtree(admin, ignore_errors=True)` became `run(["worktree", "prune"])` (the code before the fix).
-
-**raw red** (`test_a_failed_removal_never_prunes_another_worktrees_registration`):
-```
->       assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
-E       AssertionError: ['worktree /tmp/pytest-of-root/pytest-46/test_a_failed_removal_never_pr0/repo']
-```
-
-**One red summary:** `3 failed, 46 deselected in 3.99s`.
+**One red summary** (the original run, kept as it ran; its third test belonged to the retired axis): `3 failed, 46 deselected in 3.99s`.
 
 **restore:** the three inverse edits. **restore receipt:** `git status --porcelain` printed nothing, so `head_coverage.py`
 matched the fix commit byte for byte.
@@ -419,7 +454,11 @@ FAILED .../test_head_coverage_mechanical_2704.py::test_row_11_an_unreadable_diff
 3 passed, 49 deselected in 7.57s
 ```
 
-## Review round 2 of PR 2709: E-m-clean (nested repositories), E-m-cleanup-scope (ownership) and the shared git-failed token
+## Review round 2 of PR 2709: E-m-clean (nested repositories), E-m-cleanup-scope (ownership, retired) and the shared git-failed token
+
+**Retired by work order L2-fix (item 6):** the E-m-cleanup-scope element and its test, and the two helper tests named below,
+are gone with `_worktree_admin` and `_registration_owned_by` (see E-m-left-behind at the end of this file). The capture below
+is the original run, kept as it ran; its second failure belonged to the retired axis.
 
 **Provenance:** added by the build session on 2026-12-21 for review findings v1, v4 (with v0) and v3 of PR 2709 round 2, on
 fix commit `fix(superheroes): harden the mechanical replay's cleanup and reason tokens` in the layer-2 worktree. One run
@@ -468,7 +507,11 @@ the scratch directory's own (`head-coverage-mechanical-…`), not `worktree`.
 plus the two helper tests (`-k "nested_repository or took_over or resolvers_own_reason or not_utf8 or still_names"`):
 `5 passed in 7.54s`.
 
-## Review round 3 (bounded pass) of PR 2709: E-m-cleanup-retry, E-m-cleanup-recheck and E-m-token-literals
+## Review round 3 (bounded pass) of PR 2709: E-m-cleanup-retry, E-m-cleanup-recheck (retired) and E-m-token-literals
+
+**Retired by work order L2-fix (item 6):** E-m-cleanup-recheck and its test are gone (see E-m-left-behind at the end of this
+file); E-m-cleanup-retry stays (`range(2)`, proved by `test_a_removal_that_fails_once_is_tried_again_by_git`). The capture
+below is the original run, kept as it ran; its third failure belonged to the retired axis.
 
 **Provenance:** added by the build session on 2026-12-21 for the bounded fix of PR 2709 review round 3, on fix commit
 `fix(superheroes): re-check the replay registration before deleting it` in the layer-2 worktree. One run carried three
@@ -508,5 +551,57 @@ FAILED ...::test_a_registration_taken_over_after_the_checkout_is_deleted_is_left
 **restore:** the inverse edits; `git status --porcelain` then printed nothing. **raw green** after the restore, same
 selection: `3 passed in 4.43s`.
 
-**Not covered here:** a takeover between the second ownership read and the deletion itself remains possible in principle;
-the window is now one system call wide (disclosed in the PR body).
+**Not covered here (retired with E-m-cleanup-recheck, which no longer exists):** a takeover between the second ownership read
+and the deletion itself remains possible in principle; the window is now one system call wide (disclosed in the PR body).
+
+## Work order L2-fix, item 6: E-m-left-behind (a failed removal leaves the scratch and its registration, and the state names it)
+
+**Provenance:** typed and run by the L2-fix implementer on 2026-12-21 in the layer-2 worktree, after the change. It replaces
+E-m-cleanup-scope and E-m-cleanup-recheck, whose sections above are retired (the replay no longer deletes a registration by
+hand). Every red and green below is a real run in the write sandbox: the test patches `mechanical_conflict._group_survivors` to
+`lambda pgid, leader: []` (its point is not the leftover-process check), so the sandbox's "could not tell whether it left a
+process running" refusal cannot cause the failure. Captures are the printed output with the `warning: The UV_NATIVE_TLS ...` line
+dropped; nothing else is elided and nothing is redacted (paths are those of throwaway test repositories and `$TMPDIR`).
+
+**guarded element:** `_mechanical_replay`'s `finally`: after `git worktree remove --force` fails twice, `left = worktree` and
+nothing deletes the scratch directory. **Axis:** a failed removal leaves the scratch worktree and its registration exactly where
+they are, and `mechanical.scratchLeft` names the worktree; the answer is the answer with the removal working.
+
+**neutralization:** two lines added after `left = None if removed else worktree`:
+`            if not removed:` and `                __import__("shutil").rmtree(scratch, ignore_errors=True)  # NEUTRALIZED`
+(a hand deletion of the scratch after a failed removal).
+
+**raw red** (`scripts/pinned-python -B -X pycache_prefix=/tmp/sh-pyc-2704-l2 -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so -q -p no:cacheprovider --tb=short -n0`):
+```
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_ test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so[proves] _
+.../test_head_coverage_mechanical_2704.py:633: in test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so
+    assert os.path.isdir(left)
+E   AssertionError: assert False
+E    +  where False = <function isdir at 0x7fd2f15d14e0>('/tmp/claude-0/head-coverage-mechanical-6otuyfwv/head-coverage-mechanical-6otuyfwv')
+_ test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so[refuses] _
+.../test_head_coverage_mechanical_2704.py:633: in test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so
+    assert os.path.isdir(left)
+E   AssertionError: assert False
+E    +  where False = <function isdir at 0x7fd2f15d14e0>('/tmp/claude-0/head-coverage-mechanical-hs06hlko/head-coverage-mechanical-hs06hlko')
+=========================== short test summary info ============================
+FAILED ...::test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so[proves]
+FAILED ...::test_a_worktree_removal_git_refuses_twice_leaves_the_scratch_and_its_registration_and_says_so[refuses]
+2 failed in 1.88s
+```
+(Two `+  where` repr lines per failure, naming `os.path.isdir`'s module, are dropped.) The red is on the axis: the state still names
+the worktree (`scratchLeft`, asserted just before) and the answer and state compare equal to the removal-works run, but the
+scratch is gone.
+
+**restore:** the inverse edit (the two added lines removed). **restore receipt**, quoted back from `head_coverage.py`
+(1015-1016): `            left = None if removed else worktree` then `        if removed or not attempted:`. **raw green** (the same
+command, after the restore):
+```
+..                                                                       [100%]
+2 passed in 3.03s
+```
+**Edges of this axis and their tests:** removal fails once then works (`test_a_removal_that_fails_once_is_tried_again_by_git`,
+`scratchLeft` None); fails twice, replay proves or refuses (the two params above); the scratch directory's `rmdir` fails after a
+removal, or after a failed `worktree add` (`test_a_scratch_directory_that_cannot_be_removed_is_named_in_the_state`, `scratchLeft`
+is the scratch directory); no other worktree's record is touched (`test_a_failed_removal_never_prunes_another_worktrees_registration`).
