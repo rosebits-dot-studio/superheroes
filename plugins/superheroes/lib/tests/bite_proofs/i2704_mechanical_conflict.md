@@ -296,6 +296,39 @@ worker left behind by a recipe that exited was swept into the staged tree.
 **restore:** the inverse edit. **restore receipt**, quoted back: `    _kill_group(proc.pid)`. Green after the restore, the same
 command: `2 passed in 7.14s`.
 
+## E-res-ignored: an ignored local file at a path the base brings in refuses before the merge
+
+**Provenance:** added by the build session on 2026-12-21 for review finding v23 of PR 2708 round 1, on the fix's tree in the
+layer-1 worktree. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
+plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -k "ignored"`.
+
+**guarded element:** `resolve`, `if in_the_way:` after `_ignored_in_the_way`. **Axis:** an ignored local file at a path the base
+side brings in (or a file where an incoming path needs a directory) refuses `worktree-not-pristine` before the merge, and the
+local bytes survive; an ignored file the base does not touch does not block.
+
+**neutralization:** `if in_the_way:` became `if False and in_the_way:  # NEUTRALIZED`.
+
+**raw red** (the `[gw…] linux` lines kept, the banner dropped):
+```
+FF.                                                                      [100%]
+[gw0] linux -- Python 3.12.13 /root/.cache/uv/builds-v0/.tmpSdtyeR/bin/python
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'worktree-not-pristine')
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:572: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+[gw1] linux -- Python 3.12.13 /root/.cache/uv/builds-v0/.tmpSdtyeR/bin/python
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'worktree-not-pristine')
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:584: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_an_ignored_local_file_at_a_path_the_base_brings_in_refuses_before_the_merge
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_an_ignored_file_where_an_incoming_path_needs_a_directory_refuses
+2 failed, 1 passed in 2.14s
+```
+With the guard off, both merges were committed over the ignored local file. The third case (an ignored file the base does not
+touch) stays green, as it should.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if in_the_way:`. Green after the restore, the same command:
+`3 passed in 2.72s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new

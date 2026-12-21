@@ -554,6 +554,47 @@ def test_a_command_that_runs_past_the_timeout_refuses_and_aborts(tmp_path):
     assert git(world.root, "rev-parse", "HEAD") == world.head
 
 
+def _exclude(world, pattern):
+    path = os.path.join(world.root, git(world.root, "rev-parse", "--git-path", "info/exclude"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(pattern + "\n")
+
+
+def test_an_ignored_local_file_at_a_path_the_base_brings_in_refuses_before_the_merge(tmp_path):
+    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "local.env": "from-base\n"})
+    world.declare([GENERATOR])
+    _exclude(world, "local.env")
+    world.write("local.env", "my-local-secret\n")
+    assert world.status() == ""
+    run, calls = world.recording()
+    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
+    assert got["reason"] == "worktree-not-pristine" and "local.env" in got["detail"], got
+    assert not merge_started(calls)
+    assert world.read("local.env") == "my-local-secret\n"
+    assert git(world.root, "rev-parse", "HEAD") == world.head
+
+
+def test_an_ignored_file_where_an_incoming_path_needs_a_directory_refuses(tmp_path):
+    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "cache/data.json": "{}\n"})
+    world.declare([GENERATOR])
+    _exclude(world, "cache")
+    world.write("cache", "a local file named cache\n")
+    got = world.resolve()
+    assert got["reason"] == "worktree-not-pristine" and "cache" in got["detail"], got
+    assert world.read("cache") == "a local file named cache\n"
+
+
+def test_an_ignored_file_the_base_does_not_touch_does_not_block_the_resolution(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    _exclude(world, "*.tmp")
+    world.write("scratch.tmp", "keep me\n")
+    got = world.resolve()
+    assert got["outcome"] == "committed", got
+    assert world.read("scratch.tmp") == "keep me\n"
+
+
 LATE_WORKER = "import sys, time\ntime.sleep(float(sys.argv[1]))\nopen('late.txt', 'w').write('late\\n')\n"
 WAITS_ON_WORKER = (
     "import subprocess, sys\n"
@@ -695,9 +736,28 @@ def test_a_write_tree_that_fails_aborts_unresolved(tmp_path):
 def test_a_staged_delta_read_that_fails_aborts_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    run = tampered(world, lambda argv: "--no-renames" in argv, code=128)
+    run = tampered(world, lambda argv: "--no-renames" in argv and world.base not in argv, code=128)
     got = world.resolve(git=run)
     assert got["reason"] == "git-failed" and got["aborted"] is True and not world.merge_in_progress()
+
+
+@pytest.mark.parametrize("step", ["incoming", "tracked"])
+def test_a_failed_read_of_the_paths_the_base_brings_in_refuses_before_the_merge(tmp_path, step):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    if step == "incoming":
+        picks = lambda argv: "--no-renames" in argv and world.base in argv  # noqa: E731
+    else:
+        picks = lambda argv: argv[:1] == ["ls-files"]  # noqa: E731
+    real, calls = world.recording()
+    run = tampered(world, picks, code=128)
+
+    def both(argv):
+        calls.append(list(argv))
+        return run(argv)
+    got = world.resolve(git=both)
+    assert got["reason"] == "git-failed" and got["aborted"] is False, got
+    assert not merge_started(calls)
 
 
 def test_a_commit_that_fails_aborts_git_failed(tmp_path):

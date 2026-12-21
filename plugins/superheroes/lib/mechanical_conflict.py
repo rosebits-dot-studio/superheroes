@@ -253,6 +253,34 @@ def _lines(text):
     return sorted({name for name in text.split("\0") if name})
 
 
+def _ignored_in_the_way(run, worktree, head, base):
+    """The paths the merge (or a seeding checkout) could write over on disk although the pull request head does
+    not track them, sorted, or None when git cannot answer. ``status --porcelain`` never lists an ignored file, so
+    after an empty status anything untracked at a path the base side brings in is an ignored local file git's merge
+    would overwrite without asking: one at the incoming path itself, or a file where the path needs a directory."""
+    code, text = run(["diff", "--name-only", "-z", "--no-renames", head, base])
+    if code != 0:
+        return None
+    incoming = _lines(text)
+    code, text = run(["ls-files", "-z"])
+    if code != 0:
+        return None
+    tracked = set(_lines(text))
+    blocked = set()
+    for path in incoming:
+        parts = path.split("/")
+        for depth in range(1, len(parts) + 1):
+            rel = "/".join(parts[:depth])
+            if rel in tracked:
+                continue
+            full = os.path.join(worktree, *parts[:depth])
+            leaf = depth == len(parts)
+            if os.path.lexists(full) and (leaf or os.path.islink(full) or not os.path.isdir(full)):
+                blocked.add(rel)
+                break
+    return sorted(blocked)
+
+
 def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
     """Merge ``base`` into the pull request ``head`` checked out at ``worktree`` and commit one merge commit,
     when every conflicting file is declared. Result keys: ``ok``, ``outcome`` (``committed`` or ``refused``),
@@ -281,6 +309,13 @@ def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
     code, text = run(["status", "--porcelain", "--untracked-files=all"])
     if code != 0 or text != "":
         return refuse(REASON_WORKTREE_NOT_PRISTINE, "git status is not empty (exit %s)" % code)
+    in_the_way = _ignored_in_the_way(run, worktree, head, base)
+    if in_the_way is None:
+        return refuse(REASON_GIT_FAILED, "the paths the base brings in could not be read")
+    # axis: E-res-ignored an ignored local file at a path the base brings in refuses before the merge, never overwritten — see bite-proof record i2704_mechanical_conflict
+    if in_the_way:
+        return refuse(REASON_WORKTREE_NOT_PRISTINE,
+                      "ignored local files the merge would overwrite: %s" % ", ".join(in_the_way))
 
     merged = merge_conflicts(run, head, base)
     if merged is None:
