@@ -109,7 +109,7 @@ def _item_by_slug(payload, slug):
 
 
 def test_registry_has_every_item_in_order():
-    assert len(PC.ITEMS) == 22
+    # the number and slug lists below pin the registry's size; no separate count is kept
     # axis: no two registry items share a configuration-item number, so a merge that lands two items on one number fails here
     numbers = [item["number"] for item in PC.ITEMS]
     duplicates = sorted({n for n in numbers if numbers.count(n) > 1})
@@ -158,12 +158,11 @@ def test_the_items_carrying_a_plugin_default():
 def test_view_lists_every_item_unstamped_profile(tmp_path):
     repo, store = _setup_repo(tmp_path, unstamped=True)
     got = PC.view(repo, root=store)
-    assert len(got["items"]) == 22
     assert [item["slug"] for item in got["items"]] == [item["slug"] for item in PC.ITEMS]
-    plugin_default = [item for item in got["items"] if item["source"] == "plugin-default"]
-    unset = [item for item in got["items"] if item["source"] == "unset"]
-    assert len(plugin_default) == 6
-    assert len(unset) == 16
+    plugin_default = {item["slug"] for item in got["items"] if item["source"] == "plugin-default"}
+    unset = {item["slug"] for item in got["items"] if item["source"] == "unset"}
+    assert plugin_default == {item["slug"] for item in PC.ITEMS if item["plugin_default"] is not None}
+    assert unset == {item["slug"] for item in PC.ITEMS if item["plugin_default"] is None}
 
 
 def test_retired_dial_and_budget_n_slugs_are_unknown(tmp_path):
@@ -414,7 +413,7 @@ def test_cli_view(tmp_path, capsys):
     rc = PC.main(["view", "--cwd", repo, "--root", store])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert len(payload["items"]) == 22
+    assert [item["slug"] for item in payload["items"]] == [item["slug"] for item in PC.ITEMS]
 
 
 def test_cli_get_and_set(tmp_path, capsys, monkeypatch):

@@ -23,6 +23,7 @@ Bite-proof record: i2704_head_coverage_mechanical
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,7 @@ SLUG = PC.MECHANICAL_FILES_SLUG
 PY = shlex.quote(sys.executable)
 IDENT = ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
 CORE_FACTS = {"verifyCommand": "npm test", "stackTags": ["node"], "threatModel": "single-user", "patterns": "- x: a.ts:1"}
-KEYS = {"answer", "why", "certified", "head", "base", "files", "reconstructed", "copies", "hunks", "commits"}
+KEYS = set(HC._result(None, None))
 
 SRC_FILE = "values.src"
 GEN_FILE = "values.gen"
@@ -244,6 +245,17 @@ def test_row_1_two_bring_currents_are_replayed_in_one_throwaway_worktree(tmp_pat
     assert s.repo.git("show", "%s:%s" % (second, LEDGER_FILE)) == "l0\nmain-line\nmain-line2\npr-line"
 
 
+def test_row_1_a_wrong_first_merge_is_not_reproduced_even_when_the_second_reproduces(tmp_path):
+    s = Scene(tmp_path, LEDGER_PR, LEDGER_MAIN, entries=(LEDGER,))
+    s.hand_merge({LEDGER_FILE: "l0\nmain-line\nWRONG\n"})
+    second_base = s.repo.main_commit(LEDGER_FILE, "l0\nmain-line\nmain-line2\n")
+    second = s.resolve(base=second_base)
+    s.base = second_base
+    assert s.repo.git("show", "%s:%s" % (second, LEDGER_FILE)) == "l0\nmain-line\nmain-line2\npr-line"
+    got = refused(s, second, "not-reproduced")
+    assert got["mechanical"]["differs"] == [LEDGER_FILE], got
+
+
 # --- row 2 (M4): an extra changed file outside the declared list -----------------------------------------------------------
 
 
@@ -338,6 +350,18 @@ def test_row_7_an_undeclared_conflicting_path_that_a_hand_resolution_settled_rea
     assert got["mechanical"]["undeclared"] == ["other.cfg"]
 
 
+def test_row_7_an_undeclared_conflict_committed_as_gits_own_conflicted_text_reads_undeclared(tmp_path):
+    s = Scene(tmp_path, {**GEN_PR, "other.cfg": "o-pr\n"}, {**GEN_MAIN, "other.cfg": "o-main\n"}, entries=(GENERATOR,))
+    merged = MC.merge_conflicts(R.production_git(s.repo.root), s.tip(), s.base)
+    assert merged is not None and "other.cfg" in merged["conflicts"], merged
+    conflicted = s.repo.git("cat-file", "blob", "%s:other.cfg" % merged["tree"]) + "\n"
+    assert "<<<<<<<" in conflicted, conflicted
+    head = s.hand_merge({GEN_FILE: GEN_RESOLVED, "other.cfg": conflicted})
+    assert s.repo.git("diff", "--name-only", merged["tree"], head, "--", "other.cfg") == ""
+    got = refused(s, head, "undeclared")
+    assert got["mechanical"]["undeclared"] == ["other.cfg"]
+
+
 # --- row 8 (M6): the declaration -----------------------------------------------------------------------------------------------
 
 
@@ -357,7 +381,10 @@ def test_row_8_a_malformed_declaration_reads_declaration_malformed(tmp_path):
 def test_row_8_an_unreadable_declaration_reads_declaration_unreadable(tmp_path, monkeypatch):
     s = gen_scene(tmp_path)
     head = s.hand_merge({GEN_FILE: GEN_RESOLVED})
-    monkeypatch.setattr(PC, "get_item", lambda *a, **k: {"action": "refused", "reason": "unknown-slug"})
+    # the resolver reads item 24 through the strict core.md reader; a read that fails answers unreadable there
+    monkeypatch.setattr(CM, "read_project_config_value", lambda *a, **k: {
+        "present": False, "value": None, "reason": CM.PROJECT_CONFIG_REASON_UNREADABLE,
+        "detail": "planted read failure", "behind": False})
     refused(s, head, "declaration-unreadable")
 
 
@@ -425,17 +452,28 @@ def test_row_11_an_unusable_record_is_not_consulted(tmp_path):
     assert s.check(head)["answer"] == "proven"
 
 
-def test_row_11_invalid_inputs_and_an_unreadable_diff_are_not_consulted(tmp_path):
+def test_row_11_invalid_inputs_are_not_consulted(tmp_path):
     s = both_scene(tmp_path)
-    head = s.resolve()
+    s.resolve()
     invalid = s.check("not-a-sha")
     assert tokens(invalid) == [HC.WHY_INPUT_INVALID, HC.WHY_MECHANICAL_IGNORED]
     assert invalid["mechanical"]["reason"] == "not-consulted"
-    real = R.production_git(s.repo.root)
-    broken = HC.check(s.repo.root, s.base, s.record, head, mechanical=True,
-                      git=lambda argv: (128, "") if argv[:1] == ["diff"] else real(argv))
-    assert tokens(broken) == [HC.WHY_DIFF_UNREADABLE, HC.WHY_MECHANICAL_IGNORED]
-    assert broken["mechanical"]["reason"] == "not-consulted"
+
+
+def _review_diff(argv):
+    """The check's own review diff: a ``git diff`` that is not one of the proof's path diffs."""
+    return argv[:1] == ["diff"] and argv[1:2] not in (["--name-only"], ["--cached"])
+
+
+def test_row_11_an_unreadable_diff_is_not_consulted_even_though_the_proof_could_run(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    assert s.check(head)["answer"] == "proven"
+    tampered(monkeypatch, _review_diff, 128, "")
+    broken = s.check(head)
+    assert broken["certified"] == s.x, broken
+    assert tokens(broken) == [HC.WHY_DIFF_UNREADABLE, HC.WHY_MECHANICAL_IGNORED], broken
+    assert broken["mechanical"]["reason"] == "not-consulted" and broken["answer"] != "proven", broken
 
 
 def test_row_11_the_git_test_seam_cannot_address_a_second_worktree_so_it_is_not_consulted(tmp_path):
@@ -599,3 +637,220 @@ def test_the_mechanical_names_are_exported():
                                      "not-a-bring-current", "undeclared", "git-failed", "command-failed", "head-moved",
                                      "not-reproduced")
     assert HC.MECHANICAL_TIMEOUT == 600
+
+
+# --- review round 1 of PR 2709: gitlinks, ignored caches, scoped cleanup, shared tokens -------------------------------------------
+
+CACHE_SCRIPT = ("import os\nif os.path.exists('gen.cache'):\n\ttext = open('gen.cache').read()\nelse:\n"
+                "\tlines = open('values.src').read().splitlines()\n\ttext = 'first=%s last=%s\\n' % (lines[0], lines[-1])\n"
+                "\topen('gen.cache', 'w').write(text)\nopen('values.gen', 'w').write(text)\n")
+CACHED = {"pattern": GEN_FILE, "rule": "generator", "command": "%s tools/cache.py" % PY}
+
+
+def test_the_shared_reason_tokens_are_the_resolvers_own():
+    for token in (MC.REASON_NONE_DECLARED, MC.REASON_DECLARATION_MALFORMED, MC.REASON_DECLARATION_UNREADABLE,
+                  MC.REASON_GIT_FAILED, MC.REASON_COMMAND_FAILED):
+        assert token in HC.MECHANICAL_REASONS, token
+
+
+def test_an_undeclared_gitlink_hidden_by_ignore_submodules_reads_undeclared(tmp_path):
+    s = gen_scene(tmp_path)
+    s.start_merge()
+    s.repo.write(GEN_FILE, GEN_RESOLVED)
+    s.repo.git("add", GEN_FILE)
+    s.repo.git("update-index", "--add", "--cacheinfo", "160000,%s,vendor/dep" % s.fork)
+    s.repo.git("commit", "-q", "-m", "merge main")
+    head = s.tip()
+    s.repo.git("config", "diff.ignoreSubmodules", "all")
+    got = s.check(head)
+    assert got["answer"] != "proven", got
+    assert got["mechanical"]["used"] is False and got["mechanical"]["reason"] == "undeclared", got
+    assert got["mechanical"]["undeclared"] == ["vendor/dep"], got
+
+
+def test_an_ignored_cache_one_replay_wrote_never_feeds_the_next(tmp_path):
+    s = gen_scene(tmp_path, entries=(CACHED,), fork={"tools/cache.py": CACHE_SCRIPT, ".gitignore": "gen.cache\n"})
+    cache = os.path.join(s.repo.root, "gen.cache")
+    first = s.resolve()
+    os.remove(cache)
+    s.repo.git("checkout", "-q", "main")
+    s.repo.write(SRC_FILE, SRC.replace("g\n", "g-main2\n"))
+    s.repo.write(GEN_FILE, "first=a last=g-main2\n")
+    second_base = s.repo.commit("base moves again")
+    s.repo.git("checkout", "-q", "pr")
+    second = s.resolve(base=second_base)
+    os.remove(cache)
+    s.base = second_base
+    assert s.repo.git("show", "%s:%s" % (second, GEN_FILE)) == "first=a-pr last=g-main2"
+    got = s.check(second)
+    assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
+    assert got["mechanical"]["merges"] == [first, second], got
+
+
+NESTED_CACHE_SCRIPT = (
+    "import os, subprocess\n"
+    "if os.path.exists(os.path.join('cache', 'gen.cache')):\n\ttext = open(os.path.join('cache', 'gen.cache')).read()\n"
+    "else:\n"
+    "\tsubprocess.run(['git', 'init', '-q', 'cache'], check=True)\n"
+    "\tlines = open('values.src').read().splitlines()\n\ttext = 'first=%s last=%s\\n' % (lines[0], lines[-1])\n"
+    "\topen(os.path.join('cache', 'gen.cache'), 'w').write(text)\n"
+    "open('values.gen', 'w').write(text)\n")
+
+
+def test_an_ignored_nested_repository_cache_never_feeds_the_next_replay(tmp_path):
+    # the cache lives in an ignored directory that is its own git repository, which a single-force clean leaves in place
+    nested = {"pattern": GEN_FILE, "rule": "generator", "command": "%s tools/nested.py" % PY}
+    s = gen_scene(tmp_path, entries=(nested,), fork={"tools/nested.py": NESTED_CACHE_SCRIPT, ".gitignore": "cache/\n"})
+    cache = os.path.join(s.repo.root, "cache")
+    first = s.resolve()
+    shutil.rmtree(cache)
+    s.repo.git("checkout", "-q", "main")
+    s.repo.write(SRC_FILE, SRC.replace("g\n", "g-main2\n"))
+    s.repo.write(GEN_FILE, "first=a last=g-main2\n")
+    second_base = s.repo.commit("base moves again")
+    s.repo.git("checkout", "-q", "pr")
+    second = s.resolve(base=second_base)
+    shutil.rmtree(cache)
+    s.base = second_base
+    assert s.repo.git("show", "%s:%s" % (second, GEN_FILE)) == "first=a-pr last=g-main2"
+    got = s.check(second)
+    assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
+    assert got["mechanical"]["merges"] == [first, second], got
+
+
+def test_a_registration_is_deleted_only_while_it_still_names_the_replay_checkout(tmp_path):
+    admin = tmp_path / "worktrees" / "reg"
+    admin.mkdir(parents=True)
+    mine = tmp_path / "scratch" / "mine"
+    mine.mkdir(parents=True)
+    (admin / "gitdir").write_bytes(os.fsencode(os.path.join(str(mine), ".git")) + b"\n")
+    assert HC._registration_owned_by(str(admin), str(mine)) is True
+    (admin / "gitdir").write_bytes(os.fsencode(os.path.join(str(tmp_path), "someone-else", ".git")) + b"\n")
+    assert HC._registration_owned_by(str(admin), str(mine)) is False
+
+
+def test_a_failed_removal_leaves_a_registration_another_checkout_took_over(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    taken = []
+    make = R.production_git
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                # another checkout takes the registration over before the fallback runs
+                replay = argv[-1]
+                admin = HC._worktree_admin(replay)
+                with open(os.path.join(admin, "gitdir"), "w", encoding="utf-8") as fh:
+                    fh.write(os.path.join(str(tmp_path), "another", ".git") + "\n")
+                taken.append(admin)
+                return 128, ""
+            return real(argv)
+        return run
+    monkeypatch.setattr(R, "production_git", production_git)
+    got = s.check(head)
+    assert got["answer"] == "proven", got
+    # git's removal is tried twice, both refused here
+    assert len(taken) == 2 and len(set(taken)) == 1 and os.path.isdir(taken[0]), taken
+    assert os.path.basename(taken[0]) != "worktree"
+
+
+def test_a_registration_taken_over_after_the_checkout_is_deleted_is_left_in_place(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    seen = {}
+    make = R.production_git
+    real_rmtree = shutil.rmtree
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                seen["admin"] = HC._worktree_admin(argv[-1])
+                seen["scratch"] = os.path.dirname(argv[-1])
+                return 128, ""
+            return real(argv)
+        return run
+
+    def rmtree(path, *args, **kwargs):
+        real_rmtree(path, *args, **kwargs)
+        if path == seen.get("scratch"):
+            # the checkout is gone; another checkout takes the freed registration over at once
+            with open(os.path.join(seen["admin"], "gitdir"), "w", encoding="utf-8") as fh:
+                fh.write(os.path.join(str(tmp_path), "another", ".git") + "\n")
+    monkeypatch.setattr(R, "production_git", production_git)
+    monkeypatch.setattr(HC.shutil, "rmtree", rmtree)
+    got = s.check(head)
+    assert got["answer"] == "proven", got
+    assert os.path.isdir(seen["admin"]), seen
+
+
+def test_a_removal_that_fails_once_is_tried_again_by_git(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    calls = []
+    make = R.production_git
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                calls.append(argv[-1])
+                if len(calls) == 1:
+                    return 128, ""
+            return real(argv)
+        return run
+    monkeypatch.setattr(R, "production_git", production_git)
+    got = s.check(head)
+    assert got["answer"] == "proven", got
+    assert len(calls) == 2 and calls[0] == calls[1], calls
+    assert s.repo.git("worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_the_proof_spells_no_resolver_reason_token_itself():
+    # every resolver token the proof reports or advertises is read from the resolver, never a same-valued literal
+    import ast
+    with open(HC.__file__, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    literals = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    assert not literals & set(MC.REASONS), sorted(literals & set(MC.REASONS))
+
+
+def test_the_registration_lookup_reads_a_path_that_is_not_utf8(tmp_path):
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    admin_bytes = os.fsencode(str(tmp_path)) + b"/repo-\xe9/.git/worktrees/wt"
+    try:
+        os.makedirs(admin_bytes)
+    except OSError:
+        pytest.skip("this filesystem cannot name a non-UTF-8 path")
+    (worktree / ".git").write_bytes(b"gitdir: " + admin_bytes + b"\n")
+    assert HC._worktree_admin(str(worktree)) == os.fsdecode(admin_bytes)
+
+
+def test_direct_git_failures_report_the_resolvers_own_reason_token(tmp_path, monkeypatch):
+    s = gen_scene(tmp_path)
+    head = s.resolve()
+    tampered(monkeypatch, lambda a: a[:1] == ["clean"], 128, "")
+    # a renamed resolver token: the advertised set follows it, and so must every direct git failure the proof emits
+    monkeypatch.setattr(MC, "REASON_GIT_FAILED", "git-failed-renamed")
+    monkeypatch.setattr(HC, "MECHANICAL_REASONS", HC.MECHANICAL_REASONS + ("git-failed-renamed",))
+    got = s.check(head)
+    assert got["mechanical"]["reason"] == "git-failed-renamed", got
+
+
+def test_a_failed_removal_never_prunes_another_worktrees_registration(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    other = os.path.join(str(tmp_path), "other-worktree")
+    s.repo.git("worktree", "add", "--detach", other, head)
+    os.rename(other, other + ".moved")
+    tampered(monkeypatch, lambda a: a[:2] == ["worktree", "remove"], 128, "")
+    got = s.check(head)
+    assert got["answer"] == "proven" and got["mechanical"]["used"] is True, got
+    assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
+    assert len(s.worktrees()) == 2, s.worktrees()

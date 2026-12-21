@@ -83,9 +83,13 @@ FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test
 FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_11_invalid_inputs_and_an_unreadable_diff_are_not_consulted
 2 failed, 43 deselected in 3.11s
 ```
-On the axis: both tests are red on the reason word. With the guard off the proof is entered with no certified commit, git
-cannot read `rev-list ... --not None`, and `git-failed` holds the answer unchanged; so the *answer* is held by that failure, and
-the guard's own claim (the reason, and that the proof is never consulted) is what goes red.
+On the axis: both tests are red on the reason word, by two different paths (wording corrected in review round 2 of PR 2709).
+At line 424 (an unusable record) the proof is entered with no certified commit, git cannot read `rev-list ... --not None`,
+and `git-failed` holds the answer unchanged. At line 433 (an invalid head) `_check` has already built its result from the
+record, so the certified commit is kept; the proof is entered with the invalid head, and git fails on that head instead.
+In both, the *answer* is held by the git failure, and the guard's own claim (the reason, and that the proof is never
+consulted) is what goes red. The red at line 433 stops that test before its unreadable-diff arm runs, so this run does not
+show the unreadable-diff arm biting; the isolated unreadable-diff test recorded further down in this file does.
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `    if got["certified"] is None or any(_token_of(line) in _UNION_UNREAD_WHY for line in got["why"]):`
 (line 1030). **raw green:** the single green above.
@@ -298,3 +302,211 @@ FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test
 ```
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `        if p1 != x and p1 not in new:` (line 921). **raw green:** the single green above (run after this restore, the last).
+
+## Review round 1 of PR 2709: E-m-submodules, E-m-clean and E-m-cleanup-scope
+
+**Provenance:** typed and run by the build session on 2026-12-21 in the layer-2 worktree, at the review's first fix step,
+after the fix commit. The three guards were neutralized together by three targeted text edits in `head_coverage.py`, one red run
+covered all three tests, and each restore was the inverse edit; `git status --porcelain` was empty after the restore. The red
+and green command was
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py -q -p no:cacheprovider -k "gitlink or ignored_cache or never_prunes" -o addopts=""`.
+The captures drop the `warning: The UV_NATIVE_TLS ...` line and keep only each failure's assertion lines and the summary; the
+dict reprs are cut where pytest prints `...`. Nothing is redacted (the shas and paths are those of throwaway test repositories).
+
+### E-m-submodules: the path diff counts gitlinks whatever diff.ignoreSubmodules says
+
+**guarded element:** `_mechanical_steps`, the merge's path diff carries `--ignore-submodules=none`. **Axis:** an undeclared
+submodule pointer changed in the merge is never covered.
+
+**neutralization:** `"--no-renames", "--ignore-submodules=none", merged["tree"], merge]` became
+`"--no-renames", merged["tree"], merge]`.
+
+**raw red** (`test_an_undeclared_gitlink_hidden_by_ignore_submodules_reads_undeclared`):
+```
+>       assert got["answer"] != "proven", got
+E       AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '1369c83b304c82d213ff20bbc37a70afccc0b958', 'head': '4bdc6a8395cc1b11a2d726d5d53ba22e0bf37cac', ...}
+E       assert 'proven' != 'proven'
+```
+
+### E-m-clean: the clean removes ignored files too
+
+**guarded element:** `_mechanical_replay`, `inside(["clean", "-fdxq"])` before each replay. **Axis:** a cache one replay wrote
+never feeds the next.
+
+**neutralization:** `["clean", "-fdxq"]` became `["clean", "-fdq"]`.
+
+**raw red** (`test_an_ignored_cache_one_replay_wrote_never_feeds_the_next`):
+```
+>       assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
+E       AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], 'certified': 'ea79cb8f906bd7a6a7ee333ee9af41cc204de2d5', 'head': '7367321190d2325f1b467bfb1a7b6c13d899cdf3', ...}
+E       assert ('judgement' == 'proven'
+```
+The second replay reused the first replay's ignored cache, wrote the first merge's output and was refused `not-reproduced`, so
+the answer stayed the check's own `judgement`.
+
+### E-m-cleanup-scope: a failed removal deletes only the throwaway worktree's own registration
+
+**guarded element:** `_mechanical_replay`'s `finally`, `shutil.rmtree(admin, ignore_errors=True)` on a failed removal, where
+`admin` is the registration directory read from the throwaway worktree's `.git` file. **Axis:** never a repository-wide prune
+that could take another worktree's registration.
+
+**neutralization:** `shutil.rmtree(admin, ignore_errors=True)` became `run(["worktree", "prune"])` (the code before the fix).
+
+**raw red** (`test_a_failed_removal_never_prunes_another_worktrees_registration`):
+```
+>       assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
+E       AssertionError: ['worktree /tmp/pytest-of-root/pytest-46/test_a_failed_removal_never_pr0/repo']
+```
+
+**One red summary:** `3 failed, 46 deselected in 3.99s`.
+
+**restore:** the three inverse edits. **restore receipt:** `git status --porcelain` printed nothing, so `head_coverage.py`
+matched the fix commit byte for byte.
+
+**raw green** (the same command, after the restore):
+```
+...                                                                      [100%]
+3 passed, 46 deselected in 21.91s
+```
+
+## Review round 1 of PR 2709, second fix step: the tests now isolate E-m-consulted, E-m-declared and the replay loop
+
+**Provenance:** typed and run by the build session on 2026-12-21 in the layer-2 worktree, after the test-fix commit. Three
+guards were neutralized together by targeted text edits in `head_coverage.py`, one red run covered the three new tests, and
+each restore was the inverse edit; `git status --porcelain` was empty after the restore. The red and green command was
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py -q -p no:cacheprovider --tb=line -k "unreadable_diff_is_not_consulted or gits_own_conflicted_text or wrong_first_merge" -o addopts=""`.
+The capture drops the `warning: The UV_NATIVE_TLS ...` line and the failures banner, and cuts the dict reprs where pytest prints
+`...`; nothing is redacted.
+
+**Correction to E-m-consulted.** Its red above came only from the unusable-record and invalid-input assertions; the
+unreadable-diff case passed the `git=` test seam, which on its own answers `not-consulted`, so that case never reached the
+guard. The case is now its own test (`test_row_11_an_unreadable_diff_is_not_consulted_even_though_the_proof_could_run`): it
+breaks only the check's own review diff through the production runner, with no seam, on a merge the proof would otherwise
+prove. **Neutralization:** the guard's `in _UNION_UNREAD_WHY` became
+`in tuple(t for t in _UNION_UNREAD_WHY if t != WHY_DIFF_UNREADABLE)`.
+
+**Correction to E-m-declared.** Row 7 above puts `other.cfg` in both the tree diff and the conflict list, so it never showed
+the conflict list is read. The new case
+(`test_row_7_an_undeclared_conflict_committed_as_gits_own_conflicted_text_reads_undeclared`) commits git's own conflicted text
+for `other.cfg`, so the tree diff is empty for it and only the conflict list carries it. **Neutralization:** the path set
+`{*merged["conflicts"], *(name ...)}` became `{*(name ...)}`.
+
+**The replay loop visits every merge.** The two-merge case above reports the planned merges, which a replay of only the last
+merge would also report. The new case (`test_row_1_a_wrong_first_merge_is_not_reproduced_even_when_the_second_reproduces`)
+hand-makes a wrong first merge and resolves the second correctly. **Neutralization:** `for step in steps:` became
+`for step in steps[-1:]:`.
+
+**raw red** (all three neutralizations in place):
+```
+FFF                                                                      [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'ea3a030c417d1aaf413b762a858efed5cb15d79f', 'head': 'd4ca22623af87963516857932dc334f0e983e613', ...}
+    assert (True is False)
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '2e06d5fa88c694a240744b6de4a345929f9244db', 'head': '3d26754559056fe5bb739797da29a118e55fca74', ...}
+    assert (True is False)
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '7ffba109a5c90d7477af716577a70859478342f8', 'head': '482c70892e7a74ae73b43f65af983cd1de849261', ...}
+    assert ['proven-mechanical'] == ['diff-unread...ical-ignored']
+FAILED .../test_head_coverage_mechanical_2704.py::test_row_1_a_wrong_first_merge_is_not_reproduced_even_when_the_second_reproduces
+FAILED .../test_head_coverage_mechanical_2704.py::test_row_7_an_undeclared_conflict_committed_as_gits_own_conflicted_text_reads_undeclared
+FAILED .../test_head_coverage_mechanical_2704.py::test_row_11_an_unreadable_diff_is_not_consulted_even_though_the_proof_could_run
+3 failed, 49 deselected in 15.43s
+```
+
+**restore:** the three inverse edits. **restore receipt:** `git status --porcelain` printed nothing.
+
+**raw green** (the same command, after the restore):
+```
+...                                                                      [100%]
+3 passed, 49 deselected in 7.57s
+```
+
+## Review round 2 of PR 2709: E-m-clean (nested repositories), E-m-cleanup-scope (ownership) and the shared git-failed token
+
+**Provenance:** added by the build session on 2026-12-21 for review findings v1, v4 (with v0) and v3 of PR 2709 round 2, on
+fix commit `fix(superheroes): harden the mechanical replay's cleanup and reason tokens` in the layer-2 worktree. One run
+carried three neutralizations, and each red is the test of one element. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "nested_repository or took_over or resolvers_own_reason"`.
+
+**guarded elements and axes:**
+- (E-m-clean) `inside(["clean", "-ffdxq"])`; the second force removes an ignored nested repository, so a generator's cache kept
+  in its own checkout never feeds the next replay and a correct second merge reads proven.
+- (E-m-cleanup-scope) `owned = ... and _registration_owned_by(admin, worktree)`; after a failed removal, a registration another
+  checkout has taken over is left in place.
+- (shared token) the clean failure's `_mechanical_state(mechanical_conflict.REASON_GIT_FAILED, ...)`; a direct git failure
+  reports the resolver's own token, so a renamed token stays in the advertised set. The same replacement covers the other
+  ten direct git failures and the exception path; the test exercises the clean one.
+
+The tests `test_a_registration_is_deleted_only_while_it_still_names_the_replay_checkout` and
+`test_the_registration_lookup_reads_a_path_that_is_not_utf8` read the two helpers directly and are green; the first is the
+helper behind the second element, and the second has no single line to neutralize (the whole read changed from text to bytes).
+
+**neutralizations:** `-ffdxq` became `-fdxq  # NEUTRALIZED`; `and _registration_owned_by(admin, worktree)` was dropped
+(`# NEUTRALIZED`); and the clean failure's token became the literal `"git-failed"` (`# NEUTRALIZED`).
+
+**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped; long dict reprs as pytest cut them):
+```
+FFF                                                                      [100%]
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], ...}
+    assert 'git-failed' == 'git-failed-renamed'
+.../test_head_coverage_mechanical_2704.py:776: AssertionError
+E   AssertionError: ['/tmp/pytest-of-root/pytest-73/popen-gw1/test_a_failed_removal_leaves_a0/repo/.git/worktrees/head-coverage-mechanical-0ovv49xc']
+    assert (1 == 1 and False)
+.../test_head_coverage_mechanical_2704.py:752: AssertionError
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], ...}
+    assert ('judgement' == 'proven'
+.../test_head_coverage_mechanical_2704.py:714: AssertionError
+FAILED ...::test_direct_git_failures_report_the_resolvers_own_reason_token
+FAILED ...::test_a_failed_removal_leaves_a_registration_another_checkout_took_over
+FAILED ...::test_an_ignored_nested_repository_cache_never_feeds_the_next_replay
+3 failed in 1.72s
+```
+With a single force the nested cache fed the second replay (not reproduced); without the ownership check the taken-over
+registration was deleted; with the literal the renamed token was not reported. The red also shows the registration's name is
+the scratch directory's own (`head-coverage-mechanical-…`), not `worktree`.
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same selection
+plus the two helper tests (`-k "nested_repository or took_over or resolvers_own_reason or not_utf8 or still_names"`):
+`5 passed in 7.54s`.
+
+## Review round 3 (bounded pass) of PR 2709: E-m-cleanup-retry, E-m-cleanup-recheck and E-m-token-literals
+
+**Provenance:** added by the build session on 2026-12-21 for the bounded fix of PR 2709 review round 3, on fix commit
+`fix(superheroes): re-check the replay registration before deleting it` in the layer-2 worktree. One run carried three
+neutralizations; each red is the test of one element. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "after_the_checkout_is_deleted or fails_once_is_tried_again or spells_no_resolver_reason"`.
+
+**guarded elements and axes:**
+- (E-m-cleanup-retry) `for _attempt in range(2)` around `worktree remove --force <the checkout>`: git's own removal, by the
+  exact path, is tried twice while the checkout exists, so one transient failure leaves no registration behind.
+- (E-m-cleanup-recheck) `if owned and _registration_owned_by(admin, worktree)`: the registration's owner is read again after
+  the checkout is deleted, so one git freed and another checkout took over in that moment is left in place.
+- (E-m-token-literals) `MECHANICAL_REASONS` reads `mechanical_conflict.REASON_GIT_FAILED`; the test reads the proof's source and
+  fails on any string literal equal to a resolver reason token, so a same-valued copy cannot pass.
+
+**neutralizations:** `range(2)` became `range(1)`; the second ownership read was dropped (`if owned:`); and the advertised
+git-failed token became the literal `"git-failed"`. Each carried `# NEUTRALIZED`.
+
+**raw red** (the `[gw…] linux` lines and most `+  where` repr lines dropped; long reprs as pytest cut them):
+```
+FFF                                                                      [100%]
+E   AssertionError: ['git-failed']
+    assert not ({'', '\x00', '\n', '\n\\ No newline at end of file\n', '\r', '\r\n', ...} & {'command-failed', 'conflicts-differ', 'declaration-malformed', 'declaration-unreadable', 'git-failed', 'no-conflict', ...})
+.../test_head_coverage_mechanical_2704.py:817: AssertionError: ['git-failed']
+E   AssertionError: ['/tmp/head-coverage-mechanical-m77l24xn/head-coverage-mechanical-m77l24xn']
+    assert (1 == 2)
+.../test_head_coverage_mechanical_2704.py:807: AssertionError
+E   AssertionError: {'admin': '<tmp>/repo/.git/worktrees/head-coverage-mechanical-rk_bpa_r', 'scratch': '/tmp/head-coverage-mechanical-rk_bpa_r'}
+    assert False
+.../test_head_coverage_mechanical_2704.py:785: AssertionError
+FAILED ...::test_the_proof_spells_no_resolver_reason_token_itself
+FAILED ...::test_a_removal_that_fails_once_is_tried_again_by_git
+FAILED ...::test_a_registration_taken_over_after_the_checkout_is_deleted_is_left_in_place
+3 failed in 2.21s
+```
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. **raw green** after the restore, same
+selection: `3 passed in 4.43s`.
+
+**Not covered here:** a takeover between the second ownership read and the deletion itself remains possible in principle;
+the window is now one system call wide (disclosed in the PR body).
