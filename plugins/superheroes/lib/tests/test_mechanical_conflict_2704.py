@@ -1050,6 +1050,55 @@ def test_the_marker_rule_reads_git_blocks_and_not_a_heading_underline(data, hold
     assert MC._holds_marker(data) is holds
 
 
+@pytest.mark.parametrize("data, width, holds", [
+    (b"<<<<<<<<<<<< pr\n", 12, True), (b">>>>>>>>>>>>\n", 12, True), (b"<<<<<<< pr\n", 12, True),
+    (b"<<<<<<<<<<<< pr\n", 7, False), (b"<<<<<<<<<<<<< pr\n", 12, False), (b"||| x\n", 3, True),
+])
+def test_the_marker_rule_reads_the_width_git_used_and_the_default(data, width, holds):
+    assert MC._holds_marker(data, width) is holds
+
+
+@pytest.mark.parametrize("attributes, detail", [
+    ("gen.txt working-tree-encoding=ISO-8859-1\n", "working-tree-encoding"),
+    ("gen.txt conflict-marker-size=wide\n", "is not a width"),
+])
+def test_a_path_whose_marker_width_cannot_be_read_refuses(tmp_path, monkeypatch, attributes, detail):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": attributes})
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and detail in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_recipe_runs_with_gits_routing_variables_cleared(tmp_path, monkeypatch):
+    # an inherited GIT_INDEX_FILE would send a recipe's own git calls to the caller's index
+    envs = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            envs.append(kwargs.get("env"))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(MC.subprocess, "Popen", Spy)
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path)
+    (tmp_path / "stray").write_text("stray\n")
+    stray = git(world.root, "hash-object", "-w", str(tmp_path / "stray"))
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    subprocess.run(["git", "init", "-q", str(scratch)], check=True)
+    index = os.path.join(world.root, ".git", "index")
+    before = open(index, "rb").read()
+    monkeypatch.setenv("GIT_INDEX_FILE", index)
+    monkeypatch.setenv("GIT_DIR", os.path.join(world.root, ".git"))
+    envs.clear()  # the spy patches the shared subprocess module, so the fixture's own git calls came through it
+    got = MC._run_command(str(scratch), "git update-index --add --cacheinfo 100644,%s,stray.txt" % stray, 30)
+    assert len(envs) == 1 and not set(envs[0]) & set(MC.git_routing.GIT_ROUTING_VARS), envs
+    assert envs[0]["PATH"] == os.environ["PATH"]
+    assert open(index, "rb").read() == before, got
+
+
 def proc_is_ours():
     """Whether ``/proc`` lists this process under the pid this process knows it by (a nested pid namespace does not)."""
     try:
