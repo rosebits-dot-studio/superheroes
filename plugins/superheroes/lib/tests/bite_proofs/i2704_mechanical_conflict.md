@@ -268,6 +268,34 @@ FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_
 **restore:** the inverse edit. **restore receipt**, quoted back:
 `        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`.
 
+## E-res-timeout-group: the recipe's whole process group is killed before the resolver goes on
+
+**Provenance:** added by the build session on 2026-12-21 for review finding v4 of PR 2708 round 1, on the fix commit's tree in
+the layer-1 worktree. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
+plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto -k "leaves_no_worker"`.
+
+**guarded element:** `_run_command`, the `_kill_group(proc.pid)` before `proc.wait()`. **Axis:** a worker the recipe started cannot
+write into the checkout after the recipe times out (or exits), so nothing changes after the resolver returns.
+
+**neutralization:** the line `    _kill_group(proc.pid)` before `    proc.wait()` was removed (one targeted edit).
+
+**raw red** (the long `+  where` repr lines dropped):
+```
+FF                                                                       [100%]
+E       AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'undeclared-changes', 'detail': 'changed outside the declared files: late.txt', ...}
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:574: AssertionError
+E       AssertionError: assert not True
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:566: AssertionError
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns
+2 failed in 8.82s
+```
+With the group kill off, the timed-out recipe's worker wrote `late.txt` into the checkout after the resolver had returned, and a
+worker left behind by a recipe that exited was swept into the staged tree.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    _kill_group(proc.pid)`. Green after the restore, the same
+command: `2 passed in 7.14s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new

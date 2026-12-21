@@ -27,8 +27,11 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import threading
+import time
 
 _LIB_DIR = os.path.dirname(os.path.abspath(__file__))
 if _LIB_DIR not in sys.path:
@@ -160,22 +163,49 @@ def _unsafe_path(path):
     return os.path.isabs(path) or ".." in path.replace("\\", "/").split("/")
 
 
+def _kill_group(pgid):
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def _run_command(worktree, command, timeout):
-    """``None`` when the command ran and exited 0, else the failure detail."""
+    """``None`` when the command ran and exited 0, else the failure detail.
+
+    The command runs as the leader of its own process group, and the whole group is killed before this
+    returns, on every path: a generator's worker that outlives it (a timeout above all) can no longer write
+    into the checkout after the resolver has aborted the merge and returned."""
     try:
         argv = shlex.split(command)
         if not argv:
             return "%s: no command" % command
-        proc = subprocess.run(
-            argv, cwd=worktree, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    except subprocess.TimeoutExpired as exc:
-        partial = exc.output.decode("utf-8", "replace") if isinstance(exc.output, bytes) else (exc.output or "")
-        return "%s: timed out after %s seconds\n%s" % (command, timeout, _tail(partial))
+        proc = subprocess.Popen(
+            argv, cwd=worktree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     except (OSError, ValueError) as exc:
         return "%s: %s: %s" % (command, type(exc).__name__, exc)
+    chunks = []
+    reader = threading.Thread(target=lambda: chunks.append(proc.stdout.read()), daemon=True)
+    reader.start()
+    deadline = time.monotonic() + timeout
+    timed_out = False
+    # wait for the leader to exit WITHOUT reaping it (WNOWAIT): while it is unreaped its pid, which is the
+    # group id, cannot be handed to another process, so the group kill below reaches only this command's group
+    while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
+        time.sleep(0.05)
+    # axis: E-res-timeout-group the command's whole process group is killed before the resolver goes on, so a worker cannot write after it returns — see bite-proof record i2704_mechanical_conflict
+    _kill_group(proc.pid)
+    proc.wait()
+    reader.join(5)
+    output = (chunks[0] if chunks else b"") or b""
+    if timed_out:
+        return "%s: timed out after %s seconds\n%s" % (command, timeout, _tail(output.decode("utf-8", "replace")))
     # axis: E-res-cmdfail a command that exits non-zero refuses, whatever it wrote — see bite-proof record i2704_mechanical_conflict
     if proc.returncode != 0:
-        return "%s: exit %s\n%s" % (command, proc.returncode, _tail(proc.stdout.decode("utf-8", "replace")))
+        return "%s: exit %s\n%s" % (command, proc.returncode, _tail(output.decode("utf-8", "replace")))
     return None
 
 

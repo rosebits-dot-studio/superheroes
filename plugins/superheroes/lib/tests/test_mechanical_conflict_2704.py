@@ -16,6 +16,7 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -542,6 +543,38 @@ def test_a_command_that_runs_past_the_timeout_refuses_and_aborts(tmp_path):
     assert got["reason"] == "command-failed" and "timed out" in got["detail"], got
     assert got["aborted"] is True and not world.merge_in_progress()
     assert git(world.root, "rev-parse", "HEAD") == world.head
+
+
+LATE_WORKER = "import sys, time\ntime.sleep(float(sys.argv[1]))\nopen('late.txt', 'w').write('late\\n')\n"
+WAITS_ON_WORKER = (
+    "import subprocess, sys\n"
+    "subprocess.Popen([sys.executable, 'tools/late.py', '3']).wait()\n"
+)
+LEAVES_WORKER = GEN_SCRIPT + (
+    "import subprocess, sys\n"
+    "subprocess.Popen([sys.executable, 'tools/late.py', '1.5'])\n"
+)
+
+
+def test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns(tmp_path):
+    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/waits.py": WAITS_ON_WORKER})
+    world.declare([entry(command="%s tools/waits.py" % PY)])
+    got = world.resolve(timeout=1)
+    assert got["reason"] == "command-failed" and "timed out" in got["detail"], got
+    assert got["aborted"] is True
+    time.sleep(3.5)
+    assert not os.path.exists(os.path.join(world.root, "late.txt"))
+    assert world.status() == ""
+
+
+def test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit(tmp_path):
+    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/leaves.py": LEAVES_WORKER})
+    world.declare([entry(command="%s tools/leaves.py" % PY)])
+    got = world.resolve(timeout=30)
+    assert got["outcome"] == "committed", got
+    time.sleep(2.5)
+    assert not os.path.exists(os.path.join(world.root, "late.txt"))
+    assert world.status() == ""
 
 
 def test_the_failed_commands_detail_keeps_only_the_last_2000_characters_of_its_output(tmp_path):
