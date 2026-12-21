@@ -264,9 +264,9 @@ conflict fix first, and a scoped returning review of the merge runs only when th
 material or the head-coverage check answers `needs-review` for another reason
 (`skills/showrunner/reference/merge-train.md` § A PR that conflicts with its base goes back to its
 builder). A mechanical resolution carries the earlier review, because a machine reproduces its
-content, only when the head-coverage check, run with `--mechanical` and with neither `--proof` nor
-`--union-proof`, answers `proven` — through the replay (why token `proven-mechanical`), or because
-the ordinary check already reaches `proven`, the earlier review then already covering the head. Any other content the advisor authors keeps
+content, only when the head-coverage check covers it as **Why it is safe.** in `skills/showrunner/reference/merge-train.md` § A mechanical
+conflict the advisor resolves itself says.
+Any other content the advisor authors keeps
 the micro floor stated just before.
 
 ## The driver mandate — the review record
