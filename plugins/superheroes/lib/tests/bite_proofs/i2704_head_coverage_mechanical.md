@@ -1,0 +1,300 @@
+# Issue 2704 bite-proof: the mechanical-resolution proof in the head-coverage check (`--mechanical`)
+
+**Provenance:** typed and run by the work-order-B implementer on 2026-12-21 in the build worktree. The guards are in
+`lib/head_coverage.py` (`check`, `_with_mechanical`, `_mechanical_proof`, `_mechanical_steps`, `_mechanical_replay`), proved by
+`lib/tests/test_head_coverage_mechanical_2704.py` (the test file is never edited between a red and its green). Each red ran
+with one targeted text edit in `head_coverage.py`, and each restore was the inverse edit. After the last restore a search of
+`head_coverage.py` for `False and`, `True or` and `NEUTRALIZED` found nothing. Each red command was
+`scripts/pinned-python -B -X pycache_prefix=/tmp/sh-pyc-2704b -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py -q -p no:cacheprovider --tb=line -k <selection>`.
+The captures below are the printed output with the pytest `warning: The UV_NATIVE_TLS ...` line dropped, the blank lines and
+the `=== FAILURES ===` banner dropped, and the long dict reprs cut where they show `...` (that cut is pytest's own). Nothing
+else is elided and nothing is redacted (the shas are those of throwaway test repositories). The red exits are the bite-proof red
+halves, not failures of the order.
+
+**One green for all.** The order's budget allowed one green after the last restore, so the single green below (the whole new
+file, run after the last restore) is every element's green. It is quoted once and referred to from each section:
+
+```
+.............................................                            [100%]
+45 passed in 31.93s
+```
+
+**Restore receipt for the whole file.** After the last restore, the guard lines read as follows (a search of
+`head_coverage.py` with line numbers): `669:        if not mechanical:`, `912:        if len(parents) != 2:`,
+`919:        if code != 0:` (followed by the `not-a-bring-current` return naming "not the base or its ancestor"),
+`921:        if p1 != x and p1 not in new:`, `932:        if not planned["ok"]:`, `971:            if text.strip() != merge:`,
+`982:            if written != wanted:`, `1001:    if read["reason"] is not None:` and
+`1030:    if got["certified"] is None or any(_token_of(line) in _UNION_UNREAD_WHY for line in got["why"]):`; the seeding call
+reads `seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],` (line 962). No `False and` remains.
+(The line numbers are those of the final search, taken after the last restore; the search printed exactly these lines.)
+
+The proof rests on this rule: with the flag, the check answers proven only when every new commit is a bring-current merge,
+every changed and conflicting path is declared, and a replay in a throwaway worktree writes the merge's own tree; every other
+case leaves the answer as it was. The guards below are the reasons it is refused. Several sit behind other guards, so one
+neutralization turns only some of a guard's tests red; each section says which went red and which were held by another guard.
+
+## E-m-absent (M1): without the flag the result is today's, key set included
+
+**guarded element:** `check`, `if not mechanical: return got`. **Axis:** the proof path is never entered, and no `mechanical`
+key or line appears, unless the caller asked.
+
+**neutralization:** `if not mechanical:` became `if False and not mechanical:`.
+
+**raw red** (`-k test_row_10`; the test patches `_with_mechanical` and `_mechanical_proof` to raise, so a path that enters the
+proof without the flag reads `check-failed`):
+```
+F                                                                        [100%]
+E   AssertionError: assert {'answer': 'n...2eac1f3', ...} == {'answer': 'j...2eac1f3', ...}
+      Omitting 4 identical items, use -vv to show
+      Differing items:
+      {'certified': None} != {'certified': 'a696475661ad63d8e01b16137caa10e6b0a04602'}
+      {'hunks': []} != {'hunks': [{'file': 'entries.ledger', 'merge': 'ed9c59e27b93bbdb66df34e844283dc1b2eac1f3', 'parents': ['a696475661ad63...b0a04602', '3d4da07d713024a3477e741e1b40a4e97a14c891'], 'mergeBase': 'e424b72fd7afdc8ec3d512a8f6ef554455aee7ba', ...}]}
+      {'commits': []} != {'commits': [{'sha': 'ed9c59e27b93bbdb66df34e844283dc1b2eac1f3', 'author': 't@example.com'}]}
+      {'files': []} != {'files': ['entries.ledger', 'values.gen']}...
+      ...Full output truncated, use '-vv' to show
+.../test_head_coverage_mechanical_2704.py:397: AssertionError: assert {'answer': 'n...2eac1f3', ...} == {'answer': 'j...2eac1f3', ...}
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_10_without_the_flag_the_result_has_no_mechanical_key_and_no_mechanical_line
+1 failed, 44 deselected in 2.17s
+```
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `        if not mechanical:` then `            return got`. **raw green:** the
+single green above.
+
+## E-m-consulted (M2): a check that could not read its inputs does not consult the proof
+
+**guarded element:** `_with_mechanical`, `if got["certified"] is None or any(_token_of(line) in _UNION_UNREAD_WHY ...): return
+_mechanical_ignored(got, "not-consulted")`. **Axis:** an unusable record, an invalid base or head and an unreadable diff read
+`not-consulted`, never an answer from the proof.
+
+**neutralization:** the condition became `False and (got["certified"] is None or any(...))`.
+
+**raw red** (`-k "row_11_an_unusable or row_11_invalid"`):
+```
+FF                                                                       [100%]
+E   AssertionError: assert (False is False and 'git-failed' == 'not-consulted'
+      - not-consulted
+      + git-failed)
+.../test_head_coverage_mechanical_2704.py:424: AssertionError: assert (False is False and 'git-failed' == 'not-consulted'
+E   AssertionError: assert 'git-failed' == 'not-consulted'
+      - not-consulted
+      + git-failed)
+.../test_head_coverage_mechanical_2704.py:433: AssertionError: assert 'git-failed' == 'not-consulted'
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_11_an_unusable_record_is_not_consulted
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_11_invalid_inputs_and_an_unreadable_diff_are_not_consulted
+2 failed, 43 deselected in 3.11s
+```
+On the axis: both tests are red on the reason word. With the guard off the proof is entered with no certified commit, git
+cannot read `rev-list ... --not None`, and `git-failed` holds the answer unchanged; so the *answer* is held by that failure, and
+the guard's own claim (the reason, and that the proof is never consulted) is what goes red.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if got["certified"] is None or any(_token_of(line) in _UNION_UNREAD_WHY for line in got["why"]):`
+(line 1030). **raw green:** the single green above.
+
+## E-m-topology-merge (M3): every new commit is a two-parent merge
+
+**guarded element:** `_mechanical_steps`, `if len(parents) != 2: return ... "not-a-bring-current"`. **Axis:** a plain commit
+that only regenerates a declared file is never covered.
+
+**neutralization:** `if len(parents) != 2:` became `if False and len(parents) != 2:` (the parents are read as
+`p1, p2 = parents[0], parents[-1]`, so a one-parent commit does not crash the unpack).
+
+**raw red** (`-k row_5`):
+```
+.F.                                                                      [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '492fa361e516acaeb7dd4218ea5ec6393a807b43', 'head': 'f499ac90854a10651cfb432a9f002a87555a88e9', ...}
+    assert (True is False)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: {'answer': 'proven', 'why': [...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_5_a_plain_commit_on_a_base_that_holds_the_reviewed_commit_is_refused_by_the_merge_rule_alone
+1 failed, 2 passed, 42 deselected in 0.88s
+```
+**Disclosure (another guard holds one test).** The red is the test built for this guard alone (the base is the reviewed commit,
+so a one-parent commit's only parent is an ancestor of the base). The other plain-commit test
+(`test_row_5_a_plain_commit_that_only_regenerates_a_declared_file_reads_not_a_bring_current`) stays green with this guard off,
+because its one-parent commit then reads its parent X as the second parent, and X is not an ancestor of the moved base:
+E-m-topology-base refuses it. It is not a proof of this guard. The third test (no new commit) is unrelated and stays green.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `        if len(parents) != 2:` (line 912). **raw green:** the single green above.
+
+## E-m-topology-base (M3): the second parent is the base or an ancestor of it
+
+**guarded element:** `_mechanical_steps`, `if code != 0: return ... "not-a-bring-current"` after `merge-base --is-ancestor p2 base`.
+**Axis:** a merge of a side branch is never read as the base brought in.
+
+**neutralization:** `if code != 0:` became `if False and code != 0:` (the earlier `code not in (0, 1)` git-failure check stays).
+
+**raw red** (`-k row_6`):
+```
+F.                                                                       [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'ad33db201ead3d47c0f50cd9348b10790521483f', 'head': '2b3694abb2f92cd397c86026e52594e04652872f', ...}
+    assert (True is False)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: {'answer': 'proven', 'why': [...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_6_a_merge_whose_second_parent_is_not_the_base_or_an_ancestor_reads_not_a_bring_current
+1 failed, 1 passed, 43 deselected in 1.21s
+```
+**Disclosure.** The test for a merge built on an older commit stays green with this guard off: its first parent is neither X
+nor a new commit, so the first-parent guard (below) refuses it. The red test builds a merge of X and the pull request's own
+first leg, a commit reachable from X and not an ancestor of the base, so no other guard applies.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `        if code != 0:` then
+`            return None, _mechanical_state("not-a-bring-current", "%s merges a commit that is not the base or its ancestor" % merge[:8])`
+(lines 919-920). **raw green:** the single green above.
+
+## E-m-declared (M4): the delta and the conflicts are all declared
+
+**guarded element:** `_mechanical_steps`, `if not planned["ok"]: return ... "undeclared"`. **Axis:** an extra changed file
+outside the declared list, and an undeclared conflicting path a hand resolution settled, are never covered.
+
+**neutralization:** `if not planned["ok"]:` became `if False and not planned["ok"]:`.
+
+**raw red** (`-k "row_2 or row_7"`):
+```
+FF                                                                       [100%]
+E   AssertionError: {'answer': 'needs-review', 'why': ['behaviour-change: not only prose or comment lines: entries.ledger, settings.cfg, v...ed'], 'certified': '802064e859d68ea1b920d7b89f043eefeca43b7c', 'head': 'fda7067855e5bd89e1dbe2aa9f9533b3836ab993', ...}
+    assert (False is False and 'git-failed' == 'undeclared'
+      - undeclared
+      + git-failed)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: ...
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], 'certified': '6c5275abd0003e565e26ec27e6bfac25607a21a7', 'head': '470594e36dabe2a6f80d7c309e32b1072886fb38', ...}
+    assert (False is False and 'git-failed' == 'undeclared'
+      - undeclared
+      + git-failed)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: ...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_2_an_extra_changed_file_outside_the_declared_list_reads_undeclared
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_7_an_undeclared_conflicting_path_that_a_hand_resolution_settled_reads_undeclared
+2 failed, 43 deselected in 1.44s
+```
+**Disclosure (another guard holds the answer; its module is outside this order's surface).** With this guard off the answer
+is still not proven: `mechanical_conflict.seed_and_run` (order A's module, which this order may not change) refuses any path
+with no declared entry and reads `git-failed`. Both tests are red on the reason word (`git-failed` for `undeclared`) and on
+`mechanical.undeclared`, which this guard alone fills. The red with that second guard also off was not produced: it lies in
+`mechanical_conflict.py`, outside the surface. So this guard's protection of the *answer* is held by order A's guard; this
+guard's own claim is the reason and the listed paths.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `        if not planned["ok"]:` (line 932). **raw green:** the single green above.
+
+## E-m-seed (M5): the replay seeds each path from its side before the command runs
+
+**guarded element:** `_mechanical_replay`, the call `seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"], ...)`.
+**Axis:** a generator that skips an existing output file cannot pass on the committed bytes.
+
+**neutralization:** the call's `step["p2"], step["tree"]` became `merge, merge`, so every path is seeded from the merge's own
+committed version and the committed bytes stay (the commands still run).
+
+**raw red** (`-k row_4`):
+```
+F                                                                        [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'c8e34d167cedfadb3156ae0fb96ca64049833586', 'head': 'b7fd496647b96e31caa41ef1077c19f8524624e2', ...}
+    assert (True is False)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: {'answer': 'proven', 'why': [...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_4_a_generator_that_skips_an_existing_file_reads_not_reproduced_because_the_replay_seeds_gits_text
+1 failed, 44 deselected in 0.89s
+```
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `            seeded = mechanical_conflict.seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],`
+(line 962). **raw green:** the single green above (it holds the same test: a skipping generator reads `not-reproduced`, and
+the same scene with the real generator reads proven).
+
+## E-m-head (M5): HEAD is unmoved after the commands
+
+**guarded element:** `_mechanical_replay`, `if text.strip() != merge: return ... "head-moved"`. **Axis:** a declared command
+that moves HEAD is refused, so the tree written is the merge's own replay.
+
+**neutralization:** `if text.strip() != merge:` became `if False and text.strip() != merge:`.
+
+**raw red** (`-k row_9_a_command_that_moves`):
+```
+FF                                                                       [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '70321b6f01b380011380930c3b81068f5a87253e', 'head': '833f70b87b2fbf6275eb0b5484a6a36c3ab30aeb', ...}
+    assert (True is False)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: {'answer': 'proven', 'why': [...
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], 'certified': '70321b6f01b380011380930c3b81068f5a87253e', 'head': '783d7e7eb5ae86d6f692e86b08fefe55b11fdb28', ...}
+    assert (False is False and 'not-reproduced' == 'head-moved'
+      - head-moved
+      + not-reproduced)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: ...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_9_a_command_that_moves_head_reads_head_moved[tools/move_soft.py]
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_9_a_command_that_moves_head_reads_head_moved[tools/move_checkout.py]
+2 failed, 43 deselected in 1.54s
+```
+**Disclosure.** The `git reset --soft HEAD~1` variant is the one that isolates this guard: the index and files are untouched,
+so with the guard off the replay writes the merge's tree and reads proven. The `git checkout -f --detach HEAD~1` variant
+changes the files, so with the guard off the tree guard (E-m-tree) still refuses it and the red is the reason word
+(`not-reproduced` for `head-moved`); it is held by E-m-tree and is not a proof of this guard.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `            if text.strip() != merge:` (line 971). **raw green:** the single green above.
+
+## E-m-tree (M5): the tree written equals the merge's tree
+
+**guarded element:** `_mechanical_replay`, `if written != wanted: return ... "not-reproduced"`. **Axis:** a declared file whose
+committed content is not what its command makes is never covered.
+
+**neutralization:** `if written != wanted:` became `if False and written != wanted:`.
+
+**raw red** (`-k row_3`):
+```
+F.                                                                       [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'eba31945c5de558c871c18fa3b22d258593fba94', 'head': '08098f729c662d2fd75229ae570ec922892fd55f', ...}
+    assert (True is False)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: {'answer': 'proven', 'why': [...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_3_a_declared_file_that_is_not_its_generators_output_reads_not_reproduced
+1 failed, 1 passed, 43 deselected in 1.43s
+```
+The second test (the same scene with the generator's own output) is the control and stays green.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `            if written != wanted:` (line 982). **raw green:** the single green above.
+
+## E-m-source (M6): a declaration reason stops the proof
+
+**guarded element:** `_mechanical_proof`, `if read["reason"] is not None: return _mechanical_state(read["reason"], ...)`.
+**Axis:** nothing declared, a malformed declaration and an unreadable one read their own reason, and nothing is replayed.
+
+**neutralization:** `if read["reason"] is not None:` became `if False and read["reason"] is not None:`.
+
+**raw red** (`-k row_8`):
+```
+FFF                                                                      [100%]
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], 'certified': '198418952be2e8f353a80e05a7527384c2367f7b', 'head': '1b86898e0814b46d8835f21cd181fc36b455f3ec', ...}
+    assert (False is False and 'undeclared' == 'none-declared'
+      - none-declared
+      ?  ----
+      + undeclared
+      ? +)
+E   AssertionError: ...
+    assert (False is False and 'undeclared' == 'declaration-malformed'
+      - declaration-malformed
+      + undeclared)
+E   AssertionError: ...
+    assert (False is False and 'undeclared' == 'declaration-unreadable'
+      - declaration-unreadable
+      + undeclared)
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_8_nothing_declared_reads_none_declared_and_the_answer_is_unchanged
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_8_a_malformed_declaration_reads_declaration_malformed
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_8_an_unreadable_declaration_reads_declaration_unreadable
+3 failed, 42 deselected in 1.75s
+```
+**Disclosure.** The reds are on the reason word. With the guard off, the declared entries are empty, so the `undeclared`
+guard (E-m-declared) still refuses and holds the *answer*; this guard's own claim is that the declaration's reason is
+the reason, and that no git work happens before it is read. The red with E-m-declared also off was not produced (it would
+read `proven` only through an empty declaration, which E-m-declared exists to refuse).
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if read["reason"] is not None:` (line 1001). **raw green:** the single green above.
+
+## Beyond the declared nine: E-m-first (M3), the first parent is X or another new commit
+
+**guarded element:** `_mechanical_steps`, `if p1 != x and p1 not in new: return ... "not-a-bring-current"`. Not in the order's
+declared set; run with a spare invocation because a merge that drops the reviewed commit's change has an empty path list, which
+the proof would otherwise read as proven.
+
+**neutralization:** `if p1 != x and p1 not in new:` became `if False and p1 != x and p1 not in new:`.
+
+**raw red** (`-k row_6`):
+```
+.F                                                                       [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'da5fed3654275dd47936124f050e535b88ca3edc', 'head': '36556bd20ade01fa251fbd7d75f400736b807549', ...}
+    assert (True is False)
+.../test_head_coverage_mechanical_2704.py:181: AssertionError: {'answer': 'proven', 'why': [...
+FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_6_a_merge_built_on_an_older_commit_reads_not_a_bring_current
+1 failed, 1 passed, 43 deselected in 2.01s
+```
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `        if p1 != x and p1 not in new:` (line 921). **raw green:** the single green above (run after this restore, the last).

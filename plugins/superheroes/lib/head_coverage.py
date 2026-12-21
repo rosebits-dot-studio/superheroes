@@ -78,6 +78,29 @@ the probe> <reason>`` line and sets ``unionProbe.used`` false; so a proof never 
 (the probe, ``used``, ``reason`` and the files it ``covers``) is in the result only when a proof was given; without one the
 result is exactly as it was.
 
+A bring-current whose conflicts are all in files a machine reproduces has no three-way reconstruction either, so the
+caller may ask for the mechanical proof (``--mechanical``), which uses the project's declared mechanical files (calibration
+item 24, read from the checkout the check runs in, without a backfill write; ``mechanical_conflict``). It is consulted
+under the same condition as the union proof (reason ``not-consulted`` otherwise, and when the ``git`` test seam is given,
+which cannot address a second worktree). It turns the answer to proven (``proven-mechanical``) only when git itself shows,
+at check time: a declaration to use (``none-declared``, ``declaration-malformed`` or ``declaration-unreadable`` stop the
+proof); the new commits (``git rev-list head --not X base``) are at least one, each a two-parent merge whose second parent
+is the base or an ancestor of it and whose first parent is X or another new commit (``not-a-bring-current``, so a plain
+commit that only regenerates a declared file is never covered); every path where a merge's tree differs from git's own
+automatic merge of its parents, and every path that merge conflicts in, matches a declared entry (``undeclared``, with the
+paths in ``mechanical.undeclared``); and a replay reproduces each merge's tree exactly. The replay, in one throwaway worktree
+outside every repository, checks out each merge detached, seeds every such path from its side (a ledger file from the second
+parent, a generator file from git's conflicted automatic merge, so a committed resolution is never the replay's input), runs
+each matched entry's command once, and requires HEAD unmoved (``head-moved``) and the tree written by ``add -A`` equal to the
+merge's tree (``not-reproduced``, the paths in ``mechanical.differs``); a seed or a command that fails reads ``git-failed`` or
+``command-failed``. Any failure, or an exception anywhere in the proof, leaves the answer, ``files``, ``hunks`` and ``why``
+exactly as they were, adds one ``mechanical-ignored: <reason>`` line and sets ``mechanical.used`` false; so a proof never
+makes the answer worse. On success the answer is proven with no files or hunks and one ``proven-mechanical`` line, and
+``mechanical`` lists the merges, the matched entries and the declared paths. The author rule does not apply on this path:
+the content is machine-reproduced, not read. ``mechanical`` is in the result only when the flag was given; without it the
+result is exactly as it was, and the check still writes nothing. With it the check creates and removes one throwaway
+worktree (git writes the objects it needs) and runs the project's declared commands in it.
+
 ``outcome(answer, ci, judged_clear, sheet, sheet_commit, head)`` is covered when the answer is proven, or judgement
 with ``judged_clear``. CI red is NOT-READY (``ci-red``, no review owed: the fix arrives as a new commit); not covered
 is NOT-READY (``needs-review``, or ``judged-meaningful`` for an uncleared judgement) with a returning review owed;
@@ -90,7 +113,7 @@ must be full 40-hex shas, and a live sheet whose head moved needs a carry answer
 
 CLI:
   head_coverage.py check --repo-root DIR --base SHA --record FILE --head SHA [--proof FILE] [--builder-author EMAIL]
-                         [--base-at-review SHA]... [--union-proof FILE]
+                         [--base-at-review SHA]... [--union-proof FILE] [--mechanical]
   head_coverage.py outcome --answer A --ci C [--judged-clear] [--sheet none|live|held] [--sheet-commit SHA]
                            [--head SHA] [--carry-answer A] [--carry-judged-clear]
 prints the result as one JSON object. Exit 0 for every answer, 2 on a usage error (an unreadable record, proof or
@@ -101,7 +124,9 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import tokenize
 
 _LIB_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -109,6 +134,7 @@ if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
 import countable_lines  # noqa: E402
+import mechanical_conflict  # noqa: E402
 import returning_review  # noqa: E402
 import review_record  # noqa: E402
 
@@ -132,15 +158,22 @@ WHY_BASE_AT_REVIEW_IGNORED = "base-at-review-ignored"
 WHY_PROVEN_UNION = "proven-union"
 WHY_UNION_IGNORED = "union-probe-ignored"
 WHY_CONFLICT_FIX = "conflict-fix"
+WHY_PROVEN_MECHANICAL = "proven-mechanical"
+WHY_MECHANICAL_IGNORED = "mechanical-ignored"
 WHY_TOKENS = (WHY_RECORD_UNUSABLE, WHY_SAME_COMMIT, WHY_INPUT_INVALID, WHY_DIFF_UNREADABLE, WHY_OWN_CHANGE_UNCHANGED,
               WHY_PROVEN_COPIES, WHY_PROSE_OR_COMMENTS, WHY_OTHER_AUTHOR, WHY_BEHAVIOUR_CHANGE, WHY_CHECK_FAILED,
-              WHY_BASE_AT_REVIEW, WHY_BASE_AT_REVIEW_IGNORED, WHY_PROVEN_UNION, WHY_UNION_IGNORED, WHY_CONFLICT_FIX)
+              WHY_BASE_AT_REVIEW, WHY_BASE_AT_REVIEW_IGNORED, WHY_PROVEN_UNION, WHY_UNION_IGNORED, WHY_CONFLICT_FIX,
+              WHY_PROVEN_MECHANICAL, WHY_MECHANICAL_IGNORED)
 
 UNION_SCHEMA = "union-probe/1"
 UNION_REASONS = ("malformed", "no-receipt", "other-base", "probe-unreadable", "tree-unconfirmed", "other-commit",
                  "head-not-current", "other-tree", "not-consulted")
 # The answers for which the check could not read its inputs; a union proof is not consulted for them.
 _UNION_UNREAD_WHY = (WHY_RECORD_UNUSABLE, WHY_INPUT_INVALID, WHY_DIFF_UNREADABLE, WHY_CHECK_FAILED)
+MECHANICAL_REASONS = ("not-consulted", "none-declared", "declaration-malformed", "declaration-unreadable",
+                      "not-a-bring-current", "undeclared", "git-failed", "command-failed", "head-moved", "not-reproduced")
+# seconds each declared command may run in the replay
+MECHANICAL_TIMEOUT = 600
 _UNION_KEYS = {"schema", "probe", "tree", "base", "receipt"}
 _UNION_RECEIPT_KEYS = {"command", "exitCode", "tree"}
 _HEX_PREFIX_RE = re.compile(r"[0-9a-f]{1,8}")
@@ -615,7 +648,8 @@ def _conflict_fix(run, base, x, head, remaining, commits):
     return hunks
 
 
-def check(repo_root, base, record, head, proof=(), builder_author=None, git=None, base_at_review=(), union_proof=None):
+def check(repo_root, base, record, head, proof=(), builder_author=None, git=None, base_at_review=(), union_proof=None,
+          mechanical=False):
     """``{"answer": "proven" | "judgement" | "needs-review", ...}``: whether the commit ``record`` certifies covers
     ``head``. Never raises: every fault reads ``needs-review`` with a reason in ``why``. ``record`` is what
     ``review_record.py read --pr N`` prints, or the bare record. ``proof`` is a list of ``{file, source, sha256}``
@@ -623,19 +657,26 @@ def check(repo_root, base, record, head, proof=(), builder_author=None, git=None
     stdout_text)``; production leaves it None. ``base_at_review`` is a list of full commit shas, each a second base
     whose tree git shows equals the base's tree (the second-base paragraph of the module docstring); a value that does
     not fit is ignored; empty, the check is as it was. ``union_proof`` is the vet's tested-union proof (the union
-    paragraph of the module docstring); None, the result is exactly as it was and carries no ``unionProbe`` key."""
+    paragraph of the module docstring); None, the result is exactly as it was and carries no ``unionProbe`` key.
+    ``mechanical`` is the opt-in mechanical-resolution proof (the mechanical paragraph of the module docstring); False,
+    the result is exactly as it was and carries no ``mechanical`` key."""
     try:
         got = _check_rewritten(repo_root, base, record, head, proof, builder_author, git, base_at_review)
         # axis: with no union proof the result is the check's own, key set included, so the proof path can never change an answer it was not asked about — see bite-proof record i2589_head_coverage_union_probe (E-absent)
-        if union_proof is None:
+        if union_proof is not None:
+            got = _with_union(repo_root, base, record, head, proof, builder_author, git, base_at_review, got, union_proof)
+        # axis: without the flag the result is the check's own, key set included, so the mechanical proof can never change an answer it was not asked about — see bite-proof record i2704_head_coverage_mechanical (E-m-absent)
+        if not mechanical:
             return got
-        return _with_union(repo_root, base, record, head, proof, builder_author, git, base_at_review, got, union_proof)
+        return _with_mechanical(repo_root, base, head, got, git=git)
     except Exception as exc:  # total: a fault nobody foresaw is still a review owed
         # axis: a fault of any kind reads needs-review, never an answer that covers the head — see bite-proof record i2496_wo_a_head_coverage (E-fail)
         result = _result(base, head)
         _needs_review(result, WHY_CHECK_FAILED, "the check failed on %s: %s" % (type(exc).__name__, exc))
         if union_proof is not None:
             _union_ignored(result, union_proof, "not-consulted")
+        if mechanical:
+            _mechanical_ignored(result, "not-consulted")
         return result
 
 
@@ -830,6 +871,181 @@ def _with_union(repo_root, base, record, head, proof, builder_author, git, base_
     got["why"] = [_line(WHY_PROVEN_UNION, "the head's tree is git's tree of the vet's tested union probe %s of %s and the "
                                           "base %s; it covers %d file(s)" % (_short(probe), _short(other), _short(base),
                                                                               len(covers)))]
+    return got
+
+
+# --------------------------------------------------------------------------------------------
+# the mechanical-resolution proof (--mechanical)
+# --------------------------------------------------------------------------------------------
+
+def _mechanical_state(reason, detail=None, undeclared=(), differs=()):
+    """The ``mechanical`` object of a proof that was not used (``reason`` None: it had nothing to do)."""
+    return {"used": False, "reason": reason, "detail": detail, "merges": [], "entries": [], "paths": [],
+            "undeclared": list(undeclared), "differs": list(differs)}
+
+
+def _mechanical_ignored(result, reason, detail=None, undeclared=(), differs=(), text=None):
+    """``result`` with one ``mechanical-ignored`` line and a ``mechanical`` that was not used; the answer is untouched."""
+    result["why"].append(_line(WHY_MECHANICAL_IGNORED, text if text is not None else reason))
+    result["mechanical"] = _mechanical_state(reason, detail, undeclared, differs)
+    return result
+
+
+def _mechanical_steps(run, base, x, head, entries):
+    """``(steps, state)``: for every commit of ``git rev-list head --not x base``, oldest first, ``{merge, p1, p2, tree,
+    paths}`` with ``paths`` the sorted union of the merge's conflicting paths and the paths where it differs from git's
+    automatic merge; or ``(None, state)`` with the state of the first refusal (the mechanical paragraph of the module
+    docstring)."""
+    code, text = run(["rev-list", "--parents", "--topo-order", "--reverse", head, "--not", x, base])
+    if code != 0 or not isinstance(text, str):
+        return None, _mechanical_state("git-failed", "rev-list exited %s" % code)
+    rows = [line.split() for line in text.splitlines() if line.strip()]
+    if any(not all(returning_review._is_sha(word) for word in words) for words in rows):
+        return None, _mechanical_state("git-failed", "git printed a commit line that does not parse")
+    if not rows:
+        return None, _mechanical_state("not-a-bring-current", "there is no new commit after the certified commit")
+    new = {words[0] for words in rows}
+    steps = []
+    for words in rows:
+        merge, parents = words[0], words[1:]
+        # axis: every new commit is a two-parent merge, so a plain commit that only regenerates a declared file is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-topology-merge)
+        if len(parents) != 2:
+            return None, _mechanical_state("not-a-bring-current", "%s is not a two-parent merge" % merge[:8])
+        p1, p2 = parents[0], parents[-1]
+        code, _ = run(["merge-base", "--is-ancestor", p2, base])
+        if code not in (0, 1):
+            return None, _mechanical_state("git-failed", "merge-base --is-ancestor exited %s" % code)
+        # axis: the second parent is the base or an ancestor of it, so a merge of a side branch is never read as the base brought in — see bite-proof record i2704_head_coverage_mechanical (E-m-topology-base)
+        if code != 0:
+            return None, _mechanical_state("not-a-bring-current", "%s merges a commit that is not the base or its ancestor" % merge[:8])
+        if p1 != x and p1 not in new:
+            return None, _mechanical_state("not-a-bring-current", "%s is not built on the certified commit" % merge[:8])
+        merged = mechanical_conflict.merge_conflicts(run, p1, p2)
+        if merged is None:
+            return None, _mechanical_state("git-failed", "git could not rebuild its automatic merge for %s" % merge[:8])
+        code, text = run(["diff", "--name-only", "-z", "--no-renames", merged["tree"], merge])
+        if code != 0 or not isinstance(text, str):
+            return None, _mechanical_state("git-failed", "git could not diff %s against its automatic merge" % merge[:8])
+        paths = sorted({*merged["conflicts"], *(name for name in text.split("\0") if name)})
+        planned = mechanical_conflict.plan(paths, entries)
+        # axis: every conflicting path and every path the merge changed beyond git's automatic merge is a declared mechanical file, so a hand-made line in any other file is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-declared)
+        if not planned["ok"]:
+            return None, _mechanical_state("undeclared", "not declared: %s" % ", ".join(planned["undeclared"]),
+                                           undeclared=planned["undeclared"])
+        steps.append({"merge": merge, "p1": p1, "p2": p2, "tree": merged["tree"], "paths": paths})
+    return steps, None
+
+
+def _mechanical_replay(run, steps, entries):
+    """Replay each merge of ``steps`` in one throwaway worktree: the state of the first refusal, or None when every
+    replay reproduced its merge's tree. The worktree and its directory are removed afterwards; a failed removal changes
+    nothing."""
+    scratch = tempfile.mkdtemp(prefix="head-coverage-mechanical-")
+    worktree = os.path.join(scratch, "worktree")
+    attempted = False
+    removed = False
+    try:
+        attempted = True
+        code, _ = run(["worktree", "add", "--detach", worktree, steps[0]["merge"]])
+        if code != 0:
+            return _mechanical_state("git-failed", "git could not add the throwaway worktree (exit %s)" % code)
+        inside = returning_review.production_git(worktree)
+        for step in steps:
+            merge = step["merge"]
+            code, _ = inside(["checkout", "-q", "-f", "--detach", merge])
+            if code != 0:
+                return _mechanical_state("git-failed", "git could not check out %s (exit %s)" % (merge[:8], code))
+            code, _ = inside(["clean", "-fdq"])
+            if code != 0:
+                return _mechanical_state("git-failed", "git could not clean the throwaway worktree (exit %s)" % code)
+            # axis: the replay seeds each path from its side (a ledger from the second parent, a generator from git's conflicted automatic merge) before the command runs, so a generator that skips an existing file cannot pass on the committed bytes — see bite-proof record i2704_head_coverage_mechanical (E-m-seed)
+            seeded = mechanical_conflict.seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],
+                                                      MECHANICAL_TIMEOUT)
+            if not seeded["ok"]:
+                reason = seeded["reason"] if seeded["reason"] in ("git-failed", "command-failed") else "git-failed"
+                return _mechanical_state(reason, seeded["detail"])
+            code, text = inside(["rev-parse", "HEAD"])
+            if code != 0 or not isinstance(text, str):
+                return _mechanical_state("git-failed", "git could not read HEAD of the throwaway worktree (exit %s)" % code)
+            # axis: a declared command that moves HEAD is refused, so the tree written below is the merge's own replay — see bite-proof record i2704_head_coverage_mechanical (E-m-head)
+            if text.strip() != merge:
+                return _mechanical_state("head-moved", "a declared command moved HEAD away from %s" % merge[:8])
+            code, _ = inside(["add", "-A"])
+            if code != 0:
+                return _mechanical_state("git-failed", "git add -A exited %s" % code)
+            code, text = inside(["write-tree"])
+            written = text.strip() if isinstance(text, str) else ""
+            wanted = _tree_of(run, merge)
+            if code != 0 or not returning_review._is_sha(written) or wanted is None:
+                return _mechanical_state("git-failed", "git could not write or read a tree for %s" % merge[:8])
+            # axis: the tree the replay writes is the merge's own tree, byte and mode, so a declared file whose committed content is not what its command makes is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-tree)
+            if written != wanted:
+                code, text = inside(["diff", "--cached", "--name-only", "-z", merge])
+                differs = sorted({name for name in text.split("\0") if name}) if code == 0 and isinstance(text, str) else []
+                return _mechanical_state("not-reproduced", "the replay of %s wrote another tree" % merge[:8], differs=differs)
+        return None
+    finally:
+        if attempted:
+            code, _ = run(["worktree", "remove", "--force", worktree])
+            removed = code == 0
+        shutil.rmtree(scratch, ignore_errors=True)
+        if attempted and not removed:
+            run(["worktree", "prune"])
+
+
+def _mechanical_proof(repo_root, base, head, x):
+    """The proof's state: a refusal (``reason`` set, ``used`` False) or, when every test passes, ``used`` True with the
+    merges, the matched entries and the declared paths."""
+    read = mechanical_conflict.read_entries(repo_root)
+    # axis: a declaration that cannot be read, or that declares nothing, stops the proof, so nothing is replayed on a file the project never declared — see bite-proof record i2704_head_coverage_mechanical (E-m-source)
+    if read["reason"] is not None:
+        return _mechanical_state(read["reason"], read["detail"])
+    entries = read["entries"]
+    run = returning_review.production_git(repo_root)
+    steps, refusal = _mechanical_steps(run, base, x, head, entries)
+    if refusal is not None:
+        return refusal
+    refusal = _mechanical_replay(run, steps, entries)
+    if refusal is not None:
+        return refusal
+    paths = sorted({path for step in steps for path in step["paths"]})
+    matched = []
+    for step in steps:
+        for entry in mechanical_conflict.plan(step["paths"], entries)["entries"]:
+            if entry not in matched:
+                matched.append(entry)
+    matched.sort(key=entries.index)
+    return {"used": True, "reason": None, "merges": [step["merge"] for step in steps], "entries": matched, "paths": paths}
+
+
+def _with_mechanical(repo_root, base, head, got, git=None):
+    """``got`` with the mechanical proof applied (the mechanical paragraph of the module docstring): proven when every
+    commit after the certified one is a merge of the base whose every changed and conflicting path is declared and whose
+    replay reproduces its tree, else ``got`` as it was with a ``mechanical-ignored`` line. Always adds ``mechanical``.
+    The ``git`` test seam cannot address the throwaway worktree, so a given seam reads ``not-consulted``."""
+    if got["answer"] == PROVEN:
+        got["mechanical"] = _mechanical_state(None)
+        return got
+    # axis: a check that could not read its inputs never consults the proof, so a proof cannot turn an unreadable check into an answer — see bite-proof record i2704_head_coverage_mechanical (E-m-consulted)
+    if got["certified"] is None or any(_token_of(line) in _UNION_UNREAD_WHY for line in got["why"]):
+        return _mechanical_ignored(got, "not-consulted")
+    if git is not None:
+        return _mechanical_ignored(got, "not-consulted", "the git test seam cannot address a second worktree")
+    try:
+        state = _mechanical_proof(repo_root, base, head, got["certified"])
+    except Exception as exc:  # a fault anywhere in the proof is a proof not used, never a worse answer
+        detail = "%s: %s" % (type(exc).__name__, exc)
+        return _mechanical_ignored(got, "git-failed", detail, text="git-failed (%s)" % " ".join(detail.split()))
+    if state["reason"] is not None:
+        return _mechanical_ignored(got, state["reason"], state["detail"], state["undeclared"], state["differs"])
+    got["answer"] = PROVEN
+    got["files"] = []
+    got["hunks"] = []
+    got["why"] = [_line(WHY_PROVEN_MECHANICAL, "every commit after the certified commit is a merge of the base whose every "
+                                               "changed and conflicting path is a declared mechanical file, and a replay of "
+                                               "its commands reproduced each merge's tree: %d merge(s), %d declared path(s)"
+                                               % (len(state["merges"]), len(state["paths"])))]
+    got["mechanical"] = state
     return got
 
 
@@ -1067,7 +1283,7 @@ def _check_cli(args):
         if union_proof is None:
             return _usage_error("--union-proof file holds no proof (null): %s" % args.union_proof)
     result = check(args.repo_root, args.base, record, args.head, proof, builder_author=args.builder_author,
-                   base_at_review=args.base_at_review or [], union_proof=union_proof)
+                   base_at_review=args.base_at_review or [], union_proof=union_proof, mechanical=args.mechanical)
     sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return 0
 
@@ -1095,6 +1311,7 @@ def main(argv):
     cp.add_argument("--builder-author", default=None)
     cp.add_argument("--base-at-review", action="append", default=None)
     cp.add_argument("--union-proof", default=None)
+    cp.add_argument("--mechanical", action="store_true")
     op = sub.add_parser("outcome")
     op.add_argument("--answer", required=True)
     op.add_argument("--ci", required=True)
