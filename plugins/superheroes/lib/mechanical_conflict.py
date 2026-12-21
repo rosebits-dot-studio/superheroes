@@ -277,12 +277,15 @@ def _lines(text):
     return sorted({name for name in text.split("\0") if name})
 
 
-def _ignored_in_the_way(run, worktree, head, base):
+def _ignored_in_the_way(run, worktree, head, merged_tree):
     """The paths the merge (or a seeding checkout) could write over on disk although the pull request head does
     not track them, sorted, or None when git cannot answer. ``status --porcelain`` never lists an ignored file, so
-    after an empty status anything untracked at a path the base side brings in is an ignored local file git's merge
-    would overwrite without asking: one at the incoming path itself, or a file where the path needs a directory."""
-    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", head, base])
+    after an empty status anything untracked at a path the merge writes is an ignored local file git's merge
+    would overwrite without asking: one at the written path itself, or a file where the path needs a directory.
+    The written paths are read from git's own merge result (``merged_tree``, the ``merge-tree`` answer), so a path
+    git creates by combining the branches (a directory rename carrying a base-side file) counts, and a path the
+    pull request deleted that the base left alone does not."""
+    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", head, merged_tree])
     if code != 0:
         return None
     incoming = _lines(text)
@@ -340,19 +343,18 @@ def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
     code, text = run(["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])
     if code != 0 or text != "":
         return refuse(REASON_WORKTREE_NOT_PRISTINE, "git status is not empty (exit %s)" % code)
-    in_the_way = _ignored_in_the_way(run, worktree, head, base)
-    if in_the_way is None:
-        return refuse(REASON_GIT_FAILED, "the paths the base brings in could not be read")
-    # axis: E-res-ignored an ignored local file at a path the base brings in refuses before the merge, never overwritten — see bite-proof record i2704_mechanical_conflict
-    if in_the_way:
-        return refuse(REASON_WORKTREE_NOT_PRISTINE,
-                      "ignored local files the merge would overwrite: %s" % ", ".join(in_the_way))
-
     merged = merge_conflicts(run, head, base)
     if merged is None:
         return refuse(REASON_GIT_FAILED, "merge-tree could not be read")
     conflicts = merged["conflicts"]
     tree = merged["tree"]
+    in_the_way = _ignored_in_the_way(run, worktree, head, tree)
+    if in_the_way is None:
+        return refuse(REASON_GIT_FAILED, "the paths the merge writes could not be read")
+    # axis: E-res-ignored an ignored local file at a path the merge writes refuses before the merge, never overwritten — see bite-proof record i2704_mechanical_conflict
+    if in_the_way:
+        return refuse(REASON_WORKTREE_NOT_PRISTINE,
+                      "ignored local files the merge would overwrite: %s" % ", ".join(in_the_way))
     result["conflicts"] = conflicts
     if not conflicts:
         return refuse(REASON_NO_CONFLICT, "the merge is clean; a plain bring-current needs no recipe")
@@ -371,16 +373,26 @@ def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
             # it (the worktree was pristine at the start, so nothing but this merge's work is staged)
             run(["add", "-A"])
             code, _ = run(["merge", "--abort"])
-        result["aborted"] = code == 0
         if code != 0:
-            detail = "%s (merge --abort exited %s)" % (detail, code)
+            return refuse(reason, "%s (merge --abort exited %s)" % (detail, code))
+        # "merge --abort" resets tracked paths only; a file the replay created is untracked, and the worktree held
+        # no untracked file at the start, so every one now is this merge's leftover (ignored files are kept: -x
+        # is never passed, so nothing the owner's ignore rules cover is touched)
+        # axis: E-res-abort-clean a successful abort leaves no file the replay created — see bite-proof record i2704_mechanical_conflict
+        code, _ = run(["clean", "-fdq"])
+        if code != 0:
+            return refuse(reason, "%s (clean after the abort exited %s)" % (detail, code))
+        result["aborted"] = True
         return refuse(reason, detail)
 
     code, _ = run(["-c", "rerere.enabled=false", "merge", "--no-ff", "--no-commit", base])
     if code == 0:
         return abort(REASON_CONFLICTS_DIFFER, "the merge did not conflict, though merge-tree said it would")
     if code != 1:
-        return abort(REASON_GIT_FAILED, "merge exited %s" % code)
+        # axis: E-res-merge-start a merge git refused to start is never aborted: the state it left (another session's
+        # merge started after the preflight, say) is not the resolver's — see bite-proof record i2704_mechanical_conflict
+        return refuse(REASON_GIT_FAILED, "merge exited %s; nothing was aborted, since the resolver may not own any merge "
+                                         "state now in place" % code)
     code, text = run(["diff", "--name-only", "--diff-filter=U", "-z", "--ignore-submodules=none"])
     if code != 0:
         return abort(REASON_GIT_FAILED, "diff of the unmerged paths exited %s" % code)

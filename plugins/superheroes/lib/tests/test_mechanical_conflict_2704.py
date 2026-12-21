@@ -596,6 +596,53 @@ def test_an_ignored_file_where_an_incoming_path_needs_a_directory_refuses(tmp_pa
     assert world.read("cache") == "a local file named cache\n"
 
 
+def _pr_commit(world, *argv):
+    """Change the pull request tip with one more commit made by the git command ``argv``."""
+    git(world.root, *argv)
+    world.commit("pull request, more")
+    world.head = git(world.root, "rev-parse", "HEAD")
+
+
+def test_an_ignored_file_where_a_directory_rename_carries_a_base_file_refuses(tmp_path):
+    # the pull request renames old/ to moved/ and the base adds old/local.env; with directory renames on, git's merge
+    # writes the base's file at moved/local.env, a path neither tip tracks
+    world = World(tmp_path, GEN_PR, {**GEN_MAIN, "old/local.env": "from-base\n"},
+                  extra={"old/a.txt": "a\n", "old/b.txt": "b\n"})
+    _pr_commit(world, "mv", "old", "moved")
+    git(world.root, "config", "merge.directoryRenames", "true")
+    world.declare([GENERATOR])
+    _exclude(world, "local.env")
+    world.write("moved/local.env", "my-local-secret\n")
+    assert world.status() == ""
+    run, calls = world.recording()
+    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
+    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "moved/local.env" in got["detail"], got
+    assert not merge_started(calls)
+    assert world.read("moved/local.env") == "my-local-secret\n"
+
+
+def test_an_ignored_copy_of_a_file_only_the_pull_request_deleted_does_not_block(tmp_path):
+    world = gen_world(tmp_path)
+    _pr_commit(world, "rm", "-q", "other.txt")
+    world.declare([GENERATOR])
+    _exclude(world, "other.txt")
+    world.write("other.txt", "my local copy\n")
+    assert world.status() == ""
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    assert world.read("other.txt") == "my local copy\n"
+
+
+def test_a_failed_recipe_leaves_no_new_file_after_the_abort(tmp_path):
+    partial = "open('partial.txt', 'w').write('partial\\n')\nraise SystemExit(3)\n"
+    world = gen_world(tmp_path, extra={"tools/partial.py": partial})
+    world.declare([entry(command="%s tools/partial.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and got["aborted"] is True, got
+    assert not os.path.exists(os.path.join(world.root, "partial.txt"))
+    assert world.status() == "" and git(world.root, "rev-parse", "HEAD") == world.head
+
+
 def test_an_ignored_file_the_base_does_not_touch_does_not_block_the_resolution(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
@@ -788,13 +835,35 @@ def test_a_merge_that_exits_clean_after_merge_tree_said_conflict_aborts_conflict
     assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
 
 
-def test_a_merge_that_exits_other_than_0_or_1_aborts_git_failed(tmp_path):
+def test_a_merge_that_exits_other_than_0_or_1_refuses_git_failed_without_an_abort(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    run = tampered(world, lambda argv: "--no-commit" in argv, code=128, real_first=True)
-    got = world.resolve(git=run)
-    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True, got
+    run, calls = world.recording()
+    tamper = tampered(world, lambda argv: "--no-commit" in argv, code=128)
+
+    def both(argv):
+        calls.append(list(argv))
+        return tamper(argv)
+    got = world.resolve(git=both)
+    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is False, got
+    assert ["merge", "--abort"] not in calls
     assert not world.merge_in_progress() and git(world.root, "rev-parse", "HEAD") == world.head
+
+
+def test_a_merge_another_session_started_after_the_preflight_is_never_aborted(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    real = R.production_git(world.root)
+
+    def owner_merges_first(argv):
+        if "--no-commit" in argv and "-s" not in argv:
+            # the owner's own merge lands between the preflight and the resolver's merge, which git then refuses
+            real(["merge", "--no-ff", "--no-commit", "-s", "ours", world.base])
+            return real(argv)
+        return real(argv)
+    got = world.resolve(git=owner_merges_first)
+    assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is False, got
+    assert world.merge_in_progress() and git(world.root, "rev-parse", "MERGE_HEAD") == world.base
 
 
 def test_an_unmerged_set_that_differs_from_merge_tree_aborts_conflicts_differ(tmp_path):
@@ -858,7 +927,8 @@ def test_a_write_tree_that_fails_aborts_unresolved(tmp_path):
 def test_a_staged_delta_read_that_fails_aborts_git_failed(tmp_path):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
-    run = tampered(world, lambda argv: "--no-renames" in argv and world.base not in argv, code=128)
+    # the staged-tree diff names git's merge tree and the staged tree, never the head (the preflight's names the head)
+    run = tampered(world, lambda argv: "--no-renames" in argv and world.head not in argv, code=128)
     got = world.resolve(git=run)
     assert got["reason"] == MC.REASON_GIT_FAILED and got["aborted"] is True and not world.merge_in_progress()
 
@@ -868,7 +938,7 @@ def test_a_failed_read_of_the_paths_the_base_brings_in_refuses_before_the_merge(
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
     if step == "incoming":
-        picks = lambda argv: "--no-renames" in argv and world.base in argv  # noqa: E731
+        picks = lambda argv: "--no-renames" in argv and world.head in argv  # noqa: E731
     else:
         picks = lambda argv: argv[:1] == ["ls-files"]  # noqa: E731
     real, calls = world.recording()
