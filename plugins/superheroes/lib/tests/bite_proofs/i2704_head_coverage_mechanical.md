@@ -414,3 +414,52 @@ FAILED .../test_head_coverage_mechanical_2704.py::test_row_11_an_unreadable_diff
 ...                                                                      [100%]
 3 passed, 49 deselected in 7.57s
 ```
+
+## Review round 2 of PR 2709: E-m-clean (nested repositories), E-m-cleanup-scope (ownership) and the shared git-failed token
+
+**Provenance:** added by the build session on 2026-12-21 for review findings v1, v4 (with v0) and v3 of PR 2709 round 2, on
+fix commit `fix(superheroes): harden the mechanical replay's cleanup and reason tokens` in the layer-2 worktree. One run
+carried three neutralizations, and each red is the test of one element. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "nested_repository or took_over or resolvers_own_reason"`.
+
+**guarded elements and axes:**
+- (E-m-clean) `inside(["clean", "-ffdxq"])`; the second force removes an ignored nested repository, so a generator's cache kept
+  in its own checkout never feeds the next replay and a correct second merge reads proven.
+- (E-m-cleanup-scope) `owned = ... and _registration_owned_by(admin, worktree)`; after a failed removal, a registration another
+  checkout has taken over is left in place.
+- (shared token) the clean failure's `_mechanical_state(mechanical_conflict.REASON_GIT_FAILED, ...)`; a direct git failure
+  reports the resolver's own token, so a renamed token stays in the advertised set. The same replacement covers the other
+  ten direct git failures and the exception path; the test exercises the clean one.
+
+The tests `test_a_registration_is_deleted_only_while_it_still_names_the_replay_checkout` and
+`test_the_registration_lookup_reads_a_path_that_is_not_utf8` read the two helpers directly and are green; the first is the
+helper behind the second element, and the second has no single line to neutralize (the whole read changed from text to bytes).
+
+**neutralizations:** `-ffdxq` became `-fdxq  # NEUTRALIZED`; `and _registration_owned_by(admin, worktree)` was dropped
+(`# NEUTRALIZED`); and the clean failure's token became the literal `"git-failed"` (`# NEUTRALIZED`).
+
+**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped; long dict reprs as pytest cut them):
+```
+FFF                                                                      [100%]
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], ...}
+    assert 'git-failed' == 'git-failed-renamed'
+.../test_head_coverage_mechanical_2704.py:776: AssertionError
+E   AssertionError: ['/tmp/pytest-of-root/pytest-73/popen-gw1/test_a_failed_removal_leaves_a0/repo/.git/worktrees/head-coverage-mechanical-0ovv49xc']
+    assert (1 == 1 and False)
+.../test_head_coverage_mechanical_2704.py:752: AssertionError
+E   AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], ...}
+    assert ('judgement' == 'proven'
+.../test_head_coverage_mechanical_2704.py:714: AssertionError
+FAILED ...::test_direct_git_failures_report_the_resolvers_own_reason_token
+FAILED ...::test_a_failed_removal_leaves_a_registration_another_checkout_took_over
+FAILED ...::test_an_ignored_nested_repository_cache_never_feeds_the_next_replay
+3 failed in 1.72s
+```
+With a single force the nested cache fed the second replay (not reproduced); without the ownership check the taken-over
+registration was deleted; with the literal the renamed token was not reported. The red also shows the registration's name is
+the scratch directory's own (`head-coverage-mechanical-…`), not `worktree`.
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same selection
+plus the two helper tests (`-k "nested_repository or took_over or resolvers_own_reason or not_utf8 or still_names"`):
+`5 passed in 7.54s`.
