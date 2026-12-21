@@ -749,8 +749,72 @@ def test_a_failed_removal_leaves_a_registration_another_checkout_took_over(tmp_p
     monkeypatch.setattr(R, "production_git", production_git)
     got = s.check(head)
     assert got["answer"] == "proven", got
-    assert len(taken) == 1 and os.path.isdir(taken[0]), taken
+    # git's removal is tried twice, both refused here
+    assert len(taken) == 2 and len(set(taken)) == 1 and os.path.isdir(taken[0]), taken
     assert os.path.basename(taken[0]) != "worktree"
+
+
+def test_a_registration_taken_over_after_the_checkout_is_deleted_is_left_in_place(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    seen = {}
+    make = R.production_git
+    real_rmtree = shutil.rmtree
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                seen["admin"] = HC._worktree_admin(argv[-1])
+                seen["scratch"] = os.path.dirname(argv[-1])
+                return 128, ""
+            return real(argv)
+        return run
+
+    def rmtree(path, *args, **kwargs):
+        real_rmtree(path, *args, **kwargs)
+        if path == seen.get("scratch"):
+            # the checkout is gone; another checkout takes the freed registration over at once
+            with open(os.path.join(seen["admin"], "gitdir"), "w", encoding="utf-8") as fh:
+                fh.write(os.path.join(str(tmp_path), "another", ".git") + "\n")
+    monkeypatch.setattr(R, "production_git", production_git)
+    monkeypatch.setattr(HC.shutil, "rmtree", rmtree)
+    got = s.check(head)
+    assert got["answer"] == "proven", got
+    assert os.path.isdir(seen["admin"]), seen
+
+
+def test_a_removal_that_fails_once_is_tried_again_by_git(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    calls = []
+    make = R.production_git
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                calls.append(argv[-1])
+                if len(calls) == 1:
+                    return 128, ""
+            return real(argv)
+        return run
+    monkeypatch.setattr(R, "production_git", production_git)
+    got = s.check(head)
+    assert got["answer"] == "proven", got
+    assert len(calls) == 2 and calls[0] == calls[1], calls
+    assert s.repo.git("worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_the_proof_spells_no_resolver_reason_token_itself():
+    # every resolver token the proof reports or advertises is read from the resolver, never a same-valued literal
+    import ast
+    with open(HC.__file__, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    literals = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    assert not literals & set(MC.REASONS), sorted(literals & set(MC.REASONS))
 
 
 def test_the_registration_lookup_reads_a_path_that_is_not_utf8(tmp_path):

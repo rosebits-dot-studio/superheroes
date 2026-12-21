@@ -1024,13 +1024,19 @@ def _mechanical_replay(run, steps, entries):
         return None
     finally:
         if attempted:
-            code, _ = run(["worktree", "remove", "--force", worktree])
-            removed = code == 0
+            # git's own removal, by the exact checkout path, is tried twice while the checkout still exists
+            for _attempt in range(2):
+                code, _ = run(["worktree", "remove", "--force", worktree])
+                removed = code == 0
+                if removed:
+                    break
         # the ownership check reads the registration before the checkout goes, while both still name each other
         owned = attempted and not removed and admin is not None and _registration_owned_by(admin, worktree)
         shutil.rmtree(scratch, ignore_errors=True)
         # axis: a failed removal deletes only the throwaway worktree's own registration, and only while it still names this checkout, never a repository-wide prune that could take another worktree's — see bite-proof record i2704_head_coverage_mechanical (E-m-cleanup-scope)
-        if owned:
+        # the registration is read again at the last moment: once the checkout is gone, git may free it for another
+        # checkout, which a deletion here would strip of its index
+        if owned and _registration_owned_by(admin, worktree):
             shutil.rmtree(admin, ignore_errors=True)
 
 
