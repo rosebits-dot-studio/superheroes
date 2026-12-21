@@ -429,6 +429,57 @@ with the submodule flag off, the undeclared pointer was committed.
 `    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", tree, staged])`. Green after the
 restore, the same command: `5 passed in 1.53s`.
 
+## E-res-ignored (round 2), E-res-merge-start and E-res-abort-clean: the merge's own paths, no foreign abort, no leftovers
+
+**Provenance:** added by the build session on 2026-12-21 for the round-1 findings of PR 2708 that the round-2 audits read
+not discharged (the ignored-file preflight and the merge-start abort), on fix commit `fix(superheroes): read the merge's own
+paths and never abort a foreign merge` in the layer-1 worktree. One run carried three neutralizations, and each red is the
+test of one element. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
+plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -p no:cacheprovider -k "directory_rename
+or only_the_pull_request_deleted or another_session_started or no_new_file_after"`.
+
+**guarded elements and axes:**
+- (E-res-ignored) `_ignored_in_the_way(run, worktree, head, tree)`, the inventory read against git's own merge tree; an
+  ignored local file at a path a directory rename carries a base file to refuses, and an ignored copy of a file only the pull
+  request deleted does not block.
+- (E-res-merge-start) the `if code != 1:` branch after the merge starts, which refuses without `abort`; a merge another
+  session started after the preflight is left in place.
+- (E-res-abort-clean) `run(["clean", "-fdq"])` after a successful `merge --abort`; a file a failed recipe created does not
+  survive the abort.
+
+**neutralizations:** `_ignored_in_the_way(run, worktree, head, tree)` became `_ignored_in_the_way(run, worktree, head, base)  #
+NEUTRALIZED`; the merge-start refusal became `return abort(REASON_GIT_FAILED, "merge exited %s" % code)  # NEUTRALIZED`; and
+`code, _ = run(["clean", "-fdq"])` became `code = 0  # NEUTRALIZED run(["clean", "-fdq"])`.
+
+**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped, and the test-file path shortened to
+`...`):
+```
+FFFF                                                                     [100%]
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'worktree-not-pristine', 'detail': 'ignored local files the merge would overwrite: other.txt', ...}
+    assert 'refused' == 'committed'
+.../test_mechanical_conflict_2704.py:632: AssertionError
+E   AssertionError: assert not True
+.../test_mechanical_conflict_2704.py:642: AssertionError
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128', ...}
+    assert ('git-failed' == 'git-failed'
+        git-failed and True is False)
+.../test_mechanical_conflict_2704.py:865: AssertionError
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'worktree-not-pristine')
+.../test_mechanical_conflict_2704.py:619: AssertionError
+FAILED ...::test_an_ignored_copy_of_a_file_only_the_pull_request_deleted_does_not_block
+FAILED ...::test_a_failed_recipe_leaves_no_new_file_after_the_abort
+FAILED ...::test_a_merge_another_session_started_after_the_preflight_is_never_aborted
+FAILED ...::test_an_ignored_file_where_a_directory_rename_carries_a_base_file_refuses
+4 failed in 5.74s
+```
+Read against the base, the preflight missed the renamed destination (the merge was committed over the local file) and
+blocked a deleted file the merge leaves alone; with the abort back, the other session's merge was aborted; with the clean
+off, the failed recipe's `partial.txt` survived.
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same command:
+`4 passed in 5.74s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new
