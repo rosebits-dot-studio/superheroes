@@ -43,6 +43,7 @@ if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
 import core_md  # noqa: E402
+import git_routing  # noqa: E402
 import project_config  # noqa: E402
 import returning_review  # noqa: E402
 
@@ -77,9 +78,11 @@ OUTCOME_COMMITTED = "committed"
 OUTCOME_REFUSED = "refused"
 
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
-# git's conflict-block lines; the middle ``=======`` counts only beside one of these, so a setext underline passes
-_MARKER_STARTS = (b"<<<<<<< ", b"||||||| ", b">>>>>>> ")
-_MARKER_BARE = (b"<<<<<<<", b"|||||||", b">>>>>>>")
+# git's conflict-block lines, at git's default width and at the path's conflict-marker-size; the middle ``=======``
+# counts only beside one of these, so a setext underline passes
+_MARKER_CHARS = (b"<", b"|", b">")
+_MARKER_WIDTH = 7
+_UNSET_ATTRS = ("unspecified", "unset")
 _OUTPUT_TAIL = 2000
 
 
@@ -251,12 +254,26 @@ def _read_ps():
         return None
 
 
+def _proc_is_ours():
+    """Whether ``/proc`` (when there is one) is this process's own pid namespace's: ``/proc/self`` names this pid."""
+    if not os.path.isdir("/proc"):
+        return True
+    try:
+        return os.readlink("/proc/self") == str(os.getpid())
+    except OSError:
+        return False
+
+
 def _group_survivors(pgid, leader):
-    """Sorted non-zombie pids but ``leader`` in group ``pgid``; None when no listing is trusted (one that does not hold the unreaped ``leader`` is not this process's own)."""
+    """Sorted non-zombie pids but ``leader`` in group ``pgid``; None when no listing is trusted (one that does not hold the
+    unreaped ``leader`` as the leader of its own group, as ``start_new_session`` made it, is not this process's own)."""
+    # axis: E-res-own-listing a /proc that is not this pid namespace's own (ps reads it too) is not trusted at all — see bite-proof record i2704_mechanical_conflict
+    if not _proc_is_ours():
+        return None
     for read in (_read_proc, _read_ps):
         rows = read()
-        # axis: E-res-own-listing a listing is trusted only when it holds the leader, so another pid namespace is not read as "no survivors" — see bite-proof record i2704_mechanical_conflict
-        if rows is not None and any(row[0] == leader for row in rows):
+        # axis: E-res-own-listing a listing is trusted only when it holds the leader leading its own group, so another pid namespace (a colliding pid included) is not read as "no survivors" — see bite-proof record i2704_mechanical_conflict
+        if rows is not None and any(row[0] == leader and row[2] == leader for row in rows):
             return sorted(pid for pid, state, pgrp in rows if pgrp == pgid and pid != leader and state != "Z")
     return None
 
@@ -273,8 +290,10 @@ def _run_command(worktree, command, timeout):
         argv = shlex.split(command)
         if not argv:
             return "%s: no command" % command
+        # axis: E-res-routing a recipe runs with git's routing variables cleared, so a git call in it reaches the scratch worktree and never the caller's index or checkout — see bite-proof record i2704_mechanical_conflict
+        env = {k: v for k, v in os.environ.items() if k not in git_routing.GIT_ROUTING_VARS}
         proc = subprocess.Popen(
-            argv, cwd=worktree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+            argv, cwd=worktree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     except (OSError, ValueError) as exc:
         return "%s: %s: %s" % (command, type(exc).__name__, exc)
     chunks = []
@@ -372,6 +391,8 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
             seeds[path] = _read_bytes(worktree, path)
         except OSError as exc:
             return failed(REASON_GIT_FAILED, "%s: the seed could not be read: %s" % (path, exc))
+    # axis: E-res-markers the marker rule is read when git's seed is in place, before any command can rewrite the attributes — see bite-proof record i2704_mechanical_conflict
+    seeded = {path: _marker_rule(run, path) for path in paths}
     for entry in plan(paths, entries)["entries"]:
         detail = _run_command(worktree, entry["command"], timeout)
         if detail is not None:
@@ -384,8 +405,17 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
         # axis: E-res-seed-unchanged a path a command left exactly as it was seeded refuses, so git's conflict block (or the base's side) is never committed — see bite-proof record i2704_mechanical_conflict
         if data == seeds[path]:
             return failed(REASON_COMMAND_FAILED, "%s: the declared commands left it as it was seeded" % path)
-        # axis: E-res-markers a path that holds a git conflict-marker line after the commands ran refuses — see bite-proof record i2704_mechanical_conflict
-        if data is not None and _holds_marker(data):
+        if data is None:
+            continue
+        rules = (seeded[path], _marker_rule(run, path))  # the rule git seeded with and the one git stages with
+        failure = next((rule[2] for rule in rules if rule[0] is None), None)
+        if failure is not None:
+            return failed(REASON_COMMAND_FAILED, failure)
+        texts = [_as_text(data, rule[1]) for rule in rules]
+        if None in texts:
+            return failed(REASON_COMMAND_FAILED, "%s: not readable in its working-tree-encoding" % path)
+        # axis: E-res-markers a path that holds a git conflict-marker line, read in the seeded and the final encoding at the seeded and the final width, after the commands ran refuses — see bite-proof record i2704_mechanical_conflict
+        if any(_holds_marker(text, rule[0]) for text in texts for rule in rules):
             return failed(REASON_COMMAND_FAILED, "%s: holds a git conflict-marker line after the declared commands ran" % path)
     return {"ok": True, "reason": None, "detail": None}
 
@@ -399,12 +429,44 @@ def _read_bytes(worktree, path):
         return fh.read()
 
 
-def _holds_marker(data):
-    """Whether a line (one trailing CR stripped) is ``<<<<<<<``, ``|||||||`` or ``>>>>>>>``, alone or then a space."""
+def _marker_rule(run, path):
+    """``(width, encoding, None)``: the conflict-marker width git uses for ``path`` (its ``conflict-marker-size``, else
+    7) and its ``working-tree-encoding`` (None when unset), or ``(None, None, detail)`` when git cannot say."""
+    code, text = run(["check-attr", "-z", "conflict-marker-size", "working-tree-encoding", "--", path])
+    fields = text.split("\0")
+    attrs = dict(zip(fields[1::3], fields[2::3]))
+    if code != 0 or set(attrs) != {"conflict-marker-size", "working-tree-encoding"}:
+        return None, None, "%s: check-attr exited %s" % (path, code)
+    encoding = attrs["working-tree-encoding"]
+    encoding = None if encoding in _UNSET_ATTRS or encoding == "set" else encoding
+    size = attrs["conflict-marker-size"]
+    if size in _UNSET_ATTRS or size == "set":
+        return _MARKER_WIDTH, encoding, None
+    if not (size.isascii() and size.isdigit()) or int(size) < 1:
+        return None, None, "%s: conflict-marker-size %r is not a width" % (path, size)
+    return int(size), encoding, None
+
+
+def _as_text(data, encoding):
+    """``data`` as git reads it: decoded from the path's ``working-tree-encoding`` into UTF-8 (``encoding`` None: as it
+    is), or None when it cannot be decoded."""
+    if encoding is None:
+        return data
+    try:
+        return data.decode(encoding).encode("utf-8")
+    except (LookupError, UnicodeError):
+        return None
+
+
+def _holds_marker(data, width=_MARKER_WIDTH):
+    """Whether a line (one trailing CR stripped) is ``<``, ``|`` or ``>`` repeated 7 or ``width`` times, alone or then a
+    space."""
     for line in data.split(b"\n"):
         line = line[:-1] if line.endswith(b"\r") else line
-        if line.startswith(_MARKER_STARTS) or line in _MARKER_BARE:
-            return True
+        for size in {_MARKER_WIDTH, width}:
+            for char in _MARKER_CHARS:
+                if line == char * size or line.startswith(char * size + b" "):
+                    return True
     return False
 
 

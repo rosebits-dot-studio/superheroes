@@ -374,12 +374,13 @@ def test_row_2_a_duplicate_key_reads_declaration_unreadable_never_the_last_recip
     world.declare([GENERATOR])
     path = Path(CM.core_path(world.decl, persist_backfill=False))
     text = path.read_text(encoding="utf-8")
-    second = '"mechanicalFiles": %s,\n    "mechanicalFiles":' % json.dumps([LEDGER])
-    assert text.count('"mechanicalFiles":') == 1
-    path.write_text(text.replace('"mechanicalFiles":', second, 1), encoding="utf-8")
+    key = "%s:" % json.dumps(SLUG)
+    second = "%s %s,\n    %s" % (key, json.dumps([LEDGER]), key)
+    assert text.count(key) == 1
+    path.write_text(text.replace(key, second, 1), encoding="utf-8")
     got = MC.read_entries(world.decl)
     assert got["entries"] == [] and got["reason"] == MC.REASON_DECLARATION_UNREADABLE, got
-    assert "duplicate-core-key" in got["detail"]
+    assert CM.DUPLICATE_CORE_KEY_REASON in got["detail"]
 
 
 def test_row_2_a_read_that_raises_reads_declaration_unreadable(tmp_path, monkeypatch):
@@ -1050,16 +1051,110 @@ def test_the_marker_rule_reads_git_blocks_and_not_a_heading_underline(data, hold
     assert MC._holds_marker(data) is holds
 
 
-def proc_is_ours():
-    """Whether ``/proc`` lists this process under the pid this process knows it by (a nested pid namespace does not)."""
-    try:
-        with open("/proc/self/stat", "rb") as fh:
-            return int(fh.read().split(b" ", 1)[0]) == os.getpid()
-    except (OSError, ValueError):
-        return False
+@pytest.mark.parametrize("data, width, holds", [
+    (b"<<<<<<<<<<<< pr\n", 12, True), (b">>>>>>>>>>>>\n", 12, True), (b"<<<<<<< pr\n", 12, True),
+    (b"<<<<<<<<<<<< pr\n", 7, False), (b"<<<<<<<<<<<<< pr\n", 12, False), (b"||| x\n", 3, True),
+])
+def test_the_marker_rule_reads_the_width_git_used_and_the_default(data, width, holds):
+    assert MC._holds_marker(data, width) is holds
 
 
-FOREIGN_PROC = "claude write sandbox: /proc here lists another pid namespace than this process's own"
+@pytest.mark.parametrize("size", ["wide", "\u00b2", "0"])
+def test_a_path_whose_marker_width_cannot_be_read_refuses(tmp_path, monkeypatch, size):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=%s\n" % size})
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "is not a width" in got["detail"], got
+    assert got["commit"] is None
+
+
+# an untracked attributes file (no undeclared-change check sees it) that sets the width back after git seeded at 12
+REWIDTH = ("import os, subprocess\n"
+           "path = subprocess.run(['git', 'rev-parse', '--git-path', 'info/attributes'], capture_output=True, text=True,\n"
+           "                      check=True).stdout.strip()\n"
+           "os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+           "open(path, 'a').write('gen.txt conflict-marker-size=7\\n')\n"
+           "open('gen.txt', 'w').write('<<<<<<<<<<<< pr\\nfirst=a-pr last=g-main\\n>>>>>>>>>>>> main\\n')\n")
+
+
+def test_a_recipe_that_drops_the_marker_width_still_has_its_markers_read_at_the_seeded_width(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=12\n", "tools/rewidth.py": REWIDTH})
+    world.declare([entry(command="%s tools/rewidth.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holds a git conflict-marker line" in got["detail"], got
+    assert got["commit"] is None
+
+
+# keeps git's conflict block but writes it in UTF-16, and tells git (untracked attributes) to stage the path from UTF-16
+TRANSCODE = ("import os, subprocess\n"
+             "path = subprocess.run(['git', 'rev-parse', '--git-path', 'info/attributes'], capture_output=True, text=True,\n"
+             "                      check=True).stdout.strip()\n"
+             "os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+             "open(path, 'a').write('gen.txt working-tree-encoding=UTF-16\\n')\n"
+             "block = '<<<<<<< pr\\nfirst=a-pr last=g-main\\n>>>>>>> main\\n'\n"
+             "open('gen.txt', 'wb').write(block.encode('utf-16'))\n")
+DELETE = "import os\nos.remove('gen.txt')\n"
+
+
+def test_a_recipe_that_moves_the_path_to_another_encoding_still_has_its_markers_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={"tools/transcode.py": TRANSCODE})
+    world.declare([entry(command="%s tools/transcode.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holds a git conflict-marker line" in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_recipe_that_removes_a_path_with_an_unreadable_width_is_not_refused_for_the_width(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=wide\n", "tools/delete.py": DELETE})
+    world.declare([entry(command="%s tools/delete.py" % PY)])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
+def test_a_path_with_a_working_tree_encoding_is_read_in_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt working-tree-encoding=ISO-8859-1\n"})
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    marked = "<<<<<<< pr\n".encode("utf-16")
+    assert not MC._holds_marker(marked) and MC._holds_marker(MC._as_text(marked, "UTF-16"))
+    assert MC._as_text(b"x", "no-such-encoding") is None and MC._as_text(b"\xff", "UTF-8") is None
+
+
+def test_a_recipe_runs_with_gits_routing_variables_cleared(tmp_path, monkeypatch):
+    # an inherited GIT_INDEX_FILE would send a recipe's own git calls to the caller's index
+    envs = []
+
+    class Spy(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            envs.append(kwargs.get("env"))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(MC.subprocess, "Popen", Spy)
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path)
+    (tmp_path / "stray").write_text("stray\n")
+    stray = git(world.root, "hash-object", "-w", str(tmp_path / "stray"))
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    subprocess.run(["git", "init", "-q", str(scratch)], check=True)
+    index = os.path.join(world.root, ".git", "index")
+    before = open(index, "rb").read()
+    monkeypatch.setenv("GIT_INDEX_FILE", index)
+    monkeypatch.setenv("GIT_DIR", os.path.join(world.root, ".git"))
+    envs.clear()  # the spy patches the shared subprocess module, so the fixture's own git calls came through it
+    got = MC._run_command(str(scratch), "git update-index --add --cacheinfo 100644,%s,stray.txt" % stray, 30)
+    assert len(envs) == 1 and not set(envs[0]) & set(MC.git_routing.GIT_ROUTING_VARS), envs
+    assert envs[0]["PATH"] == os.environ["PATH"]
+    assert got is None and open(index, "rb").read() == before, got
+    monkeypatch.delenv("GIT_INDEX_FILE")
+    monkeypatch.delenv("GIT_DIR")
+    assert git(str(scratch), "ls-files", "--cached") == "stray.txt"
 
 
 def test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group(tmp_path, monkeypatch):
@@ -1076,14 +1171,22 @@ def test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group
     assert MC._run_command(str(tmp_path), "true", 30) is None and stopped == []
 
 
-@pytest.mark.parametrize("reader", ["proc", "ps"])
+NO_PROC = "this platform has no /proc"
+
+
+# each case reads through one reader alone, the other turned off, so a reader that breaks fails its case; the skips are the
+# shared guard's (proc_namespace: only in the claude write sandbox), never a skip on the production reader's own answer
+@pytest.mark.parametrize("reader", [
+    pytest.param("proc", marks=pytest.mark.proc_containment),
+    pytest.param("ps", marks=pytest.mark.process_listing),
+])
 def test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is_stopped(tmp_path, monkeypatch, reader):
     if reader == "ps":
-        if MC._read_ps() is None:
-            pytest.skip("claude write sandbox: ps cannot answer here")
         monkeypatch.setattr(MC, "_read_proc", lambda: None)
-    elif not proc_is_ours():
-        pytest.skip(FOREIGN_PROC)
+    else:
+        if not os.path.isdir("/proc"):
+            pytest.skip(NO_PROC)
+        monkeypatch.setattr(MC, "_read_ps", lambda: None)
     pidfile = str(tmp_path / "child.pid")
     world = gen_world(tmp_path, extra={"tools/straggler.py": STRAGGLER})
     world.declare([entry(command="%s tools/straggler.py %s" % (PY, shlex.quote(pidfile)))])
@@ -1100,6 +1203,20 @@ def test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is
     finally:
         if alive(pid):
             os.kill(pid, signal.SIGKILL)
+
+
+def test_a_proc_that_is_not_this_namespaces_own_is_not_trusted(monkeypatch):
+    monkeypatch.setattr(MC, "_read_proc", lambda: None)
+    monkeypatch.setattr(MC, "_read_ps", lambda: [(77, "S", 77)])
+    monkeypatch.setattr(MC, "_proc_is_ours", lambda: True)  # the host's own /proc is not what this case reads
+    assert MC._group_survivors(77, 77) == []
+    monkeypatch.setattr(MC, "_proc_is_ours", lambda: False)
+    assert MC._group_survivors(77, 77) is None
+
+
+@pytest.mark.proc_containment
+def test_this_processs_own_proc_is_trusted():
+    assert MC._proc_is_ours() is True
 
 
 def test_fix_row_8_a_leftover_check_that_cannot_be_made_counts_the_command_as_failed(tmp_path, monkeypatch):
@@ -1183,9 +1300,11 @@ def test_group_survivors_trusts_a_listing_only_when_it_holds_the_leader(monkeypa
     assert MC._group_survivors(10, 10) is None
 
 
-def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader(tmp_path):
-    if not proc_is_ours():
-        pytest.skip(FOREIGN_PROC)
+@pytest.mark.proc_containment
+def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader(tmp_path, monkeypatch):
+    if not os.path.isdir("/proc"):
+        pytest.skip(NO_PROC)
+    monkeypatch.setattr(MC, "_read_ps", lambda: None)  # the /proc reader alone answers, so its break fails here
     # the leader starts its own member, so the member inherits the leader's group (setpgid refuses a
     # move into a group of another session, so the test cannot place a member there itself)
     leader = (

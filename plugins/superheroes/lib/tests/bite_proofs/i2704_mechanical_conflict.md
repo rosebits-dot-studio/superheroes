@@ -491,6 +491,35 @@ control for the rule (a generated file whose correct output holds a line of exac
 
 **restore:** the inverse edit. **restore receipt**, quoted back (`Grep` after the edit): `386:        if data is not None and _holds_marker(data):`.
 
+**Review round 1 of the L1 fix (the width git used).** Run by the orchestrator on 2026-12-21. The rule now reads markers at the
+width git used for the path as well as at the default 7: `_marker_width` reads the path's `conflict-marker-size` (unset or
+unspecified is 7), and a path whose width cannot be read, or that has a `working-tree-encoding`, refuses `command-failed`
+(`test_a_path_whose_marker_width_cannot_be_read_refuses`). The guarded line is now `if _holds_marker(data, width):`, and the
+width reaches the check in `_holds_marker`. **neutralization:** `        for size in {_MARKER_WIDTH, width}:` became
+`        for size in {_MARKER_WIDTH}:  # NEUTRALIZED`. **raw red** (`l1tests.sh -p no:cacheprovider --tb=line -k "width_git_used or
+width_git_used_and_the_default"`, the five L1 test files; the `UV_NATIVE_TLS` line, the `bringing up nodes...` lines, the
+`=== FAILURES ===` banner, the `[gw…] linux` lines and the `+    where <function _holds_marker ...>` lines dropped):
+```
+F...FFF                                                                  [100%]
+E   AssertionError: assert False is True
+     +  where False = <function _holds_marker at 0x7fe70956e980>(b'<<<<<<<<<<<< pr\n', 12)
+.../test_mechanical_conflict_2704.py:1058: AssertionError: assert False is True
+E   AssertionError: assert False is True
+     +  where False = <function _holds_marker at 0x7f87435da980>(b'>>>>>>>>>>>>\n', 12)
+.../test_mechanical_conflict_2704.py:1058: AssertionError: assert False is True
+E   AssertionError: assert False is True
+     +  where False = <function _holds_marker at 0x7f87435da980>(b'||| x\n', 3)
+.../test_mechanical_conflict_2704.py:1058: AssertionError: assert False is True
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert None == 'command-failed'
+.../test_2704_custom_markers.py:20: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+4 failed, 3 passed in 2.36s
+```
+With the attribute width dropped, a resolution under `conflict-marker-size=12` committed git's 12-wide conflict block (the
+review's break-it test `test_2704_custom_markers.py`), and the unit cases at widths 12 and 3 were not read as markers. The three
+passes are the default-width cases, which the neutralized code still reads. **restore:** the inverse edit; restored line
+`436:        for size in {_MARKER_WIDTH, width}:`. The green is the run in "After the last restore".
+
 ## E-res-straggler: a recipe process still running after the leader exited refuses and is stopped (L1-fix, item 3b)
 
 **guarded element:** `_run_command`, `if survivors:` (the survivors are `_group_survivors(pgid, leader)`: the pids other than the
@@ -666,6 +695,115 @@ neutralized code does there, so that test does not discriminate this element; it
 6 passed in 4.17s
 ```
 
+**Review round 1 of the L1 fix (a colliding pid).** Run by the orchestrator on 2026-12-21. A foreign listing can hold a process
+whose pid equals the leader's number in another namespace; the rule now trusts a listing only when its leader row leads its own
+group (`pgrp == leader`, which the leader of a `start_new_session` group always does). **neutralization:**
+`        if rows is not None and any(row[0] == leader and row[2] == leader for row in rows):` became
+`        if rows is not None and any(row[0] == leader for row in rows):  # NEUTRALIZED`. **raw red** (`l1tests.sh -p no:cacheprovider
+--tb=line -k "colliding_pid or foreign_proc or trusts_a_listing or non_reaping"`; the same lines dropped as above):
+```
+......F                                                                  [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert None == 'command-failed'
+.../test_2704_listing_identity.py:16: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+1 failed, 6 passed in 4.71s
+```
+With the group condition off, a foreign listing holding a colliding pid in another group answered "no survivors" and the
+resolution committed (the review's break-it test; the test's `/proc` stand-in holds no leader row, so the colliding row came
+through the `ps` fallback the test supplies). The six passes are the earlier element's cases, which the older condition
+already decides. A foreign process that collides with the leader's pid and also leads its own group is still read as this
+listing: that residue is a finding left for the owner, not guarded here. **restore:** the inverse edit; restored line
+`263:        if rows is not None and any(row[0] == leader and row[2] == leader for row in rows):`.
+
+## E-res-routing: a recipe runs with git's routing variables cleared (L1 fix, review round 1)
+
+**guarded element:** `_run_command`, `env = {k: v for k, v in os.environ.items() if k not in git_routing.GIT_ROUTING_VARS}`,
+passed to `Popen` (the `# axis: E-res-routing` line sits above it). **Axis:** a recipe run from a caller whose environment sets
+`GIT_DIR`, `GIT_INDEX_FILE` or another of git's routing variables (a git hook, a nested git call) reaches the scratch worktree,
+never the caller's repository: the variables are dropped from the recipe's environment, and every other variable (`PATH`) is
+kept. Run by the orchestrator on 2026-12-21.
+
+**neutralization:** the line became `        env = dict(os.environ)  # NEUTRALIZED`.
+
+**raw red** (`l1tests.sh -p no:cacheprovider --tb=line -k "routing_variables_cleared"`; the same lines dropped as above, and the
+environment dump pytest printed is cut to its first keys, with the values of the other keys redacted as `...`; it held no secret,
+the cut is for length):
+```
+F                                                                        [100%]
+E   AssertionError: [{'AI_AGENT': ..., 'ANGLE_FEATURE_OVERRIDES_ENABLED': ..., ...}]
+    assert (1 == 1 and not ({'AI_AGENT', 'ANGLE_FEATURE_OVERRIDES_ENABLED', ...} & {'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_DIR', ...}))
+.../test_mechanical_conflict_2704.py:1097: AssertionError: [{...}]
+1 failed in 3.98s
+```
+With the environment passed through, the recipe saw `GIT_DIR` and `GIT_INDEX_FILE` (the test's spy recorded them). The test's
+second assertion (the caller's index is unchanged after a recipe runs `git update-index --add`) is not reached on the red,
+because the first assertion fails first. **restore:** the inverse edit; restored line
+`281:        env = {k: v for k, v in os.environ.items() if k not in git_routing.GIT_ROUTING_VARS}`.
+
+## Review round 2 of the L1 fix: the seeded width, a width git can parse, the path's encoding, a /proc of this namespace
+
+Run by the orchestrator on 2026-12-21, all four neutralizations in place at once; each test below exercises one of them alone.
+
+- **E-res-markers, seeded width.** `seed_and_run` reads each conflicted path's rule (`_marker_rule`: width and
+  `working-tree-encoding`) after the seed is in place and before any command runs, and the post-check uses that width, so a recipe
+  that sets the width back (an untracked `info/attributes`, which no undeclared-change check sees) cannot hide git's markers.
+  **neutralization:** `        width, encoding, _ = rules[path]` became `        width, encoding, _ = _marker_rule(run, path)  # NEUTRALIZED`.
+- **E-res-markers, width parse.** `if not (size.isascii() and size.isdigit()) or int(size) < 1:` became
+  `if not (size.isdigit()) or int(size) < 1:  # NEUTRALIZED` (`'²'.isdigit()` is true and `int('²')` raises).
+- **E-res-markers, encoding.** A path with a `working-tree-encoding` is no longer refused: its bytes are decoded from that encoding
+  to UTF-8 before the marker check (`_as_text`), and bytes that do not decode refuse. **neutralization:** `    if encoding is None:`
+  became `    if True or encoding is None:  # NEUTRALIZED`.
+- **E-res-own-listing, namespace.** `_group_survivors` returns None (the command counts as failed) when `/proc` exists and
+  `/proc/self` does not name this pid (`_proc_is_ours`); `ps` reads the same `/proc`. **neutralization:** `    if not _proc_is_ours():`
+  became `    if False and not _proc_is_ours():  # NEUTRALIZED`.
+
+**raw red** (`l1tests.sh -k "drops_the_marker_width or cannot_be_read or working_tree_encoding or not_this_namespaces"`; the
+`UV_NATIVE_TLS` and `bringing up nodes...` lines and the `[gw…] linux` lines dropped, tracebacks cut to their last frame):
+```
+..FFFF                                                                   [100%]
+mechanical_conflict.py:446: in _marker_rule
+    if not (size.isdigit()) or int(size) < 1:  # NEUTRALIZED
+E   ValueError: invalid literal for int() with base 10: '²'
+test_mechanical_conflict_2704.py:1180: in test_a_proc_that_is_not_this_namespaces_own_is_not_trusted
+E   assert [] is None
+test_mechanical_conflict_2704.py:1092: in test_a_path_with_a_working_tree_encoding_is_read_in_it
+E   AssertionError: assert (not False and False)
+E    +  where False = <function _holds_marker ...>(b'\xff\xfe<\x00<\x00<\x00<\x00<\x00<\x00<\x00 \x00p\x00r\x00\n\x00')
+4 failed, 2 passed in 2.69s
+```
+The fourth failure in that run was the seeded-width test failing on a different guard (the recipe then rewrote the tracked
+`.gitattributes`, which the undeclared-change check refuses), so the test was moved to `info/attributes` and run red alone
+(`-k "drops_the_marker_width"`):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+E   assert (None == 'command-failed')
+1 failed in 4.31s
+```
+With the width read after the recipe, git's 12-wide block was committed. The two passes in the first run are the `wide` and `0`
+cases, which the neutralized parse still refuses. **restore:** the four inverse edits; `Grep` of `mechanical_conflict.py` for
+`NEUTRALIZED`: `No matches found`. **raw green** (`l1tests.sh`, no `-k`; the same lines dropped): `177 passed in 21.56s`.
+
+## The bounded pass of the L1 fix review: the seeded and the final rule
+
+Run by the orchestrator on 2026-12-21. The rule a path was seeded with (`seeded`, read before any command runs) and the rule
+read after the commands (the one `git add -A` stages with) are both used: the output is decoded in each rule's encoding and read
+at each rule's width, and either rule unreadable refuses. A rule is no longer refused before the commands run, so a recipe that
+removes the path is not refused for its width (`test_a_recipe_that_removes_a_path_with_an_unreadable_width_is_not_refused_for_the_width`;
+not run red). **neutralization:** `        rules = (seeded[path], _marker_rule(run, path))  # ...` became
+`        rules = (seeded[path], seeded[path])  # NEUTRALIZED`. **raw red** (`l1tests.sh --tb=line -k "another_encoding or
+drops_the_marker_width or unreadable_width"`; the `UV_NATIVE_TLS`, `bringing up nodes...` and `[gw…] linux` lines dropped):
+```
+..F                                                                      [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'command-failed')
+.../test_mechanical_conflict_2704.py:1106: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+1 failed, 2 passed in 1.97s
+```
+A recipe that kept git's conflict block, wrote it in UTF-16 and set `working-tree-encoding=UTF-16` (in untracked attributes)
+committed the block when only the seeded rule was read. **restore:** the inverse edit. **raw green** (`l1tests.sh`, no `-k`):
+`179 passed in 22.85s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or|shutil`: `No matches found`. The three
@@ -682,3 +820,13 @@ SKIPPED [1] plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:1116:
 ```
 After that run no production line was edited (the five neutralizations had all been restored before it, and the only later change is
 this record).
+
+**After the review round 1 restores** (the three red runs above): `Grep` of `mechanical_conflict.py` for
+`NEUTRALIZED|False and|True or`: `No matches found`. The five L1 test files (`l1tests.sh -p no:cacheprovider`, no `-k`; the
+`UV_NATIVE_TLS` and `bringing up nodes...` lines dropped), run once by the orchestrator on 2026-12-21:
+```
+........................................................................ [ 41%]
+........................................................................ [ 83%]
+............................                                             [100%]
+172 passed in 16.95s
+```
