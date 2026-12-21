@@ -900,10 +900,10 @@ def _mechanical_steps(run, base, x, head, entries):
     docstring)."""
     code, text = run(["rev-list", "--parents", "--topo-order", "--reverse", head, "--not", x, base])
     if code != 0 or not isinstance(text, str):
-        return None, _mechanical_state("git-failed", "rev-list exited %s" % code)
+        return None, _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "rev-list exited %s" % code)
     rows = [line.split() for line in text.splitlines() if line.strip()]
     if any(not all(returning_review._is_sha(word) for word in words) for words in rows):
-        return None, _mechanical_state("git-failed", "git printed a commit line that does not parse")
+        return None, _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git printed a commit line that does not parse")
     if not rows:
         return None, _mechanical_state("not-a-bring-current", "there is no new commit after the certified commit")
     new = {words[0] for words in rows}
@@ -916,7 +916,7 @@ def _mechanical_steps(run, base, x, head, entries):
         p1, p2 = parents[0], parents[-1]
         code, _ = run(["merge-base", "--is-ancestor", p2, base])
         if code not in (0, 1):
-            return None, _mechanical_state("git-failed", "merge-base --is-ancestor exited %s" % code)
+            return None, _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "merge-base --is-ancestor exited %s" % code)
         # axis: the second parent is the base or an ancestor of it, so a merge of a side branch is never read as the base brought in — see bite-proof record i2704_head_coverage_mechanical (E-m-topology-base)
         if code != 0:
             return None, _mechanical_state("not-a-bring-current", "%s merges a commit that is not the base or its ancestor" % merge[:8])
@@ -924,11 +924,11 @@ def _mechanical_steps(run, base, x, head, entries):
             return None, _mechanical_state("not-a-bring-current", "%s is not built on the certified commit" % merge[:8])
         merged = mechanical_conflict.merge_conflicts(run, p1, p2)
         if merged is None:
-            return None, _mechanical_state("git-failed", "git could not rebuild its automatic merge for %s" % merge[:8])
+            return None, _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not rebuild its automatic merge for %s" % merge[:8])
         # axis: the path diff counts gitlinks whatever diff.ignoreSubmodules says, so an undeclared submodule pointer changed in the merge is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-submodules)
         code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", merged["tree"], merge])
         if code != 0 or not isinstance(text, str):
-            return None, _mechanical_state("git-failed", "git could not diff %s against its automatic merge" % merge[:8])
+            return None, _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not diff %s against its automatic merge" % merge[:8])
         paths = sorted({*merged["conflicts"], *(name for name in text.split("\0") if name)})
         planned = mechanical_conflict.plan(paths, entries)
         # axis: every conflicting path and every path the merge changed beyond git's automatic merge is a declared mechanical file, so a hand-made line in any other file is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-declared)
@@ -941,11 +941,12 @@ def _mechanical_steps(run, base, x, head, entries):
 
 def _worktree_admin(worktree):
     """The registration directory git made for ``worktree`` (``<git dir>/worktrees/<name>``, read from the worktree's
-    ``.git`` file), or None when it cannot be read or is not such a directory."""
+    ``.git`` file), or None when it cannot be read or is not such a directory. The pointer is a filesystem path, so it
+    is read as bytes and decoded the way the filesystem names it (``os.fsdecode``), never as strict UTF-8."""
     try:
-        with open(os.path.join(worktree, ".git"), encoding="utf-8") as fh:
-            line = fh.read().strip()
-    except OSError:
+        with open(os.path.join(worktree, ".git"), "rb") as fh:
+            line = os.fsdecode(fh.read().strip())
+    except (OSError, ValueError):
         return None
     if not line.startswith("gitdir: "):
         return None
@@ -955,12 +956,26 @@ def _worktree_admin(worktree):
     return admin
 
 
+def _registration_owned_by(admin, worktree):
+    """Whether the registration directory ``admin`` still names ``worktree`` (its ``gitdir`` file points at the
+    worktree's ``.git``), so a fallback deletion never takes a registration another worktree now holds."""
+    try:
+        with open(os.path.join(admin, "gitdir"), "rb") as fh:
+            named = os.fsdecode(fh.read().strip())
+    except (OSError, ValueError):
+        return False
+    # realpath on both sides: git may write the path through a symlinked temp directory (/tmp on macOS, say)
+    return os.path.realpath(named) == os.path.realpath(os.path.join(worktree, ".git"))
+
+
 def _mechanical_replay(run, steps, entries):
     """Replay each merge of ``steps`` in one throwaway worktree: the state of the first refusal, or None when every
     replay reproduced its merge's tree. The worktree and its directory are removed afterwards; a failed removal changes
     nothing."""
     scratch = tempfile.mkdtemp(prefix="head-coverage-mechanical-")
-    worktree = os.path.join(scratch, "worktree")
+    # the checkout's basename names its registration (``worktrees/<name>``), so it is the scratch directory's own unique
+    # name: no other replay, and no other worktree a session adds, gets the same registration name while this one lives
+    worktree = os.path.join(scratch, os.path.basename(scratch))
     attempted = False
     removed = False
     admin = None
@@ -968,18 +983,18 @@ def _mechanical_replay(run, steps, entries):
         attempted = True
         code, _ = run(["worktree", "add", "--detach", worktree, steps[0]["merge"]])
         if code != 0:
-            return _mechanical_state("git-failed", "git could not add the throwaway worktree (exit %s)" % code)
+            return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not add the throwaway worktree (exit %s)" % code)
         admin = _worktree_admin(worktree)
         inside = returning_review.production_git(worktree)
         for step in steps:
             merge = step["merge"]
             code, _ = inside(["checkout", "-q", "-f", "--detach", merge])
             if code != 0:
-                return _mechanical_state("git-failed", "git could not check out %s (exit %s)" % (merge[:8], code))
-            # axis: the clean removes ignored files too, so a cache one replay wrote never feeds the next — see bite-proof record i2704_head_coverage_mechanical (E-m-clean)
-            code, _ = inside(["clean", "-fdxq"])
+                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not check out %s (exit %s)" % (merge[:8], code))
+            # axis: the clean removes ignored files too, and (the second -f) an ignored nested repository, so a cache one replay wrote never feeds the next — see bite-proof record i2704_head_coverage_mechanical (E-m-clean)
+            code, _ = inside(["clean", "-ffdxq"])
             if code != 0:
-                return _mechanical_state("git-failed", "git could not clean the throwaway worktree (exit %s)" % code)
+                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not clean the throwaway worktree (exit %s)" % code)
             # axis: the replay seeds each path from its side (a ledger from the second parent, a generator from git's conflicted automatic merge) before the command runs, so a generator that skips an existing file cannot pass on the committed bytes — see bite-proof record i2704_head_coverage_mechanical (E-m-seed)
             seeded = mechanical_conflict.seed_and_run(inside, worktree, step["paths"], entries, step["p2"], step["tree"],
                                                       MECHANICAL_TIMEOUT)
@@ -989,18 +1004,18 @@ def _mechanical_replay(run, steps, entries):
                 return _mechanical_state(reason, seeded["detail"])
             code, text = inside(["rev-parse", "HEAD"])
             if code != 0 or not isinstance(text, str):
-                return _mechanical_state("git-failed", "git could not read HEAD of the throwaway worktree (exit %s)" % code)
+                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not read HEAD of the throwaway worktree (exit %s)" % code)
             # axis: a declared command that moves HEAD is refused, so the tree written below is the merge's own replay — see bite-proof record i2704_head_coverage_mechanical (E-m-head)
             if text.strip() != merge:
                 return _mechanical_state("head-moved", "a declared command moved HEAD away from %s" % merge[:8])
             code, _ = inside(["add", "-A"])
             if code != 0:
-                return _mechanical_state("git-failed", "git add -A exited %s" % code)
+                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git add -A exited %s" % code)
             code, text = inside(["write-tree"])
             written = text.strip() if isinstance(text, str) else ""
             wanted = _tree_of(run, merge)
             if code != 0 or not returning_review._is_sha(written) or wanted is None:
-                return _mechanical_state("git-failed", "git could not write or read a tree for %s" % merge[:8])
+                return _mechanical_state(mechanical_conflict.REASON_GIT_FAILED, "git could not write or read a tree for %s" % merge[:8])
             # axis: the tree the replay writes is the merge's own tree, byte and mode, so a declared file whose committed content is not what its command makes is never covered — see bite-proof record i2704_head_coverage_mechanical (E-m-tree)
             if written != wanted:
                 code, text = inside(["diff", "--cached", "--name-only", "-z", "--ignore-submodules=none", merge])
@@ -1011,9 +1026,11 @@ def _mechanical_replay(run, steps, entries):
         if attempted:
             code, _ = run(["worktree", "remove", "--force", worktree])
             removed = code == 0
+        # the ownership check reads the registration before the checkout goes, while both still name each other
+        owned = attempted and not removed and admin is not None and _registration_owned_by(admin, worktree)
         shutil.rmtree(scratch, ignore_errors=True)
-        # axis: a failed removal deletes only the throwaway worktree's own registration, never a repository-wide prune that could take another worktree's — see bite-proof record i2704_head_coverage_mechanical (E-m-cleanup-scope)
-        if attempted and not removed and admin is not None:
+        # axis: a failed removal deletes only the throwaway worktree's own registration, and only while it still names this checkout, never a repository-wide prune that could take another worktree's — see bite-proof record i2704_head_coverage_mechanical (E-m-cleanup-scope)
+        if owned:
             shutil.rmtree(admin, ignore_errors=True)
 
 
@@ -1059,7 +1076,8 @@ def _with_mechanical(repo_root, base, head, got, git=None):
         state = _mechanical_proof(repo_root, base, head, got["certified"])
     except Exception as exc:  # a fault anywhere in the proof is a proof not used, never a worse answer
         detail = "%s: %s" % (type(exc).__name__, exc)
-        return _mechanical_ignored(got, "git-failed", detail, text="git-failed (%s)" % " ".join(detail.split()))
+        return _mechanical_ignored(got, mechanical_conflict.REASON_GIT_FAILED, detail,
+                                  text="%s (%s)" % (mechanical_conflict.REASON_GIT_FAILED, " ".join(detail.split())))
     if state["reason"] is not None:
         return _mechanical_ignored(got, state["reason"], state["detail"], state["undeclared"], state["differs"])
     got["answer"] = PROVEN

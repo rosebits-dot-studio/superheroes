@@ -23,6 +23,7 @@ Bite-proof record: i2704_head_coverage_mechanical
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -681,6 +682,98 @@ def test_an_ignored_cache_one_replay_wrote_never_feeds_the_next(tmp_path):
     got = s.check(second)
     assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
     assert got["mechanical"]["merges"] == [first, second], got
+
+
+NESTED_CACHE_SCRIPT = (
+    "import os, subprocess\n"
+    "if os.path.exists(os.path.join('cache', 'gen.cache')):\n\ttext = open(os.path.join('cache', 'gen.cache')).read()\n"
+    "else:\n"
+    "\tsubprocess.run(['git', 'init', '-q', 'cache'], check=True)\n"
+    "\tlines = open('values.src').read().splitlines()\n\ttext = 'first=%s last=%s\\n' % (lines[0], lines[-1])\n"
+    "\topen(os.path.join('cache', 'gen.cache'), 'w').write(text)\n"
+    "open('values.gen', 'w').write(text)\n")
+
+
+def test_an_ignored_nested_repository_cache_never_feeds_the_next_replay(tmp_path):
+    # the cache lives in an ignored directory that is its own git repository, which a single-force clean leaves in place
+    nested = {"pattern": GEN_FILE, "rule": "generator", "command": "%s tools/nested.py" % PY}
+    s = gen_scene(tmp_path, entries=(nested,), fork={"tools/nested.py": NESTED_CACHE_SCRIPT, ".gitignore": "cache/\n"})
+    cache = os.path.join(s.repo.root, "cache")
+    first = s.resolve()
+    shutil.rmtree(cache)
+    s.repo.git("checkout", "-q", "main")
+    s.repo.write(SRC_FILE, SRC.replace("g\n", "g-main2\n"))
+    s.repo.write(GEN_FILE, "first=a last=g-main2\n")
+    second_base = s.repo.commit("base moves again")
+    s.repo.git("checkout", "-q", "pr")
+    second = s.resolve(base=second_base)
+    shutil.rmtree(cache)
+    s.base = second_base
+    assert s.repo.git("show", "%s:%s" % (second, GEN_FILE)) == "first=a-pr last=g-main2"
+    got = s.check(second)
+    assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
+    assert got["mechanical"]["merges"] == [first, second], got
+
+
+def test_a_registration_is_deleted_only_while_it_still_names_the_replay_checkout(tmp_path):
+    admin = tmp_path / "worktrees" / "reg"
+    admin.mkdir(parents=True)
+    mine = tmp_path / "scratch" / "mine"
+    mine.mkdir(parents=True)
+    (admin / "gitdir").write_bytes(os.fsencode(os.path.join(str(mine), ".git")) + b"\n")
+    assert HC._registration_owned_by(str(admin), str(mine)) is True
+    (admin / "gitdir").write_bytes(os.fsencode(os.path.join(str(tmp_path), "someone-else", ".git")) + b"\n")
+    assert HC._registration_owned_by(str(admin), str(mine)) is False
+
+
+def test_a_failed_removal_leaves_a_registration_another_checkout_took_over(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    taken = []
+    make = R.production_git
+
+    def production_git(path):
+        real = make(path)
+
+        def run(argv):
+            if list(argv[:2]) == ["worktree", "remove"]:
+                # another checkout takes the registration over before the fallback runs
+                replay = argv[-1]
+                admin = HC._worktree_admin(replay)
+                with open(os.path.join(admin, "gitdir"), "w", encoding="utf-8") as fh:
+                    fh.write(os.path.join(str(tmp_path), "another", ".git") + "\n")
+                taken.append(admin)
+                return 128, ""
+            return real(argv)
+        return run
+    monkeypatch.setattr(R, "production_git", production_git)
+    got = s.check(head)
+    assert got["answer"] == "proven", got
+    assert len(taken) == 1 and os.path.isdir(taken[0]), taken
+    assert os.path.basename(taken[0]) != "worktree"
+
+
+def test_the_registration_lookup_reads_a_path_that_is_not_utf8(tmp_path):
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    admin_bytes = os.fsencode(str(tmp_path)) + b"/repo-\xe9/.git/worktrees/wt"
+    try:
+        os.makedirs(admin_bytes)
+    except OSError:
+        pytest.skip("this filesystem cannot name a non-UTF-8 path")
+    (worktree / ".git").write_bytes(b"gitdir: " + admin_bytes + b"\n")
+    assert HC._worktree_admin(str(worktree)) == os.fsdecode(admin_bytes)
+
+
+def test_direct_git_failures_report_the_resolvers_own_reason_token(tmp_path, monkeypatch):
+    s = gen_scene(tmp_path)
+    head = s.resolve()
+    tampered(monkeypatch, lambda a: a[:1] == ["clean"], 128, "")
+    # a renamed resolver token: the advertised set follows it, and so must every direct git failure the proof emits
+    monkeypatch.setattr(MC, "REASON_GIT_FAILED", "git-failed-renamed")
+    monkeypatch.setattr(HC, "MECHANICAL_REASONS", HC.MECHANICAL_REASONS + ("git-failed-renamed",))
+    got = s.check(head)
+    assert got["mechanical"]["reason"] == "git-failed-renamed", got
 
 
 def test_a_failed_removal_never_prunes_another_worktrees_registration(tmp_path, monkeypatch):
