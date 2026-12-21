@@ -374,12 +374,13 @@ def test_row_2_a_duplicate_key_reads_declaration_unreadable_never_the_last_recip
     world.declare([GENERATOR])
     path = Path(CM.core_path(world.decl, persist_backfill=False))
     text = path.read_text(encoding="utf-8")
-    second = '"mechanicalFiles": %s,\n    "mechanicalFiles":' % json.dumps([LEDGER])
-    assert text.count('"mechanicalFiles":') == 1
-    path.write_text(text.replace('"mechanicalFiles":', second, 1), encoding="utf-8")
+    key = "%s:" % json.dumps(SLUG)
+    second = "%s %s,\n    %s" % (key, json.dumps([LEDGER]), key)
+    assert text.count(key) == 1
+    path.write_text(text.replace(key, second, 1), encoding="utf-8")
     got = MC.read_entries(world.decl)
     assert got["entries"] == [] and got["reason"] == MC.REASON_DECLARATION_UNREADABLE, got
-    assert "duplicate-core-key" in got["detail"]
+    assert CM.DUPLICATE_CORE_KEY_REASON in got["detail"]
 
 
 def test_row_2_a_read_that_raises_reads_declaration_unreadable(tmp_path, monkeypatch):
@@ -1099,18 +1100,6 @@ def test_a_recipe_runs_with_gits_routing_variables_cleared(tmp_path, monkeypatch
     assert open(index, "rb").read() == before, got
 
 
-def proc_is_ours():
-    """Whether ``/proc`` lists this process under the pid this process knows it by (a nested pid namespace does not)."""
-    try:
-        with open("/proc/self/stat", "rb") as fh:
-            return int(fh.read().split(b" ", 1)[0]) == os.getpid()
-    except (OSError, ValueError):
-        return False
-
-
-FOREIGN_PROC = "claude write sandbox: /proc here lists another pid namespace than this process's own"
-
-
 def test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group(tmp_path, monkeypatch):
     # the refusal branch alone, with the survivors named by the test, so it runs where /proc and ps cannot see
     stopped = []
@@ -1125,14 +1114,22 @@ def test_fix_row_7_a_survivor_list_that_is_not_empty_refuses_and_stops_the_group
     assert MC._run_command(str(tmp_path), "true", 30) is None and stopped == []
 
 
-@pytest.mark.parametrize("reader", ["proc", "ps"])
+NO_PROC = "this platform has no /proc"
+
+
+# each case reads through one reader alone, the other turned off, so a reader that breaks fails its case; the skips are the
+# shared guard's (proc_namespace: only in the claude write sandbox), never a skip on the production reader's own answer
+@pytest.mark.parametrize("reader", [
+    pytest.param("proc", marks=pytest.mark.proc_containment),
+    pytest.param("ps", marks=pytest.mark.process_listing),
+])
 def test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is_stopped(tmp_path, monkeypatch, reader):
     if reader == "ps":
-        if MC._read_ps() is None:
-            pytest.skip("claude write sandbox: ps cannot answer here")
         monkeypatch.setattr(MC, "_read_proc", lambda: None)
-    elif not proc_is_ours():
-        pytest.skip(FOREIGN_PROC)
+    else:
+        if not os.path.isdir("/proc"):
+            pytest.skip(NO_PROC)
+        monkeypatch.setattr(MC, "_read_ps", lambda: None)
     pidfile = str(tmp_path / "child.pid")
     world = gen_world(tmp_path, extra={"tools/straggler.py": STRAGGLER})
     world.declare([entry(command="%s tools/straggler.py %s" % (PY, shlex.quote(pidfile)))])
@@ -1232,9 +1229,11 @@ def test_group_survivors_trusts_a_listing_only_when_it_holds_the_leader(monkeypa
     assert MC._group_survivors(10, 10) is None
 
 
-def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader(tmp_path):
-    if not proc_is_ours():
-        pytest.skip(FOREIGN_PROC)
+@pytest.mark.proc_containment
+def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader(tmp_path, monkeypatch):
+    if not os.path.isdir("/proc"):
+        pytest.skip(NO_PROC)
+    monkeypatch.setattr(MC, "_read_ps", lambda: None)  # the /proc reader alone answers, so its break fails here
     # the leader starts its own member, so the member inherits the leader's group (setpgid refuses a
     # move into a group of another session, so the test cannot place a member there itself)
     leader = (
