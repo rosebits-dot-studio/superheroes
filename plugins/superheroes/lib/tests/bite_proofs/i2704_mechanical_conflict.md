@@ -276,33 +276,77 @@ FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_
 **restore:** the inverse edit. **restore receipt**, quoted back:
 `        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`.
 
-## E-res-timeout-group: the recipe's whole process group is killed before the resolver goes on
+## E-res-timeout-group and E-res-interrupt: the recipe runner waits for its output and stops its group (round 2)
 
-**Provenance:** added by the build session on 2026-12-21 for review finding v4 of PR 2708 round 1, on the fix commit's tree in
-the layer-1 worktree. Command: `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest
-plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto -k "leaves_no_worker"`.
+**Provenance:** added by the build session on 2026-12-21 for review findings v2, v8, v17 and v25 of PR 2708 round 2, on fix
+commit `fix(superheroes): wait for a recipe's output and stop it on Ctrl-C` in the layer-1 worktree. It replaces the round-1
+proof of this axis (finding v4), whose neutralized line, an unconditional group kill after an `os.waitid` loop, no longer
+exists: that design killed a worker that was still writing the resolution and used a call macOS lacks. One run carried four
+neutralizations, and each red is the test of one element; the fifth element was proved alone after. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "in_progress or worker or interrupted or platform"`.
 
-**guarded element:** `_run_command`, the `_kill_group(proc.pid)` before `proc.wait()`. **Axis:** a worker the recipe started cannot
-write into the checkout after the recipe times out (or exits), so nothing changes after the resolver returns.
+**guarded elements and axes:**
+- (E-res-operation, sequencer) `"sequencer"` in `_OPERATION_MARKERS`; a paused cherry-pick sequence with no `*_HEAD` file and
+  an empty status refuses `worktree-not-pristine` before the merge.
+- (E-res-timeout-group) `stop()` in `_run_command`'s `TimeoutExpired` branch; a group still running at the deadline is killed,
+  so its worker cannot write after the resolver returns.
+- (output wait) `reader.join(<remaining budget>)` and `if reader.is_alive():`; a recipe is finished only when its output has
+  closed, so a worker that writes the resolution after its launcher exits is waited for and its output is committed, and a
+  worker still holding the output at the deadline refuses `command-failed` and is stopped.
+- (E-res-interrupt) `stop()` in the `except BaseException:` branch; a Ctrl-C during the wait stops the group before the
+  interruption goes on.
+- (finished-recipe kill) `_kill_group(proc.pid)` after a finished recipe; a member that let go of the output and kept running
+  cannot write after the commit.
 
-**neutralization:** the line `    _kill_group(proc.pid)` before `    proc.wait()` was removed (one targeted edit).
+The test `test_the_recipe_wait_needs_no_platform_specific_wait_call` removes `os.waitid` and is green; it has no neutralization
+of its own, since the runner no longer names that call.
 
-**raw red** (the long `+  where` repr lines dropped):
+**neutralizations:** `"sequencer", ` removed from the markers; the timeout branch's `stop()` and the interrupt branch's `stop()`
+each became `pass  # NEUTRALIZED stop()`; `reader.join(max(deadline - time.monotonic(), 0))` became `reader.join(0)  #
+NEUTRALIZED` and `if reader.is_alive():` became `if False and reader.is_alive():  # NEUTRALIZED`.
+
+**raw red** (the `[gw…] linux` lines, the `+  where` repr lines and the banner dropped, and, unlike the sections above, the
+test-file path shortened to `...` in the location and `FAILED` lines; this section's elements lie outside the ten the
+preface counts):
 ```
-FF                                                                       [100%]
-E       AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'undeclared-changes', 'detail': 'changed outside the declared files: late.txt', ...}
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:574: AssertionError
-E       AssertionError: assert not True
-/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:566: AssertionError
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit
-FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns
-2 failed in 8.82s
+.FF..F.FF.                                                               [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'worktree-not-pristine')
+.../test_mechanical_conflict_2704.py:643: AssertionError
+E   AssertionError: assert '<<<<<<< 1091...42ef0ce3727\n' == 'first=a-pr last=g-main\n'
+.../test_mechanical_conflict_2704.py:692: AssertionError
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'command-failed')
+.../test_mechanical_conflict_2704.py:700: AssertionError
+E   AssertionError: assert not True
+.../test_mechanical_conflict_2704.py:732: AssertionError
+E   AssertionError: assert not True
+.../test_mechanical_conflict_2704.py:672: AssertionError
+FAILED ...::test_another_git_operation_in_progress_refuses_and_is_left_alone[sequencer]
+FAILED ...::test_a_worker_that_holds_the_output_finishes_the_resolution_after_its_launcher_exits
+FAILED ...::test_a_worker_still_holding_the_output_at_the_deadline_refuses_and_is_stopped
+FAILED ...::test_an_interrupted_wait_stops_the_command_before_the_interruption_goes_on
+FAILED ...::test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns
+5 failed, 5 passed in 11.10s
 ```
-With the group kill off, the timed-out recipe's worker wrote `late.txt` into the checkout after the resolver had returned, and a
-worker left behind by a recipe that exited was swept into the staged tree.
+With the sequencer marker off, the merge was committed over a paused cherry-pick sequence; with the output wait off, git's
+conflicted text was committed in place of the worker's resolution, and the worker still holding the output did not refuse;
+with either `stop()` off, the worker wrote `late.txt` after the runner had returned or raised.
 
-**restore:** the inverse edit. **restore receipt**, quoted back: `    _kill_group(proc.pid)`. Green after the restore, the same
-command: `2 passed in 7.14s`.
+The fifth element, alone, with `_kill_group(proc.pid)` after a finished recipe made `pass  # NEUTRALIZED _kill_group(proc.pid)`,
+`-k "leaves_no_worker_that_writes_after_the_commit"`:
+```
+F                                                                        [100%]
+E   AssertionError: assert not True
+.../test_mechanical_conflict_2704.py:682: AssertionError
+FAILED ...::test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit
+1 failed in 7.34s
+```
+The worker that had let go of the output wrote `late.txt` after the commit.
+
+**restore:** the inverse edits; `git status --porcelain` in the worktree then printed nothing (the restored file is byte-equal
+to the committed fix). Green after the restore, the first command: `10 passed in 8.64s`.
 
 ## E-res-ignored: an ignored local file at a path the base brings in refuses before the merge
 
