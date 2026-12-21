@@ -480,6 +480,46 @@ off, the failed recipe's `partial.txt` survived.
 **restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same command:
 `4 passed in 5.74s`.
 
+## E-res-rule-seed and the replay order: every rule has a replay decision; recipes run once in declaration order
+
+**Provenance:** added by the build session on 2026-12-21 for the round-1 findings of PR 2708 that the round-2 audits read
+not discharged (the shared rule definitions, the replay-order fixture), on fix commit `fix(superheroes): give every
+mechanical rule an explicit replay decision` in the layer-1 worktree. The E-res-ledger-base section above quotes the seeding
+line as it stood before this commit; it now reads `source = base_side if SEED_FROM[entry["rule"]] == SEED_BASE else
+conflicted_tree`, with the same axis. One run carried two neutralizations. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "seed_and_run_runs_each or no_replay_decision or every_accepted_rule"`.
+
+**guarded elements and axes:**
+- (E-res-rule-seed) `seed_and_run`'s first loop, `if entry is not None and entry["rule"] not in SEED_FROM:`; a matched rule with
+  no replay decision refuses `declaration-malformed` before any git call. `test_every_accepted_rule_has_a_replay_decision`
+  pins `SEED_FROM`'s keys to the rules validation accepts and has no neutralization of its own (it reads the table).
+- (replay order) `for entry in plan(paths, entries)["entries"]:`; called directly, each matched recipe runs once, in declaration
+  order, not once per path in path order.
+
+**neutralizations:** the rule check became `if False and entry is not None and entry["rule"] not in SEED_FROM:  # NEUTRALIZED`;
+the run loop became `for entry in [match(p, entries) for p in sorted(paths)]:  # NEUTRALIZED`.
+
+**raw red** (the `[gw…] linux` lines and the banner dropped, and the test-file path shortened to `...`):
+```
+.FF                                                                      [100%]
+E   KeyError: 'future-rule'
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/mechanical_conflict.py:264: KeyError: 'future-rule'
+E   AssertionError: assert 'generator\nl...\ngenerator\n' == 'ledger\ngenerator\n'
+      + generator
+        ledger
+        generator
+.../test_mechanical_conflict_2704.py:1066: AssertionError: assert 'generator\nl...\ngenerator\n' == 'ledger\ngenerator\n'
+FAILED ...::test_seed_and_run_refuses_a_rule_with_no_replay_decision_before_seeding
+FAILED ...::test_seed_and_run_runs_each_matched_recipe_once_in_declaration_order
+2 failed, 1 passed in 1.14s
+```
+With the rule check off, an unknown rule crashed the replay instead of refusing; with the per-path loop, the generator ran
+first and twice.
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same command:
+`3 passed in 1.00s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new
