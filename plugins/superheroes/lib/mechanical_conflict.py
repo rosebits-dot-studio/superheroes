@@ -41,9 +41,9 @@ import core_md  # noqa: E402
 import project_config  # noqa: E402
 import returning_review  # noqa: E402
 
-RULE_GENERATOR = "generator"
-RULE_LEDGER = "ledger"
-RULES = (RULE_GENERATOR, RULE_LEDGER)
+RULE_GENERATOR = project_config.MECHANICAL_RULE_GENERATOR
+RULE_LEDGER = project_config.MECHANICAL_RULE_LEDGER
+RULES = project_config.MECHANICAL_RULES
 
 REASON_NONE_DECLARED = "none-declared"
 REASON_DECLARATION_MALFORMED = "declaration-malformed"

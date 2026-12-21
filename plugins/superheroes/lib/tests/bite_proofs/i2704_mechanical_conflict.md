@@ -70,6 +70,14 @@ FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `    if any(entry["rule"] not in ("generator", "ledger") for entry in value):`.
 
+**Re-run after review finding v5 (PR 2708 round 1):** the literal tuple became `MECHANICAL_RULES`, the rules' one home in
+`project_config.py`, which the resolver imports. Re-proved by the build session on 2026-12-21 with the same `-k`: the line
+`if any(entry["rule"] not in MECHANICAL_RULES for entry in value):` became
+`if any(False and entry["rule"] not in MECHANICAL_RULES for entry in value):  # NEUTRALIZED`, and the run printed
+`FFFFF` then the five `FAILED ...test_row_1_a_rule_other_than_generator_or_ledger_is_refused[Generator|script||None|3]` lines and
+`5 failed, 111 deselected in 1.52s` (each red `AssertionError: assert None == 'mechanical-files-rule'`). Restored by the inverse
+edit; restore receipt: `    if any(entry["rule"] not in MECHANICAL_RULES for entry in value):`.
+
 ## E-cfg-pattern: no absolute or ./-led pattern
 
 **guarded element:** `_validate_mechanical_files`, the `pattern.startswith(("/", "./"))` clause. **Axis:** `/x` and `./x` are
