@@ -298,3 +298,69 @@ FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test
 ```
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `        if p1 != x and p1 not in new:` (line 921). **raw green:** the single green above (run after this restore, the last).
+
+## Review round 1 of PR 2709: E-m-submodules, E-m-clean and E-m-cleanup-scope
+
+**Provenance:** typed and run by the build session on 2026-12-21 in the layer-2 worktree, at the review's first fix step,
+after the fix commit. The three guards were neutralized together by three targeted text edits in `head_coverage.py`, one red run
+covered all three tests, and each restore was the inverse edit; `git status --porcelain` was empty after the restore. The red
+and green command was
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py -q -p no:cacheprovider -k "gitlink or ignored_cache or never_prunes" -o addopts=""`.
+The captures drop the `warning: The UV_NATIVE_TLS ...` line and keep only each failure's assertion lines and the summary; the
+dict reprs are cut where pytest prints `...`. Nothing is redacted (the shas and paths are those of throwaway test repositories).
+
+### E-m-submodules: the path diff counts gitlinks whatever diff.ignoreSubmodules says
+
+**guarded element:** `_mechanical_steps`, the merge's path diff carries `--ignore-submodules=none`. **Axis:** an undeclared
+submodule pointer changed in the merge is never covered.
+
+**neutralization:** `"--no-renames", "--ignore-submodules=none", merged["tree"], merge]` became
+`"--no-renames", merged["tree"], merge]`.
+
+**raw red** (`test_an_undeclared_gitlink_hidden_by_ignore_submodules_reads_undeclared`):
+```
+>       assert got["answer"] != "proven", got
+E       AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '1369c83b304c82d213ff20bbc37a70afccc0b958', 'head': '4bdc6a8395cc1b11a2d726d5d53ba22e0bf37cac', ...}
+E       assert 'proven' != 'proven'
+```
+
+### E-m-clean: the clean removes ignored files too
+
+**guarded element:** `_mechanical_replay`, `inside(["clean", "-fdxq"])` before each replay. **Axis:** a cache one replay wrote
+never feeds the next.
+
+**neutralization:** `["clean", "-fdxq"]` became `["clean", "-fdq"]`.
+
+**raw red** (`test_an_ignored_cache_one_replay_wrote_never_feeds_the_next`):
+```
+>       assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
+E       AssertionError: {'answer': 'judgement', 'why': ['conflict-fix: every new commit is a merge by the builder that brings the base in; the...ed'], 'certified': 'ea79cb8f906bd7a6a7ee333ee9af41cc204de2d5', 'head': '7367321190d2325f1b467bfb1a7b6c13d899cdf3', ...}
+E       assert ('judgement' == 'proven'
+```
+The second replay reused the first replay's ignored cache, wrote the first merge's output and was refused `not-reproduced`, so
+the answer stayed the check's own `judgement`.
+
+### E-m-cleanup-scope: a failed removal deletes only the throwaway worktree's own registration
+
+**guarded element:** `_mechanical_replay`'s `finally`, `shutil.rmtree(admin, ignore_errors=True)` on a failed removal, where
+`admin` is the registration directory read from the throwaway worktree's `.git` file. **Axis:** never a repository-wide prune
+that could take another worktree's registration.
+
+**neutralization:** `shutil.rmtree(admin, ignore_errors=True)` became `run(["worktree", "prune"])` (the code before the fix).
+
+**raw red** (`test_a_failed_removal_never_prunes_another_worktrees_registration`):
+```
+>       assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
+E       AssertionError: ['worktree /tmp/pytest-of-root/pytest-46/test_a_failed_removal_never_pr0/repo']
+```
+
+**One red summary:** `3 failed, 46 deselected in 3.99s`.
+
+**restore:** the three inverse edits. **restore receipt:** `git status --porcelain` printed nothing, so `head_coverage.py`
+matched the fix commit byte for byte.
+
+**raw green** (the same command, after the restore):
+```
+...                                                                      [100%]
+3 passed, 46 deselected in 21.91s
+```
