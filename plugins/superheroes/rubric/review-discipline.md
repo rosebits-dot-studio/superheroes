@@ -263,8 +263,10 @@ Any other conflict goes back to its builder, who makes the merge commit and hand
 conflict fix first, and a scoped returning review of the merge runs only when the vet calls the fix
 material or the head-coverage check answers `needs-review` for another reason
 (`skills/showrunner/reference/merge-train.md` § A PR that conflicts with its base goes back to its
-builder). A mechanical resolution that the head-coverage check reads `proven-mechanical` carries the
-earlier review, because a machine reproduces its content. Any other content the advisor authors keeps
+builder). A mechanical resolution carries the earlier review, because a machine reproduces its
+content, only when the head-coverage check, run with `--mechanical` and with neither `--proof` nor
+`--union-proof`, answers `proven` — through the replay (why token `proven-mechanical`), or because
+the ordinary check already reaches `proven`, the earlier review then already covering the head. Any other content the advisor authors keeps
 the micro floor stated just before.
 
 ## The driver mandate — the review record

@@ -314,8 +314,12 @@ action that owns it, leaving the rest of the calibration untouched:
   Read the result the same way as the `stackingTool` write above: only `written` or `noop` means it
   was saved, and `refused` names a `reason` beginning `mechanical-files-` for a value that is not a
   list of entries of that shape. Store `[]` to turn the exception off. The commands run in the
-  advisor's throwaway worktree and again in the vet's head-coverage check, so each must give the same
-  output every time and touch only the files its entry declares.
+  resolver's own scratch worktree and again in the vet's head-coverage check, so each must give the same
+  output every time and touch only the files its entry declares. A `generator` command must rewrite
+  its file even when the file already exists: the resolution starts from git's conflicted text, and a
+  file left as it was, or holding a conflict-marker line, is refused. A `ledger` command must add the
+  pull request's lines to the base's version: a ledger left equal to the base's side is refused. No
+  command may leave a process running after it exits.
 
 - **Item 13 after the move into Canon** → once item 13 points to Canon, it holds no value of its
   own, and `set --item materialConsequenceLine` is refused with `material-line-in-canon`. Record a

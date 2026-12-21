@@ -149,42 +149,54 @@ builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder) says. A pr
 nothing has no exception.
 
 **Why it is safe.** A declared file's correct content is reproduced by a machine, so no judgement
-is left for an independent vet to make. The head-coverage check reruns the same commands on the
-merge and covers it only when they reproduce the committed tree exactly.
+is left for an independent vet to make. The merge is covered only when the head-coverage check, run
+with `--mechanical` and with neither `--proof` nor `--union-proof`, answers `proven` — through the
+replay (why token `proven-mechanical`), or because the ordinary check already reaches `proven`, the
+earlier review then already covering the head. The replay is how the check reaches
+`proven-mechanical`: it reruns the same commands on the merge and must write the merge's own tree,
+leaving no declared file as it was seeded.
 
 **The recipe.**
 
-1. Make a throwaway worktree, detached at the PR's head, from the advisor's own checkout:
-   `git -C <checkout> worktree add --detach <dir> <PR head sha>`. The base is the base branch's tip;
-   for a stack layer, it is the layer below's head.
-2. Run `python3 -B <plugin root>/lib/mechanical_conflict.py resolve --worktree <dir> --head <PR head sha> --base <base sha> --declarations-from <checkout>`.
-   `--declarations-from` is the advisor's own checkout, never the PR's, so a PR cannot declare its
-   own files mechanical.
-3. On `refused`, nothing was committed: the PR goes back to its builder as [A PR that conflicts with
+1. Run `python3 -B <plugin root>/lib/mechanical_conflict.py resolve --repo <checkout> --head <PR head sha> --base <base sha> --declarations-from <checkout>`.
+   `<checkout>` is the advisor's own checkout. The base is the base branch's tip; for a stack layer,
+   it is the layer below's head. `--declarations-from` is the advisor's own checkout, never the PR's,
+   so a PR cannot declare its own files mechanical. The resolver makes and removes its own scratch
+   worktree, and it never changes the checkout's branch, files or index.
+2. On `refused`, nothing was committed: the PR goes back to its builder as [A PR that conflicts with
    its base goes back to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder)
    says, and the send-back names the result's `reason` and, for `undeclared-files`, the files in
    `undeclared`.
-4. On `committed`, prove the merge **before it is pushed**: run the head-coverage check of the
+3. On `committed`, prove the merge **before it is pushed**: run the head-coverage check of the
    *The checks ran on the final commit* row of `vet-receipt.md` from the advisor's checkout, with
-   `--head` set to the result's `commit` (the unpushed merge, which the throwaway worktree shares
-   with the checkout) and `--mechanical`, and with neither `--proof` nor `--union-proof`: either
-   proof is consulted first and would answer without the replay. Only `proven` lets the merge be
-   pushed: with why token `proven-mechanical` when the replay ran, or any other `proven` the
-   ordinary check reaches first, since the earlier review then already covers the head. Any other
-   answer leaves the branch untouched: the merge is discarded with the throwaway worktree and the
-   PR goes back to its builder, who brings the base in as before.
-5. Push the proved commit to the PR's branch plainly: `git -C <dir> push origin HEAD:<branch>`.
-   Never force-push.
-6. Remove the throwaway worktree: `git -C <checkout> worktree remove --force <dir>`.
-7. Read the moved head as any moved head is read: item 6 of [Merging a
+   `--head` set to the result's `commit` (the unpushed merge commit, which the resolver made in the
+   checkout's own repository) and `--mechanical`, and with neither `--proof` nor `--union-proof`:
+   either proof is consulted first and would answer without the replay. The merge is covered only
+   when the head-coverage check, run with `--mechanical` and with neither `--proof` nor
+   `--union-proof`, answers `proven` — through the replay (why token `proven-mechanical`), or because
+   the ordinary check already reaches `proven`, the earlier review then already covering the head.
+   Only a covered merge is pushed. Any other answer leaves the branch untouched: the merge commit is
+   never pushed and the PR goes back to its builder, who brings the base in as before.
+4. Push the proved commit to the PR's branch by sha, plainly:
+   `git -C <checkout> push origin <commit>:refs/heads/<branch>`. Never force-push.
+5. Read the moved head as any moved head is read: item 6 of [Merging a
    stack](#merging-a-stack) for a layer, the *The checks ran on the final commit* row of
    `vet-receipt.md` for a single PR. Add `--mechanical` to the coverage check and to the carry
-   check, with neither `--proof` nor `--union-proof`; the pushed head must answer `proven` again.
+   check, with neither `--proof` nor `--union-proof`. The pushed head is covered only when the
+   head-coverage check, run with `--mechanical` and with neither `--proof` nor `--union-proof`,
+   answers `proven` — through the replay (why token `proven-mechanical`), or because the ordinary
+   check already reaches `proven`, the earlier review then already covering the head.
+
+When the result says `scratchRemoved: false`, the scratch worktree stays where it is: name its path
+in the send-back or the handback, and never delete it or its registration by hand.
 
 **When the merge proceeds.** Only inside the existing merge word, with the local merge proved
-before the push (step 4), CI green on the exact pushed head and an outcome of `READY`. Any answer
-other than `proven`, before or after the push, sends the PR back to its builder. The vet never clears a `judgement` on a merge the advisor made, a
-`conflict-fix` judgement included.
+before the push (step 3), CI green on the exact pushed head and an outcome of `READY`. The merge,
+before the push and after it, is covered only when the head-coverage check, run with `--mechanical`
+and with neither `--proof` nor `--union-proof`, answers `proven` — through the replay (why token
+`proven-mechanical`), or because the ordinary check already reaches `proven`, the earlier review then
+already covering the head. Any other answer sends the PR back to its builder. The vet never clears a
+`judgement` on a merge the advisor made, a `conflict-fix` judgement included.
 
 **A helper.** A helper runs the recipe under the three conditions of duty 6 in
 `skills/showrunner/SKILL.md`. It hands back the push, which is a gated step, and every refusal, and
