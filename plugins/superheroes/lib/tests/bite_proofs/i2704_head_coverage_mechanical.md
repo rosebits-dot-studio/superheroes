@@ -364,3 +364,53 @@ matched the fix commit byte for byte.
 ...                                                                      [100%]
 3 passed, 46 deselected in 21.91s
 ```
+
+## Review round 1 of PR 2709, second fix step: the tests now isolate E-m-consulted, E-m-declared and the replay loop
+
+**Provenance:** typed and run by the build session on 2026-12-21 in the layer-2 worktree, after the test-fix commit. Three
+guards were neutralized together by targeted text edits in `head_coverage.py`, one red run covered the three new tests, and
+each restore was the inverse edit; `git status --porcelain` was empty after the restore. The red and green command was
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py -q -p no:cacheprovider --tb=line -k "unreadable_diff_is_not_consulted or gits_own_conflicted_text or wrong_first_merge" -o addopts=""`.
+The capture drops the `warning: The UV_NATIVE_TLS ...` line and the failures banner, and cuts the dict reprs where pytest prints
+`...`; nothing is redacted.
+
+**Correction to E-m-consulted.** Its red above came only from the unusable-record and invalid-input assertions; the
+unreadable-diff case passed the `git=` test seam, which on its own answers `not-consulted`, so that case never reached the
+guard. The case is now its own test (`test_row_11_an_unreadable_diff_is_not_consulted_even_though_the_proof_could_run`): it
+breaks only the check's own review diff through the production runner, with no seam, on a merge the proof would otherwise
+prove. **Neutralization:** the guard's `in _UNION_UNREAD_WHY` became
+`in tuple(t for t in _UNION_UNREAD_WHY if t != WHY_DIFF_UNREADABLE)`.
+
+**Correction to E-m-declared.** Row 7 above puts `other.cfg` in both the tree diff and the conflict list, so it never showed
+the conflict list is read. The new case
+(`test_row_7_an_undeclared_conflict_committed_as_gits_own_conflicted_text_reads_undeclared`) commits git's own conflicted text
+for `other.cfg`, so the tree diff is empty for it and only the conflict list carries it. **Neutralization:** the path set
+`{*merged["conflicts"], *(name ...)}` became `{*(name ...)}`.
+
+**The replay loop visits every merge.** The two-merge case above reports the planned merges, which a replay of only the last
+merge would also report. The new case (`test_row_1_a_wrong_first_merge_is_not_reproduced_even_when_the_second_reproduces`)
+hand-makes a wrong first merge and resolves the second correctly. **Neutralization:** `for step in steps:` became
+`for step in steps[-1:]:`.
+
+**raw red** (all three neutralizations in place):
+```
+FFF                                                                      [100%]
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': 'ea3a030c417d1aaf413b762a858efed5cb15d79f', 'head': 'd4ca22623af87963516857932dc334f0e983e613', ...}
+    assert (True is False)
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '2e06d5fa88c694a240744b6de4a345929f9244db', 'head': '3d26754559056fe5bb739797da29a118e55fca74', ...}
+    assert (True is False)
+E   AssertionError: {'answer': 'proven', 'why': ["proven-mechanical: every commit after the certified commit is a merge of the base whose ...s)"], 'certified': '7ffba109a5c90d7477af716577a70859478342f8', 'head': '482c70892e7a74ae73b43f65af983cd1de849261', ...}
+    assert ['proven-mechanical'] == ['diff-unread...ical-ignored']
+FAILED .../test_head_coverage_mechanical_2704.py::test_row_1_a_wrong_first_merge_is_not_reproduced_even_when_the_second_reproduces
+FAILED .../test_head_coverage_mechanical_2704.py::test_row_7_an_undeclared_conflict_committed_as_gits_own_conflicted_text_reads_undeclared
+FAILED .../test_head_coverage_mechanical_2704.py::test_row_11_an_unreadable_diff_is_not_consulted_even_though_the_proof_could_run
+3 failed, 49 deselected in 15.43s
+```
+
+**restore:** the three inverse edits. **restore receipt:** `git status --porcelain` printed nothing.
+
+**raw green** (the same command, after the restore):
+```
+...                                                                      [100%]
+3 passed, 49 deselected in 7.57s
+```
