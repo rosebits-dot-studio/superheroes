@@ -48,7 +48,7 @@ SLUG = PC.MECHANICAL_FILES_SLUG
 PY = shlex.quote(sys.executable)
 IDENT = ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
 CORE_FACTS = {"verifyCommand": "npm test", "stackTags": ["node"], "threatModel": "single-user", "patterns": "- x: a.ts:1"}
-KEYS = {"answer", "why", "certified", "head", "base", "files", "reconstructed", "copies", "hunks", "commits"}
+KEYS = set(HC._result(None, None))
 
 SRC_FILE = "values.src"
 GEN_FILE = "values.gen"
@@ -244,6 +244,17 @@ def test_row_1_two_bring_currents_are_replayed_in_one_throwaway_worktree(tmp_pat
     assert s.repo.git("show", "%s:%s" % (second, LEDGER_FILE)) == "l0\nmain-line\nmain-line2\npr-line"
 
 
+def test_row_1_a_wrong_first_merge_is_not_reproduced_even_when_the_second_reproduces(tmp_path):
+    s = Scene(tmp_path, LEDGER_PR, LEDGER_MAIN, entries=(LEDGER,))
+    s.hand_merge({LEDGER_FILE: "l0\nmain-line\nWRONG\n"})
+    second_base = s.repo.main_commit(LEDGER_FILE, "l0\nmain-line\nmain-line2\n")
+    second = s.resolve(base=second_base)
+    s.base = second_base
+    assert s.repo.git("show", "%s:%s" % (second, LEDGER_FILE)) == "l0\nmain-line\nmain-line2\npr-line"
+    got = refused(s, second, "not-reproduced")
+    assert got["mechanical"]["differs"] == [LEDGER_FILE], got
+
+
 # --- row 2 (M4): an extra changed file outside the declared list -----------------------------------------------------------
 
 
@@ -338,6 +349,18 @@ def test_row_7_an_undeclared_conflicting_path_that_a_hand_resolution_settled_rea
     assert got["mechanical"]["undeclared"] == ["other.cfg"]
 
 
+def test_row_7_an_undeclared_conflict_committed_as_gits_own_conflicted_text_reads_undeclared(tmp_path):
+    s = Scene(tmp_path, {**GEN_PR, "other.cfg": "o-pr\n"}, {**GEN_MAIN, "other.cfg": "o-main\n"}, entries=(GENERATOR,))
+    merged = MC.merge_conflicts(R.production_git(s.repo.root), s.tip(), s.base)
+    assert merged is not None and "other.cfg" in merged["conflicts"], merged
+    conflicted = s.repo.git("cat-file", "blob", "%s:other.cfg" % merged["tree"]) + "\n"
+    assert "<<<<<<<" in conflicted, conflicted
+    head = s.hand_merge({GEN_FILE: GEN_RESOLVED, "other.cfg": conflicted})
+    assert s.repo.git("diff", "--name-only", merged["tree"], head, "--", "other.cfg") == ""
+    got = refused(s, head, "undeclared")
+    assert got["mechanical"]["undeclared"] == ["other.cfg"]
+
+
 # --- row 8 (M6): the declaration -----------------------------------------------------------------------------------------------
 
 
@@ -425,17 +448,28 @@ def test_row_11_an_unusable_record_is_not_consulted(tmp_path):
     assert s.check(head)["answer"] == "proven"
 
 
-def test_row_11_invalid_inputs_and_an_unreadable_diff_are_not_consulted(tmp_path):
+def test_row_11_invalid_inputs_are_not_consulted(tmp_path):
     s = both_scene(tmp_path)
-    head = s.resolve()
+    s.resolve()
     invalid = s.check("not-a-sha")
     assert tokens(invalid) == [HC.WHY_INPUT_INVALID, HC.WHY_MECHANICAL_IGNORED]
     assert invalid["mechanical"]["reason"] == "not-consulted"
-    real = R.production_git(s.repo.root)
-    broken = HC.check(s.repo.root, s.base, s.record, head, mechanical=True,
-                      git=lambda argv: (128, "") if argv[:1] == ["diff"] else real(argv))
-    assert tokens(broken) == [HC.WHY_DIFF_UNREADABLE, HC.WHY_MECHANICAL_IGNORED]
-    assert broken["mechanical"]["reason"] == "not-consulted"
+
+
+def _review_diff(argv):
+    """The check's own review diff: a ``git diff`` that is not one of the proof's path diffs."""
+    return argv[:1] == ["diff"] and argv[1:2] not in (["--name-only"], ["--cached"])
+
+
+def test_row_11_an_unreadable_diff_is_not_consulted_even_though_the_proof_could_run(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    assert s.check(head)["answer"] == "proven"
+    tampered(monkeypatch, _review_diff, 128, "")
+    broken = s.check(head)
+    assert broken["certified"] == s.x, broken
+    assert tokens(broken) == [HC.WHY_DIFF_UNREADABLE, HC.WHY_MECHANICAL_IGNORED], broken
+    assert broken["mechanical"]["reason"] == "not-consulted" and broken["answer"] != "proven", broken
 
 
 def test_row_11_the_git_test_seam_cannot_address_a_second_worktree_so_it_is_not_consulted(tmp_path):
