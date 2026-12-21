@@ -67,7 +67,9 @@ OUTCOME_REFUSED = "refused"
 
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # the state files git keeps while an operation is in progress; an empty status does not rule one out
-_OPERATION_MARKERS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+# (``sequencer`` holds a multi-commit cherry-pick or revert that is paused, even with no *_HEAD file left)
+_OPERATION_MARKERS = (
+    "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "rebase-merge", "rebase-apply")
 _OUTPUT_TAIL = 2000
 
 
@@ -176,9 +178,13 @@ def _kill_group(pgid):
 def _run_command(worktree, command, timeout):
     """``None`` when the command ran and exited 0, else the failure detail.
 
-    The command runs as the leader of its own process group, and the whole group is killed before this
-    returns, on every path: a generator's worker that outlives it (a timeout above all) can no longer write
-    into the checkout after the resolver has aborted the merge and returned."""
+    The command runs as the leader of its own process group. It has finished when the leader has exited AND
+    its captured output has closed, so a worker that still holds the output is waited for within the same
+    budget, never cut short. A group still running when the budget runs out (a hung leader, or a worker still
+    holding the output) is killed before this returns, and so is the group when the wait is interrupted (a
+    Ctrl-C above all), and so is any member that let go of the output and kept running after a finished
+    recipe: a recipe can never write into the checkout after the resolver has gone on. Only the standard
+    ``Popen.wait`` is used, so the wait behaves the same on every platform."""
     try:
         argv = shlex.split(command)
         if not argv:
@@ -191,24 +197,40 @@ def _run_command(worktree, command, timeout):
     reader = threading.Thread(target=lambda: chunks.append(proc.stdout.read()), daemon=True)
     reader.start()
     deadline = time.monotonic() + timeout
-    timed_out = False
-    # wait for the leader to exit WITHOUT reaping it (WNOWAIT): while it is unreaped its pid, which is the
-    # group id, cannot be handed to another process, so the group kill below reaches only this command's group
-    while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
-        if time.monotonic() >= deadline:
-            timed_out = True
-            break
-        time.sleep(0.05)
-    # axis: E-res-timeout-group the command's whole process group is killed before the resolver goes on, so a worker cannot write after it returns — see bite-proof record i2704_mechanical_conflict
-    _kill_group(proc.pid)
-    proc.wait()
-    reader.join(5)
-    output = (chunks[0] if chunks else b"") or b""
-    if timed_out:
-        return "%s: timed out after %s seconds\n%s" % (command, timeout, _tail(output.decode("utf-8", "replace")))
+
+    def output():
+        return _tail(((chunks[0] if chunks else b"") or b"").decode("utf-8", "replace"))
+
+    def stop():
+        # the group id is the leader's pid; it is reserved while the leader is unreaped or any member of the
+        # group is alive (a reader still open means a member still holds the pipe), so the kill reaches only
+        # this command's group
+        _kill_group(proc.pid)
+        proc.wait()
+        reader.join(5)
+
+    try:
+        try:
+            proc.wait(timeout=max(deadline - time.monotonic(), 0))
+        except subprocess.TimeoutExpired:
+            # axis: E-res-timeout-group a group still running when the budget runs out is killed before the resolver goes on, so a worker cannot write after it returns — see bite-proof record i2704_mechanical_conflict
+            stop()
+            return "%s: timed out after %s seconds\n%s" % (command, timeout, output())
+        reader.join(max(deadline - time.monotonic(), 0))
+        if reader.is_alive():
+            stop()
+            return "%s: timed out after %s seconds with a process still holding its output\n%s" % (
+                command, timeout, output())
+        # the recipe is finished (leader exited, output closed); a member that let go of the output and is
+        # still running is not part of the result, so it is stopped before the resolver stages the files
+        _kill_group(proc.pid)
+    except BaseException:
+        # axis: E-res-interrupt an interrupted wait (Ctrl-C) stops the command's group before the interruption goes on — see bite-proof record i2704_mechanical_conflict
+        stop()
+        raise
     # axis: E-res-cmdfail a command that exits non-zero refuses, whatever it wrote — see bite-proof record i2704_mechanical_conflict
     if proc.returncode != 0:
-        return "%s: exit %s\n%s" % (command, proc.returncode, _tail(output.decode("utf-8", "replace")))
+        return "%s: exit %s\n%s" % (command, proc.returncode, output())
     return None
 
 

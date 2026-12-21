@@ -14,6 +14,7 @@ Bite-proof record: i2704_mechanical_conflict
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -622,12 +623,17 @@ def test_an_undeclared_submodule_pointer_is_refused_even_when_local_config_hides
     assert git(world.root, "rev-parse", "HEAD") == world.head
 
 
-@pytest.mark.parametrize("marker", ["CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge"])
+@pytest.mark.parametrize("marker", ["CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "rebase-merge"])
 def test_another_git_operation_in_progress_refuses_and_is_left_alone(tmp_path, marker):
     world = gen_world(tmp_path)
     world.declare([GENERATOR])
     path = os.path.join(world.root, git(world.root, "rev-parse", "--git-path", marker))
-    if marker == "rebase-merge":
+    if marker == "sequencer":
+        # a paused multi-commit cherry-pick keeps only its sequence: no *_HEAD file, an empty status
+        os.makedirs(path)
+        with open(os.path.join(path, "todo"), "w", encoding="utf-8") as fh:
+            fh.write("pick %s next\n" % world.base)
+    elif marker == "rebase-merge":
         os.makedirs(path)
     else:
         with open(path, "w", encoding="utf-8") as fh:
@@ -646,8 +652,14 @@ WAITS_ON_WORKER = (
 )
 LEAVES_WORKER = GEN_SCRIPT + (
     "import subprocess, sys\n"
-    "subprocess.Popen([sys.executable, 'tools/late.py', '1.5'])\n"
+    "subprocess.Popen([sys.executable, 'tools/late.py', '1.5'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
 )
+# the launcher exits 0 at once; the worker it starts keeps the captured output and writes the resolution later
+DELEGATES = (
+    "import subprocess, sys\n"
+    "subprocess.Popen([sys.executable, 'tools/worker.py'])\n"
+)
+DELEGATED_WORKER = "import time\ntime.sleep(1)\n" + GEN_SCRIPT
 
 
 def test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns(tmp_path):
@@ -669,6 +681,55 @@ def test_a_command_that_exits_leaves_no_worker_that_writes_after_the_commit(tmp_
     time.sleep(2.5)
     assert not os.path.exists(os.path.join(world.root, "late.txt"))
     assert world.status() == ""
+
+
+def test_a_worker_that_holds_the_output_finishes_the_resolution_after_its_launcher_exits(tmp_path):
+    world = gen_world(tmp_path, extra={"tools/delegates.py": DELEGATES, "tools/worker.py": DELEGATED_WORKER})
+    world.declare([entry(command="%s tools/delegates.py" % PY)])
+    got = world.resolve(timeout=30)
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+    # the worker's own output is committed, never the conflicted text the path was seeded with
+    assert git(world.root, "show", "HEAD:gen.txt") + "\n" == "first=a-pr last=g-main\n"
+
+
+def test_a_worker_still_holding_the_output_at_the_deadline_refuses_and_is_stopped(tmp_path):
+    holds = "import subprocess, sys\nsubprocess.Popen([sys.executable, 'tools/late.py', '3'])\n"
+    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/holds.py": holds})
+    world.declare([entry(command="%s tools/holds.py" % PY)])
+    got = world.resolve(timeout=1)
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holding its output" in got["detail"], got
+    assert got["aborted"] is True
+    time.sleep(3.5)
+    assert not os.path.exists(os.path.join(world.root, "late.txt"))
+    assert world.status() == ""
+
+
+def test_the_recipe_wait_needs_no_platform_specific_wait_call(tmp_path, monkeypatch):
+    # macOS has no os.waitid; the runner waits through Popen alone, so a missing waitid changes nothing
+    monkeypatch.delattr(os, "waitid", raising=False)
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
+@pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs an interval timer to interrupt the wait")
+def test_an_interrupted_wait_stops_the_command_before_the_interruption_goes_on(tmp_path):
+    world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER})
+
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.5)
+        with pytest.raises(KeyboardInterrupt):
+            MC._run_command(world.root, "%s tools/late.py 2" % PY, 30)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+    time.sleep(2.5)
+    assert not os.path.exists(os.path.join(world.root, "late.txt"))
 
 
 def test_the_failed_commands_detail_keeps_only_the_last_2000_characters_of_its_output(tmp_path):
