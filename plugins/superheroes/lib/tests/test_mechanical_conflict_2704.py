@@ -1183,17 +1183,27 @@ def test_group_survivors_trusts_a_listing_only_when_it_holds_the_leader(monkeypa
     assert MC._group_survivors(10, 10) is None
 
 
-def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader_or_a_zombie(tmp_path):
+def test_the_leftover_check_lists_a_live_member_of_the_group_and_not_the_leader(tmp_path):
     if not proc_is_ours():
         pytest.skip(FOREIGN_PROC)
-    proc =subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    # the leader starts its own member, so the member inherits the leader's group (setpgid refuses a
+    # move into a group of another session, so the test cannot place a member there itself)
+    leader = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(30)\"])\n"
+        "print(child.pid, flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", leader], start_new_session=True, stdout=subprocess.PIPE, text=True)
     try:
-        assert MC._group_survivors(proc.pid, proc.pid + 1) == [proc.pid]
-        assert MC._group_survivors(proc.pid, proc.pid) == []
+        member_pid = int(proc.stdout.readline())
+        assert MC._group_survivors(proc.pid, proc.pid) == [member_pid]
         assert MC._group_survivors(proc.pid + 100000, proc.pid) == []
     finally:
         os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
+        proc.stdout.close()
 
 
 def test_fix_row_9_the_callers_checkout_is_never_touched_and_a_file_there_the_merge_writes_does_not_refuse(tmp_path):
