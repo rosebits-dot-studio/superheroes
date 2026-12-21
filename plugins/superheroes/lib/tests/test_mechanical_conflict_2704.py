@@ -16,6 +16,7 @@ import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -269,38 +270,43 @@ def test_row_2_a_stored_entry_with_a_bad_rule_reads_declaration_malformed(tmp_pa
     assert got["detail"] == PC.REASON_MECHANICAL_RULE
 
 
-def test_row_2_a_refused_read_reads_declaration_unreadable(tmp_path, monkeypatch):
-    monkeypatch.setattr(PC, "get_item", lambda *a, **k: {"action": "refused", "reason": "unknown-slug"})
-    got = MC.read_entries(str(tmp_path))
-    assert got == {"entries": [], "reason": "declaration-unreadable", "detail": "unknown-slug"}
+def test_row_2_a_stored_null_reads_declaration_malformed_not_none_declared(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    # the writer drops a None value, so a sentinel is written and turned into a stored JSON null
+    assert CM.write_project_config_item(world.decl, SLUG, "null-sentinel-2704")["action"] == "written"
+    path = Path(CM.core_path(world.decl, persist_backfill=False))
+    text = path.read_text(encoding="utf-8")
+    assert text.count('"null-sentinel-2704"') == 1
+    path.write_text(text.replace('"null-sentinel-2704"', "null"), encoding="utf-8")
+    assert CM.read_project_config_value(world.decl, SLUG) == {
+        "present": True, "value": None, "reason": None, "detail": None, "behind": False}
+    got = MC.read_entries(world.decl)
+    assert got["entries"] == [] and got["reason"] == "declaration-malformed", got
+    assert got["detail"] == PC.REASON_MECHANICAL_NOT_A_LIST
+
+
+def test_row_2_a_duplicate_key_reads_declaration_unreadable_never_the_last_recipe(tmp_path):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    path = Path(CM.core_path(world.decl, persist_backfill=False))
+    text = path.read_text(encoding="utf-8")
+    second = '"mechanicalFiles": %s,\n    "mechanicalFiles":' % json.dumps([LEDGER])
+    assert text.count('"mechanicalFiles":') == 1
+    path.write_text(text.replace('"mechanicalFiles":', second, 1), encoding="utf-8")
+    got = MC.read_entries(world.decl)
+    assert got["entries"] == [] and got["reason"] == "declaration-unreadable", got
+    assert "duplicate-core-key" in got["detail"]
 
 
 def test_row_2_a_read_that_raises_reads_declaration_unreadable(tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("store gone")
 
-    monkeypatch.setattr(PC, "get_item", boom)
+    monkeypatch.setattr(CM, "read_project_config_value", boom)
     got = MC.read_entries(str(tmp_path))
     assert got["entries"] == [] and got["reason"] == "declaration-unreadable"
     assert "RuntimeError" in got["detail"] and "store gone" in got["detail"]
-
-
-def test_row_2_a_malformed_flag_reads_declaration_malformed_even_for_a_valid_looking_raw(tmp_path, monkeypatch):
-    monkeypatch.setattr(PC, "get_item", lambda *a, **k: {"raw": [GENERATOR], "malformed": True})
-    got = MC.read_entries(str(tmp_path))
-    assert got["entries"] == [] and got["reason"] == "declaration-malformed"
-
-
-def test_row_2_the_read_asks_for_no_backfill_write(tmp_path, monkeypatch):
-    seen = {}
-
-    def spy(cwd, slug, root=None, *, persist_backfill=True):
-        seen["persist_backfill"] = persist_backfill
-        return {"raw": None, "malformed": False}
-
-    monkeypatch.setattr(PC, "get_item", spy)
-    MC.read_entries(str(tmp_path))
-    assert seen == {"persist_backfill": False}
 
 
 # --- row 3: match and plan -----------------------------------------------------------------------------------------

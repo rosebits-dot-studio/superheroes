@@ -34,6 +34,7 @@ _LIB_DIR = os.path.dirname(os.path.abspath(__file__))
 if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
+import core_md  # noqa: E402
 import project_config  # noqa: E402
 import returning_review  # noqa: E402
 
@@ -67,23 +68,29 @@ _OUTPUT_TAIL = 2000
 
 def read_entries(cwd, root=None):
     """The declared mechanical files as ``{"entries", "reason", "detail"}``. Never raises, never writes.
-    ``none-declared`` (nothing stored, or ``[]``), ``declaration-malformed`` (a stored value item 24 refuses)
-    and ``declaration-unreadable`` (the read refused or failed) all carry no entries."""
+    ``none-declared`` (no core calibration, the key absent, or ``[]``), ``declaration-malformed`` (a stored
+    value item 24 refuses, a stored null included) and ``declaration-unreadable`` (a core.md that cannot be
+    parsed, names a key twice, or a read that failed) all carry no entries."""
     def answer(entries, reason=None, detail=None):
         return {"entries": entries, "reason": reason, "detail": detail}
 
     try:
-        got = project_config.get_item(
-            cwd, project_config.MECHANICAL_FILES_SLUG, root, persist_backfill=False)
-        if got.get("action") == "refused":
-            return answer([], REASON_DECLARATION_UNREADABLE, got.get("reason"))
-        raw = got["raw"]
-        item = project_config._item_by_slug(project_config.MECHANICAL_FILES_SLUG)
-        invalid = project_config.validate_item_value(item, raw) if raw is not None else None
-        if got.get("malformed") or invalid is not None:
-            return answer([], REASON_DECLARATION_MALFORMED, invalid or project_config.REASON_MALFORMED_VALUE)
-        if raw is None or raw == []:
+        # the strict reader, never the display read: a core.md that cannot be parsed, or that names
+        # the key twice, reads unreadable here instead of an unset row, and a stored null is present
+        got = core_md.read_project_config_value(cwd, project_config.MECHANICAL_FILES_SLUG, root)
+        if got["reason"] == core_md.PROJECT_CONFIG_REASON_CORE_ABSENT:
             return answer([], REASON_NONE_DECLARED)
+        if got["reason"] is not None:
+            return answer([], REASON_DECLARATION_UNREADABLE, got["detail"] or got["reason"])
+        if not got["present"]:
+            return answer([], REASON_NONE_DECLARED)
+        raw = got["value"]
+        if raw == []:
+            return answer([], REASON_NONE_DECLARED)
+        item = project_config._item_by_slug(project_config.MECHANICAL_FILES_SLUG)
+        invalid = project_config.validate_item_value(item, raw)
+        if invalid is not None:
+            return answer([], REASON_DECLARATION_MALFORMED, invalid)
         return answer([dict(entry) for entry in raw])
     except Exception as exc:
         return answer([], REASON_DECLARATION_UNREADABLE, "%s: %s" % (type(exc).__name__, exc))
