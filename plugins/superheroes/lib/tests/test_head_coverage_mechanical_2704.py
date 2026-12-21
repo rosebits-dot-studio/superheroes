@@ -599,3 +599,64 @@ def test_the_mechanical_names_are_exported():
                                      "not-a-bring-current", "undeclared", "git-failed", "command-failed", "head-moved",
                                      "not-reproduced")
     assert HC.MECHANICAL_TIMEOUT == 600
+
+
+# --- review round 1 of PR 2709: gitlinks, ignored caches, scoped cleanup, shared tokens -------------------------------------------
+
+CACHE_SCRIPT = ("import os\nif os.path.exists('gen.cache'):\n\ttext = open('gen.cache').read()\nelse:\n"
+                "\tlines = open('values.src').read().splitlines()\n\ttext = 'first=%s last=%s\\n' % (lines[0], lines[-1])\n"
+                "\topen('gen.cache', 'w').write(text)\nopen('values.gen', 'w').write(text)\n")
+CACHED = {"pattern": GEN_FILE, "rule": "generator", "command": "%s tools/cache.py" % PY}
+
+
+def test_the_shared_reason_tokens_are_the_resolvers_own():
+    for token in (MC.REASON_NONE_DECLARED, MC.REASON_DECLARATION_MALFORMED, MC.REASON_DECLARATION_UNREADABLE,
+                  MC.REASON_GIT_FAILED, MC.REASON_COMMAND_FAILED):
+        assert token in HC.MECHANICAL_REASONS, token
+
+
+def test_an_undeclared_gitlink_hidden_by_ignore_submodules_reads_undeclared(tmp_path):
+    s = gen_scene(tmp_path)
+    s.start_merge()
+    s.repo.write(GEN_FILE, GEN_RESOLVED)
+    s.repo.git("add", GEN_FILE)
+    s.repo.git("update-index", "--add", "--cacheinfo", "160000,%s,vendor/dep" % s.fork)
+    s.repo.git("commit", "-q", "-m", "merge main")
+    head = s.tip()
+    s.repo.git("config", "diff.ignoreSubmodules", "all")
+    got = s.check(head)
+    assert got["answer"] != "proven", got
+    assert got["mechanical"]["used"] is False and got["mechanical"]["reason"] == "undeclared", got
+    assert got["mechanical"]["undeclared"] == ["vendor/dep"], got
+
+
+def test_an_ignored_cache_one_replay_wrote_never_feeds_the_next(tmp_path):
+    s = gen_scene(tmp_path, entries=(CACHED,), fork={"tools/cache.py": CACHE_SCRIPT, ".gitignore": "gen.cache\n"})
+    cache = os.path.join(s.repo.root, "gen.cache")
+    first = s.resolve()
+    os.remove(cache)
+    s.repo.git("checkout", "-q", "main")
+    s.repo.write(SRC_FILE, SRC.replace("g\n", "g-main2\n"))
+    s.repo.write(GEN_FILE, "first=a last=g-main2\n")
+    second_base = s.repo.commit("base moves again")
+    s.repo.git("checkout", "-q", "pr")
+    second = s.resolve(base=second_base)
+    os.remove(cache)
+    s.base = second_base
+    assert s.repo.git("show", "%s:%s" % (second, GEN_FILE)) == "first=a-pr last=g-main2"
+    got = s.check(second)
+    assert got["answer"] == "proven" and tokens(got) == [HC.WHY_PROVEN_MECHANICAL], got
+    assert got["mechanical"]["merges"] == [first, second], got
+
+
+def test_a_failed_removal_never_prunes_another_worktrees_registration(tmp_path, monkeypatch):
+    s = both_scene(tmp_path)
+    head = s.resolve()
+    other = os.path.join(str(tmp_path), "other-worktree")
+    s.repo.git("worktree", "add", "--detach", other, head)
+    os.rename(other, other + ".moved")
+    tampered(monkeypatch, lambda a: a[:2] == ["worktree", "remove"], 128, "")
+    got = s.check(head)
+    assert got["answer"] == "proven" and got["mechanical"]["used"] is True, got
+    assert any(line.endswith("other-worktree") for line in s.worktrees()), s.worktrees()
+    assert len(s.worktrees()) == 2, s.worktrees()
