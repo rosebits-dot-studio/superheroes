@@ -83,9 +83,13 @@ FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test
 FAILED plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py::test_row_11_invalid_inputs_and_an_unreadable_diff_are_not_consulted
 2 failed, 43 deselected in 3.11s
 ```
-On the axis: both tests are red on the reason word. With the guard off the proof is entered with no certified commit, git
-cannot read `rev-list ... --not None`, and `git-failed` holds the answer unchanged; so the *answer* is held by that failure, and
-the guard's own claim (the reason, and that the proof is never consulted) is what goes red.
+On the axis: both tests are red on the reason word, by two different paths (wording corrected in review round 2 of PR 2709).
+At line 424 (an unusable record) the proof is entered with no certified commit, git cannot read `rev-list ... --not None`,
+and `git-failed` holds the answer unchanged. At line 433 (an invalid head) `_check` has already built its result from the
+record, so the certified commit is kept; the proof is entered with the invalid head, and git fails on that head instead.
+In both, the *answer* is held by the git failure, and the guard's own claim (the reason, and that the proof is never
+consulted) is what goes red. The red at line 433 stops that test before its unreadable-diff arm runs, so this run does not
+show the unreadable-diff arm biting; the isolated unreadable-diff test recorded further down in this file does.
 
 **restore:** the inverse edit. **restore receipt**, quoted back: `    if got["certified"] is None or any(_token_of(line) in _UNION_UNREAD_WHY for line in got["why"]):`
 (line 1030). **raw green:** the single green above.
