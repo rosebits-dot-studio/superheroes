@@ -66,6 +66,8 @@ OUTCOME_COMMITTED = "committed"
 OUTCOME_REFUSED = "refused"
 
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
+# the state files git keeps while an operation is in progress; an empty status does not rule one out
+_OPERATION_MARKERS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 _OUTPUT_TAIL = 2000
 
 
@@ -258,7 +260,7 @@ def _ignored_in_the_way(run, worktree, head, base):
     not track them, sorted, or None when git cannot answer. ``status --porcelain`` never lists an ignored file, so
     after an empty status anything untracked at a path the base side brings in is an ignored local file git's merge
     would overwrite without asking: one at the incoming path itself, or a file where the path needs a directory."""
-    code, text = run(["diff", "--name-only", "-z", "--no-renames", head, base])
+    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", head, base])
     if code != 0:
         return None
     incoming = _lines(text)
@@ -306,7 +308,14 @@ def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
     code, text = run(["rev-parse", "HEAD"])
     if code != 0 or text.strip() != head:
         return refuse(REASON_WORKTREE_NOT_PRISTINE, "HEAD is not %s (rev-parse exit %s)" % (head, code))
-    code, text = run(["status", "--porcelain", "--untracked-files=all"])
+    # axis: E-res-operation a merge, cherry-pick, revert or rebase already in progress refuses, so the resolver never aborts an operation it did not start — see bite-proof record i2704_mechanical_conflict
+    for marker in _OPERATION_MARKERS:
+        code, text = run(["rev-parse", "--git-path", marker])
+        if code != 0:
+            return refuse(REASON_GIT_FAILED, "rev-parse --git-path %s exited %s" % (marker, code))
+        if os.path.lexists(os.path.join(worktree, text.strip())):
+            return refuse(REASON_WORKTREE_NOT_PRISTINE, "a git operation is already in progress (%s)" % marker)
+    code, text = run(["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])
     if code != 0 or text != "":
         return refuse(REASON_WORKTREE_NOT_PRISTINE, "git status is not empty (exit %s)" % code)
     in_the_way = _ignored_in_the_way(run, worktree, head, base)
@@ -350,7 +359,7 @@ def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
         return abort(REASON_CONFLICTS_DIFFER, "the merge did not conflict, though merge-tree said it would")
     if code != 1:
         return abort(REASON_GIT_FAILED, "merge exited %s" % code)
-    code, text = run(["diff", "--name-only", "--diff-filter=U", "-z"])
+    code, text = run(["diff", "--name-only", "--diff-filter=U", "-z", "--ignore-submodules=none"])
     if code != 0:
         return abort(REASON_GIT_FAILED, "diff of the unmerged paths exited %s" % code)
     if _lines(text) != conflicts:
@@ -368,7 +377,8 @@ def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
     staged = text.strip()
     if code != 0 or not returning_review._is_sha(staged):
         return abort(REASON_UNRESOLVED, "a path is still unmerged (write-tree exited %s)" % code)
-    code, text = run(["diff", "--name-only", "-z", "--no-renames", tree, staged])
+    # axis: E-res-submodules the path inventories pin submodule visibility, so a local ignore setting cannot hide an undeclared pointer change — see bite-proof record i2704_mechanical_conflict
+    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", tree, staged])
     if code != 0:
         return abort(REASON_GIT_FAILED, "diff of the staged tree exited %s" % code)
     changed = _lines(text)

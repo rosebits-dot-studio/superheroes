@@ -329,6 +329,54 @@ touch) stays green, as it should.
 **restore:** the inverse edit. **restore receipt**, quoted back: `    if in_the_way:`. Green after the restore, the same command:
 `3 passed in 2.72s`.
 
+## E-res-operation and E-res-submodules: an operation in progress refuses; the staged-tree check sees submodules
+
+**Provenance:** added by the build session on 2026-12-21 for review findings v7, v28 and v1 of PR 2708 round 1 (second fix
+batch), in the layer-1 worktree. One run carried both neutralizations, and each red set is the tests of one element. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_preexisting_merge_2704.py
+plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -n auto --tb=line -k "existing_merge or in_progress or submodule"`.
+
+**guarded elements:** (E-res-operation) `resolve`, the `_OPERATION_MARKERS` loop's `if os.path.lexists(...)` refusal; **axis:** a
+merge, cherry-pick, revert or rebase already in progress refuses `worktree-not-pristine` with `aborted` false and the operation
+left in place. (E-res-submodules) the staged-tree `diff`'s `--ignore-submodules=none`; **axis:** with `diff.ignoreSubmodules=all`
+a recipe's undeclared submodule pointer change still refuses `undeclared-changes`.
+
+**neutralizations:** `if os.path.lexists(os.path.join(worktree, text.strip())):` became
+`if False and os.path.lexists(os.path.join(worktree, text.strip())):  # NEUTRALIZED`; and the staged-tree diff's
+`"--ignore-submodules=none", ` argument was removed (marked `# NEUTRALIZED`).
+
+**raw red** (the `[gw…] linux` lines and the banner dropped):
+```
+FFFFF                                                                    [100%]
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128', ...}
+    assert False
+     +  where False = merge_in_progress()
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_preexisting_merge_2704.py:15: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128', ...}
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128 (merge --abort exited 128)', ...}
+    assert ('git-failed' == 'worktree-not-pristine'
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:627: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'git-failed', 'detail': 'merge exited 128 (merge --abort exited 128)', ...}
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'undeclared-changes')
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:610: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'worktree-not-pristine')
+/home/user/superheroes/.claude/worktrees/b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:627: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+(the same two lines again for the third operation case)
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_preexisting_merge_2704.py::test_resolve_leaves_an_existing_merge_with_empty_status_alone
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_another_git_operation_in_progress_refuses_and_is_left_alone[CHERRY_PICK_HEAD]
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_an_undeclared_submodule_pointer_is_refused_even_when_local_config_hides_submodules
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_another_git_operation_in_progress_refuses_and_is_left_alone[REVERT_HEAD]
+FAILED ../b2704-l1/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_another_git_operation_in_progress_refuses_and_is_left_alone[rebase-merge]
+5 failed in 1.91s
+```
+With the operation check off, the owner's pending merge was aborted, and a cherry-pick or revert in progress was committed over;
+with the submodule flag off, the undeclared pointer was committed.
+
+**restore:** the inverse edits. **restore receipts**, quoted back:
+`        if os.path.lexists(os.path.join(worktree, text.strip())):` and
+`    code, text = run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", tree, staged])`. Green after the
+restore, the same command: `5 passed in 1.53s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new

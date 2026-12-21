@@ -595,6 +595,40 @@ def test_an_ignored_file_the_base_does_not_touch_does_not_block_the_resolution(t
     assert world.read("scratch.tmp") == "keep me\n"
 
 
+GITLINK_SCRIPT = GEN_SCRIPT + (
+    "import os, subprocess, sys\n"
+    "os.makedirs('sub', exist_ok=True)\n"
+    "subprocess.run(['git', 'update-index', '--add', '--cacheinfo', '160000,%s,sub' % sys.argv[1]], check=True)\n"
+)
+
+
+def test_an_undeclared_submodule_pointer_is_refused_even_when_local_config_hides_submodules(tmp_path):
+    world = gen_world(tmp_path, extra={"tools/gitlink.py": GITLINK_SCRIPT})
+    git(world.root, "config", "diff.ignoreSubmodules", "all")
+    world.declare([entry(command="%s tools/gitlink.py %s" % (PY, world.base))])
+    got = world.resolve()
+    assert got["reason"] == "undeclared-changes" and got["undeclared"] == ["sub"], got
+    assert got["aborted"] is True and not world.merge_in_progress()
+    assert git(world.root, "rev-parse", "HEAD") == world.head
+
+
+@pytest.mark.parametrize("marker", ["CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge"])
+def test_another_git_operation_in_progress_refuses_and_is_left_alone(tmp_path, marker):
+    world = gen_world(tmp_path)
+    world.declare([GENERATOR])
+    path = os.path.join(world.root, git(world.root, "rev-parse", "--git-path", marker))
+    if marker == "rebase-merge":
+        os.makedirs(path)
+    else:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(world.base + "\n")
+    run, calls = world.recording()
+    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
+    assert got["reason"] == "worktree-not-pristine" and marker in got["detail"], got
+    assert got["aborted"] is False and not merge_started(calls)
+    assert os.path.lexists(path)
+
+
 LATE_WORKER = "import sys, time\ntime.sleep(float(sys.argv[1]))\nopen('late.txt', 'w').write('late\\n')\n"
 WAITS_ON_WORKER = (
     "import subprocess, sys\n"
