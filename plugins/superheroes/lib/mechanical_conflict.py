@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Mechanical files: bring a pull request current when every conflicting file is one a machine reproduces.
+
+A project declares, in calibration item 24 (``mechanicalFiles``), the files whose correct content a
+command reproduces: each entry is ``{"pattern", "rule", "command"}``. ``pattern`` is an ``fnmatch`` glob over
+repo-relative paths (a star crosses a slash, as in the size-exclude globs). ``rule`` is ``generator`` (the
+file is rewritten from its sources, so the command starts from git's own conflicted automatic merge of it)
+or ``ledger`` (the file is an append-only record, so the command starts from the base's version and adds
+this pull request's lines). ``command`` is one line, split with ``shlex.split`` and run without a shell.
+
+The resolver (``resolve``) merges the base into a pristine checkout of the pull request head and commits one
+merge commit, only when every file that conflicts matches a declared entry. One undeclared conflicting file
+refuses the whole resolution before the merge starts. After the commands run, the staged tree may differ
+from git's own automatic merge tree only in declared paths; anything else, a failed or timed-out command or
+a path still unmerged refuses, aborts the merge and commits nothing. It never pushes and never runs a shell.
+
+CLI (each prints one JSON object; exit 0 committed / entries, 1 refused, 2 usage error)::
+
+    mechanical_conflict.py resolve --worktree DIR --head SHA --base SHA --declarations-from DIR [--timeout S]
+    mechanical_conflict.py entries --cwd DIR
+
+Stdlib and sibling lib modules only.
+"""
+import argparse
+import fnmatch
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+_LIB_DIR = os.path.dirname(os.path.abspath(__file__))
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
+
+import project_config  # noqa: E402
+import returning_review  # noqa: E402
+
+RULE_GENERATOR = "generator"
+RULE_LEDGER = "ledger"
+RULES = (RULE_GENERATOR, RULE_LEDGER)
+
+REASON_NONE_DECLARED = "none-declared"
+REASON_DECLARATION_MALFORMED = "declaration-malformed"
+REASON_DECLARATION_UNREADABLE = "declaration-unreadable"
+REASON_UNDECLARED_FILES = "undeclared-files"
+REASON_WORKTREE_NOT_PRISTINE = "worktree-not-pristine"
+REASON_NO_CONFLICT = "no-conflict"
+REASON_GIT_FAILED = "git-failed"
+REASON_CONFLICTS_DIFFER = "conflicts-differ"
+REASON_COMMAND_FAILED = "command-failed"
+REASON_UNDECLARED_CHANGES = "undeclared-changes"
+REASON_UNRESOLVED = "unresolved"
+REASONS = (
+    REASON_NONE_DECLARED, REASON_DECLARATION_MALFORMED, REASON_DECLARATION_UNREADABLE,
+    REASON_UNDECLARED_FILES, REASON_WORKTREE_NOT_PRISTINE, REASON_NO_CONFLICT, REASON_GIT_FAILED,
+    REASON_CONFLICTS_DIFFER, REASON_COMMAND_FAILED, REASON_UNDECLARED_CHANGES, REASON_UNRESOLVED,
+)
+
+OUTCOME_COMMITTED = "committed"
+OUTCOME_REFUSED = "refused"
+
+_FULL_SHA = re.compile(r"[0-9a-f]{40}")
+_OUTPUT_TAIL = 2000
+
+
+def read_entries(cwd, root=None):
+    """The declared mechanical files as ``{"entries", "reason", "detail"}``. Never raises, never writes.
+    ``none-declared`` (nothing stored, or ``[]``), ``declaration-malformed`` (a stored value item 24 refuses)
+    and ``declaration-unreadable`` (the read refused or failed) all carry no entries."""
+    def answer(entries, reason=None, detail=None):
+        return {"entries": entries, "reason": reason, "detail": detail}
+
+    try:
+        got = project_config.get_item(
+            cwd, project_config.MECHANICAL_FILES_SLUG, root, persist_backfill=False)
+        if got.get("action") == "refused":
+            return answer([], REASON_DECLARATION_UNREADABLE, got.get("reason"))
+        raw = got["raw"]
+        item = project_config._item_by_slug(project_config.MECHANICAL_FILES_SLUG)
+        invalid = project_config.validate_item_value(item, raw) if raw is not None else None
+        if got.get("malformed") or invalid is not None:
+            return answer([], REASON_DECLARATION_MALFORMED, invalid or project_config.REASON_MALFORMED_VALUE)
+        if raw is None or raw == []:
+            return answer([], REASON_NONE_DECLARED)
+        return answer([dict(entry) for entry in raw])
+    except Exception as exc:
+        return answer([], REASON_DECLARATION_UNREADABLE, "%s: %s" % (type(exc).__name__, exc))
+
+
+def _match_index(path, entries):
+    normalized = path.replace("\\", "/")
+    for index, entry in enumerate(entries):
+        if fnmatch.fnmatchcase(normalized, entry["pattern"]):
+            return index
+    return None
+
+
+def match(path, entries):
+    """The first entry whose pattern matches the repo-relative ``path``, else None."""
+    index = _match_index(path, entries)
+    return None if index is None else entries[index]
+
+
+def plan(paths, entries):
+    """Whether every path in ``paths`` is declared: ``{"ok", "reason", "undeclared", "entries"}``, where
+    ``entries`` are the distinct matched entries in declaration order."""
+    undeclared = set()
+    used = set()
+    for path in paths:
+        index = _match_index(path, entries)
+        if index is None:
+            undeclared.add(path)
+        else:
+            used.add(index)
+    # axis: E-plan-all one undeclared path refuses the whole plan, whatever else is declared — see bite-proof record i2704_mechanical_conflict
+    ok = not undeclared
+    return {
+        "ok": ok,
+        "reason": None if ok else REASON_UNDECLARED_FILES,
+        "undeclared": sorted(undeclared),
+        "entries": [dict(entries[i]) for i in sorted(used)],
+    }
+
+
+def merge_conflicts(run, ours, theirs):
+    """``{"tree", "conflicts"}`` of git's automatic merge of ``theirs`` into ``ours`` (``merge-tree``), or None
+    when git cannot answer (an exit other than 0 and 1, a malformed tree id, or a conflicted merge that names no
+    path)."""
+    code, text = run(["merge-tree", "--write-tree", "--name-only", "-z", ours, theirs])
+    if code not in (0, 1):
+        return None
+    fields = text.split("\0")
+    tree = fields[0].strip()
+    if not returning_review._is_sha(tree):
+        return None
+    conflicts = set()
+    for name in fields[1:]:
+        if name == "":
+            break
+        conflicts.add(name)
+    if code == 1 and not conflicts:
+        return None
+    return {"tree": tree, "conflicts": sorted(conflicts)}
+
+
+def _tail(text):
+    return text[-_OUTPUT_TAIL:]
+
+
+def _unsafe_path(path):
+    return os.path.isabs(path) or ".." in path.replace("\\", "/").split("/")
+
+
+def _run_command(worktree, command, timeout):
+    """``None`` when the command ran and exited 0, else the failure detail."""
+    try:
+        argv = shlex.split(command)
+        if not argv:
+            return "%s: no command" % command
+        proc = subprocess.run(
+            argv, cwd=worktree, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired as exc:
+        partial = exc.output.decode("utf-8", "replace") if isinstance(exc.output, bytes) else (exc.output or "")
+        return "%s: timed out after %s seconds\n%s" % (command, timeout, _tail(partial))
+    except (OSError, ValueError) as exc:
+        return "%s: %s: %s" % (command, type(exc).__name__, exc)
+    # axis: E-res-cmdfail a command that exits non-zero refuses, whatever it wrote — see bite-proof record i2704_mechanical_conflict
+    if proc.returncode != 0:
+        return "%s: exit %s\n%s" % (command, proc.returncode, _tail(proc.stdout.decode("utf-8", "replace")))
+    return None
+
+
+def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, timeout):
+    """The replay core: seed each path in ``paths`` from its side, then run each matched entry's command once.
+
+    A ledger path is seeded with the version at ``base_side`` and a generator path with the version in
+    ``conflicted_tree`` (removed when the source does not hold it). Then each entry that ``plan`` matches runs its
+    command, in declaration order. ``{"ok", "reason": None|"git-failed"|"command-failed", "detail"}``."""
+    def failed(reason, detail):
+        return {"ok": False, "reason": reason, "detail": detail}
+
+    for path in sorted(paths):
+        entry = match(path, entries)
+        if entry is None or _unsafe_path(path):
+            return failed(REASON_GIT_FAILED, "%s: no declared entry or not a repo-relative path" % path)
+        # axis: E-res-ledger-base a ledger path is seeded with the base's version, a generator path with git's conflicted merge text — see bite-proof record i2704_mechanical_conflict
+        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree
+        code, _ = run(["cat-file", "-e", "%s:%s" % (source, path)])
+        if code == 0:
+            code, _ = run(["checkout", source, "--", path])
+            if code != 0:
+                return failed(REASON_GIT_FAILED, "%s: checkout from %s exited %s" % (path, source, code))
+        elif code in (1, 128):
+            code, _ = run(["rm", "-q", "-f", "--ignore-unmatch", "--", path])
+            if code != 0:
+                return failed(REASON_GIT_FAILED, "%s: rm exited %s" % (path, code))
+            leftover = os.path.join(worktree, *path.split("/"))
+            if os.path.lexists(leftover):
+                try:
+                    os.remove(leftover)
+                except OSError as exc:
+                    return failed(REASON_GIT_FAILED, "%s: could not remove: %s" % (path, exc))
+        else:
+            return failed(REASON_GIT_FAILED, "%s: cat-file exited %s" % (path, code))
+    for entry in plan(paths, entries)["entries"]:
+        detail = _run_command(worktree, entry["command"], timeout)
+        if detail is not None:
+            return failed(REASON_COMMAND_FAILED, detail)
+    return {"ok": True, "reason": None, "detail": None}
+
+
+def _lines(text):
+    return sorted({name for name in text.split("\0") if name})
+
+
+def resolve(worktree, head, base, declarations_from, timeout=600, git=None):
+    """Merge ``base`` into the pull request ``head`` checked out at ``worktree`` and commit one merge commit,
+    when every conflicting file is declared. Result keys: ``ok``, ``outcome`` (``committed`` or ``refused``),
+    ``reason``, ``detail``, ``undeclared``, ``conflicts``, ``commit``, ``aborted``. Never pushes."""
+    result = {"ok": False, "outcome": OUTCOME_REFUSED, "reason": None, "detail": None, "undeclared": [],
+              "conflicts": [], "commit": None, "aborted": False}
+
+    def refuse(reason, detail=None):
+        result["reason"] = reason
+        result["detail"] = detail
+        return result
+
+    read = read_entries(declarations_from)
+    if read["reason"] is not None:
+        return refuse(read["reason"], read["detail"])
+    entries = read["entries"]
+
+    # axis: E-res-pristine the resolver starts only from a clean checkout of the pull request head — see bite-proof record i2704_mechanical_conflict
+    for name, value in (("head", head), ("base", base)):
+        if not isinstance(value, str) or _FULL_SHA.fullmatch(value) is None:
+            return refuse(REASON_WORKTREE_NOT_PRISTINE, "%s is not a full 40-hex sha" % name)
+    run = git if git is not None else returning_review.production_git(worktree)
+    code, text = run(["rev-parse", "HEAD"])
+    if code != 0 or text.strip() != head:
+        return refuse(REASON_WORKTREE_NOT_PRISTINE, "HEAD is not %s (rev-parse exit %s)" % (head, code))
+    code, text = run(["status", "--porcelain", "--untracked-files=all"])
+    if code != 0 or text != "":
+        return refuse(REASON_WORKTREE_NOT_PRISTINE, "git status is not empty (exit %s)" % code)
+
+    merged = merge_conflicts(run, head, base)
+    if merged is None:
+        return refuse(REASON_GIT_FAILED, "merge-tree could not be read")
+    conflicts = merged["conflicts"]
+    tree = merged["tree"]
+    result["conflicts"] = conflicts
+    if not conflicts:
+        return refuse(REASON_NO_CONFLICT, "the merge is clean; a plain bring-current needs no recipe")
+
+    planned = plan(conflicts, entries)
+    # axis: E-res-before-merge a conflict that is not wholly declared refuses before the merge starts — see bite-proof record i2704_mechanical_conflict
+    if not planned["ok"]:
+        result["undeclared"] = planned["undeclared"]
+        return refuse(REASON_UNDECLARED_FILES, "not declared: %s" % ", ".join(planned["undeclared"]))
+
+    def abort(reason, detail):
+        code, _ = run(["merge", "--abort"])
+        if code != 0:
+            # a seeded path a command then changed (or half wrote) is a worktree change the index does not hold,
+            # which "merge --abort" will not overwrite; staging it first makes the index hold it, so the abort can reset
+            # it (the worktree was pristine at the start, so nothing but this merge's work is staged)
+            run(["add", "-A"])
+            code, _ = run(["merge", "--abort"])
+        result["aborted"] = code == 0
+        if code != 0:
+            detail = "%s (merge --abort exited %s)" % (detail, code)
+        return refuse(reason, detail)
+
+    code, _ = run(["-c", "rerere.enabled=false", "merge", "--no-ff", "--no-commit", base])
+    if code == 0:
+        return abort(REASON_CONFLICTS_DIFFER, "the merge did not conflict, though merge-tree said it would")
+    if code != 1:
+        return abort(REASON_GIT_FAILED, "merge exited %s" % code)
+    code, text = run(["diff", "--name-only", "--diff-filter=U", "-z"])
+    if code != 0:
+        return abort(REASON_GIT_FAILED, "diff of the unmerged paths exited %s" % code)
+    if _lines(text) != conflicts:
+        return abort(REASON_CONFLICTS_DIFFER,
+                     "unmerged %s, merge-tree %s" % (", ".join(_lines(text)), ", ".join(conflicts)))
+
+    replayed = seed_and_run(run, worktree, conflicts, entries, base, tree, timeout)
+    if not replayed["ok"]:
+        return abort(replayed["reason"], replayed["detail"])
+
+    code, _ = run(["add", "-A"])
+    if code != 0:
+        return abort(REASON_GIT_FAILED, "add -A exited %s" % code)
+    code, text = run(["write-tree"])
+    staged = text.strip()
+    if code != 0 or not returning_review._is_sha(staged):
+        return abort(REASON_UNRESOLVED, "a path is still unmerged (write-tree exited %s)" % code)
+    code, text = run(["diff", "--name-only", "-z", "--no-renames", tree, staged])
+    if code != 0:
+        return abort(REASON_GIT_FAILED, "diff of the staged tree exited %s" % code)
+    changed = _lines(text)
+    # axis: E-res-delta the staged tree differs from git's automatic merge only in declared paths — see bite-proof record i2704_mechanical_conflict
+    stray = sorted(path for path in changed if match(path, entries) is None)
+    if stray:
+        result["undeclared"] = stray
+        return abort(REASON_UNDECLARED_CHANGES, "changed outside the declared files: %s" % ", ".join(stray))
+
+    code, _ = run(["commit", "--no-edit", "-q"])
+    if code != 0:
+        return abort(REASON_GIT_FAILED, "commit exited %s" % code)
+    code, text = run(["rev-parse", "HEAD"])
+    if code != 0 or not returning_review._is_sha(text.strip()):
+        return refuse(REASON_GIT_FAILED, "the commit was made but HEAD could not be read")
+    result.update({"ok": True, "outcome": OUTCOME_COMMITTED, "commit": text.strip()})
+    return result
+
+
+def _emit(payload):
+    sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Resolve conflicts in declared mechanical files")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    res = sub.add_parser("resolve")
+    res.add_argument("--worktree", required=True)
+    res.add_argument("--head", required=True)
+    res.add_argument("--base", required=True)
+    res.add_argument("--declarations-from", required=True, dest="declarations_from")
+    res.add_argument("--timeout", type=int, default=600)
+    ent = sub.add_parser("entries")
+    ent.add_argument("--cwd", required=True)
+    args = parser.parse_args(argv[1:])
+    if args.cmd == "entries":
+        _emit(read_entries(args.cwd))
+        return 0
+    result = resolve(args.worktree, args.head, args.base, args.declarations_from, timeout=args.timeout)
+    _emit(result)
+    return 0 if result["outcome"] == OUTCOME_COMMITTED else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

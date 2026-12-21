@@ -1,0 +1,282 @@
+# Issue 2704 bite-proof: calibration item 24 (mechanical files) and the conflict resolver
+
+**Provenance:** typed and run by the work-order A implementer on 2026-12-21 in the build worktree. The guards are in
+`lib/project_config.py` (`_validate_mechanical_files`) and `lib/mechanical_conflict.py` (`plan`, `resolve`, `_run_command`,
+`seed_and_run`), proved by `lib/tests/test_mechanical_conflict_2704.py` (the test file is never edited during a proof). Each
+red ran with one targeted text edit in a production file, marked `# NEUTRALIZED`, and each restore was the inverse edit; the
+restored line is quoted in each section. Each command was
+`scripts/pinned-python -B -X pycache_prefix=/tmp/sh-pyc-2704 -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py -q -p no:cacheprovider --tb=line -k <selection>`.
+The captures below are the printed output with the pytest `warning: The UV_NATIVE_TLS ...` line dropped, the blank lines and the
+`=== FAILURES ===` banner dropped, and the `+  where` repr lines of the assertion rewrites (the `<function validate_item_value ...>`
+dumps) dropped; where a section's capture repeats an identical pair of lines, or repeats a line whose long list repr pytest had
+already cut with `...`, the repeat is condensed (marked in the block with a parenthesis or a `...`); the `FAILED` lines, the
+progress line and the summary line of each run are verbatim. Nothing else is elided. Nothing is redacted (the shas are those of throwaway test repositories). The red exits
+are the bite-proof red halves, not failures of the order.
+
+**Green halves:** the command budget of the order allows one green run after the last restore, not one per element. So each
+section's restore receipt is the restored line quoted back, and the one green is the whole file after the last restore
+(section "After the last restore": `105 passed`). A per-element green was not run; the restored line quoted is the receipt.
+
+**Element set:** exactly the ten the order declared. Each section names the axis and which tests went red; where a clause of
+a guard has other clauses beside it, the section says which clause was neutralized.
+
+## E-cfg-keys: an entry has exactly the keys pattern, rule and command
+
+**guarded element:** `_validate_mechanical_files`, the `set(entry) != {"pattern", "rule", "command"}` clause. **Axis:** an
+entry with a missing or an extra key is refused as `mechanical-files-entry-shape`.
+
+**neutralization:** `or set(entry) != {"pattern", "rule", "command"}` became `or False and set(entry) != {"pattern", "rule", "command"}  # NEUTRALIZED`.
+
+**raw red** (`-k test_row_1_an_entry_with_the_wrong_keys`):
+```
+.FFF.                                                                    [100%]
+E   KeyError: 'command'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/project_config.py:483: KeyError: 'command'
+E   AssertionError: assert None == 'mechanical-files-entry-shape'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:202: AssertionError: assert None == 'mechanical-files-entry-shape'
+E   KeyError: 'command'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/project_config.py:483: KeyError: 'command'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_an_entry_with_the_wrong_keys_is_refused[bad1]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_an_entry_with_the_wrong_keys_is_refused[bad2]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_an_entry_with_the_wrong_keys_is_refused[bad3]
+3 failed, 2 passed, 100 deselected in 1.39s
+```
+On the axis: the extra-key case (`bad2`) is red by assertion; the missing-key cases (`bad1`, `bad3`) are red by a `KeyError` (the
+later checks read the missing key). The string entry and the `[]` entry stay green, held by the `not isinstance(entry, dict)` clause.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if any(not isinstance(entry, dict) or set(entry) != {"pattern", "rule", "command"}`.
+
+## E-cfg-rule: only generator and ledger
+
+**guarded element:** `_validate_mechanical_files`, `if any(entry["rule"] not in ("generator", "ledger") ...)`. **Axis:** any other rule
+is refused as `mechanical-files-rule`.
+
+**neutralization:** `if any(entry["rule"] not in ("generator", "ledger") for entry in value):` became
+`if any(False and entry["rule"] not in ("generator", "ledger") for entry in value):  # NEUTRALIZED`.
+
+**raw red** (`-k test_row_1_a_rule`):
+```
+FFFFF                                                                    [100%]
+E   AssertionError: assert None == 'mechanical-files-rule'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:214: AssertionError: assert None == 'mechanical-files-rule'
+(the same two lines for each of the five cases: 'Generator', 'script', '', None, 3)
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_rule_other_than_generator_or_ledger_is_refused[Generator]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_rule_other_than_generator_or_ledger_is_refused[script]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_rule_other_than_generator_or_ledger_is_refused[]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_rule_other_than_generator_or_ledger_is_refused[None]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_rule_other_than_generator_or_ledger_is_refused[3]
+5 failed, 100 deselected in 1.60s
+```
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if any(entry["rule"] not in ("generator", "ledger") for entry in value):`.
+
+## E-cfg-pattern: no absolute or ./-led pattern
+
+**guarded element:** `_validate_mechanical_files`, the `pattern.startswith(("/", "./"))` clause. **Axis:** `/x` and `./x` are
+refused as `mechanical-files-pattern` (an absolute or dot-led pattern would never match a repo-relative path).
+
+**neutralization:** `or pattern.startswith(("/", "./")) or "\\" in pattern):` became
+`or False and pattern.startswith(("/", "./")) or "\\" in pattern):  # NEUTRALIZED`.
+
+**raw red** (`-k test_row_1_a_pattern`):
+```
+...FF...                                                                 [100%]
+E   AssertionError: assert None == 'mechanical-files-pattern'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:208: AssertionError: assert None == 'mechanical-files-pattern'
+E   AssertionError: assert None == 'mechanical-files-pattern'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:208: AssertionError: assert None == 'mechanical-files-pattern'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_pattern_that_is_not_a_plain_relative_glob_is_refused[/gen.txt]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_pattern_that_is_not_a_plain_relative_glob_is_refused[./gen.txt]
+2 failed, 6 passed, 97 deselected in 1.09s
+```
+On the axis: the `/gen.txt` and `./gen.txt` cases are red; the other six cases (empty, padded, backslash, non-string) are held by
+their own clauses and are not proofs of this clause.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `                or pattern.startswith(("/", "./")) or "\\" in pattern):`.
+
+## E-cfg-command: a command that spans lines is refused
+
+**guarded element:** `_validate_mechanical_files`, `if "\n" in command or "\r" in command:`. **Axis:** one entry is one
+command; a multi-line command is refused as `mechanical-files-command`.
+
+**neutralization:** that line became `if False and ("\n" in command or "\r" in command):  # NEUTRALIZED`.
+
+**raw red** (`-k test_row_1_a_command`):
+```
+.....FF..                                                                [100%]
+E   AssertionError: assert None == 'mechanical-files-command'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:223: AssertionError: assert None == 'mechanical-files-command'
+E   AssertionError: assert None == 'mechanical-files-command'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:223: AssertionError: assert None == 'mechanical-files-command'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_command_that_is_not_one_plain_line_is_refused[echo a\necho b]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_1_a_command_that_is_not_one_plain_line_is_refused[echo a\recho b]
+2 failed, 7 passed, 96 deselected in 0.54s
+```
+On the axis: the two multi-line cases are red; the other seven (empty, blank, non-string, unparseable, secret-shaped) are held by
+their own clauses and are not proofs of this clause.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `        if "\n" in command or "\r" in command:`.
+
+## E-plan-all: one undeclared path refuses the whole plan
+
+**guarded element:** `mechanical_conflict.plan`, `ok = not undeclared`. **Axis:** a set with one undeclared path among declared
+ones is not ok.
+
+**neutralization:** `ok = not undeclared` became `ok = bool(used)  # NEUTRALIZED` (ok when any path is declared).
+
+**raw red** (`-k "test_row_3_a_mixed or test_row_6"`):
+```
+FF.                                                                      [100%]
+E   assert (True is False)
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:327: assert (True is False)
+E   AssertionError: [['rev-parse', 'HEAD'], ['status', '--porcelain', '--untracked-files=all'], ['merge-tree', '--write-tree', '--name-onl..., '--name-only', '--diff-filter=U', '-z'], ['cat-file', '-e', '6de90d0ee3a4441055cc784587130378943deeb6:gen.txt'], ...]
+    assert not True
+     +  where True = merge_started([...])
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:426: AssertionError: [['rev-parse', 'HEAD'], ...]
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_3_a_mixed_set_refuses_naming_exactly_the_undeclared_paths_sorted
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_6_a_mixed_conflict_refuses_before_any_merge_starts
+2 failed, 1 passed, 102 deselected in 1.26s
+```
+On the axis: the unit test (row 3) and the resolver test (row 6) are red. The wholly-undeclared row-6 test stays green,
+since no path is declared and `ok` is still false.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    ok = not undeclared`.
+
+## E-res-pristine: the resolver starts only from a pristine worktree (the status clause)
+
+**guarded element:** `resolve`, the `git status --porcelain --untracked-files=all` must-be-empty refusal. **Axis:** an untracked or
+modified file refuses `worktree-not-pristine` with nothing touched. The two other clauses of the same guard (HEAD equals `--head`;
+`--head` and `--base` are full 40-hex shas) are neutralized by none of this section; they are covered by
+`test_row_7_a_head_that_is_not_the_pull_request_head_refuses` and `test_row_7_a_sha_that_is_not_a_full_40_hex_refuses`, which
+carry no recorded red here (the order's element set allots one neutralization to the element, and the command budget allowed no more).
+
+**neutralization:** `if code != 0 or text != "":` became `if False and (code != 0 or text != ""):  # NEUTRALIZED`.
+
+**raw red** (`-k "test_row_7_an_untracked or test_row_7_a_modified"`):
+```
+FF                                                                       [100%]
+E   AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'undeclared-changes', 'detail': 'changed outside the declared files: scratch.txt', ...}
+    assert ('refused' == 'refused'
+        refused and 'undeclared-changes' == 'worktree-not-pristine'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:452: AssertionError: {'ok': False, 'outcome': 'refused', 'reason': 'undeclared-changes', 'detail': 'changed outside the declared files: scratch.txt', ...}
+E   AssertionError: assert 'undeclared-changes' == 'worktree-not-pristine'
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:463: AssertionError: assert 'undeclared-changes' == 'worktree-not-pristine'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_7_an_untracked_file_refuses_and_nothing_is_touched
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_7_a_modified_tracked_file_refuses
+2 failed, 103 deselected in 1.21s
+```
+The neutralized resolver went on into the merge and was stopped only by the later delta guard, so the person's own file was
+swept into the replay: the clause is the one that keeps it out.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if code != 0 or text != "":`.
+
+## E-res-before-merge: a mixed conflict refuses before the merge starts
+
+**guarded element:** `resolve` step 4, `if not planned["ok"]:`. **Axis:** the refusal comes before `git merge` is run, so nothing
+needs aborting and nothing is touched (I2).
+
+**neutralization:** `if not planned["ok"]:` became `if False and not planned["ok"]:  # NEUTRALIZED` (only the step-4 refusal is
+disabled, `plan` itself is unchanged, so the merge starts).
+
+**raw red** (`-k test_row_6`):
+```
+FF                                                                       [100%]
+E   AssertionError: [['rev-parse', 'HEAD'], ['status', '--porcelain', '--untracked-files=all'], ['merge-tree', '--write-tree', '--name-onl..., '--name-only', '--diff-filter=U', '-z'], ['cat-file', '-e', '3237936ed2c977e03f1f28d2cbc4ec99294692ce:gen.txt'], ...]
+    assert not True
+     +  where True = merge_started([...])
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:426: AssertionError: [['rev-parse', 'HEAD'], ...]
+E   AssertionError: assert ('git-failed' == 'undeclared-files'
+      - undeclared-files
+      + git-failed)
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:440: AssertionError: assert ('git-failed' == 'undeclared-files'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_6_a_mixed_conflict_refuses_before_any_merge_starts
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_6_a_conflict_that_is_wholly_undeclared_names_every_path
+2 failed, 103 deselected in 1.18s
+```
+On the axis: the mixed-conflict test is red on its no-merge assertion (`merge_started` over the recorded git calls, the first
+assertion of the test), as the order asked. The merge-abort afterwards leaves the repository as it was, which is why the test
+reads the recorded calls and not only the on-disk state.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if not planned["ok"]:`.
+
+## E-res-delta: the staged tree differs from git's automatic merge only in declared paths
+
+**guarded element:** `resolve` step 7, `if stray:` (the undeclared-changes refusal). **Axis:** a command that also writes an
+undeclared file refuses `undeclared-changes`, aborts, and nothing is committed (I5).
+
+**neutralization:** `if stray:` became `if False and stray:  # NEUTRALIZED`.
+
+**raw red** (`-k test_row_9`):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert ('committed' == 'refused'
+      - refused
+      + committed)
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:506: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_9_a_command_that_also_writes_an_undeclared_file_refuses_and_aborts
+1 failed, 104 deselected in 0.95s
+```
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if stray:`.
+
+## E-res-cmdfail: a command that exits non-zero refuses
+
+**guarded element:** `_run_command`, `if proc.returncode != 0:`. **Axis:** a non-zero exit refuses `command-failed`, aborts, and
+nothing is committed.
+
+**neutralization:** `if proc.returncode != 0:` became `if False and proc.returncode != 0:  # NEUTRALIZED`.
+
+**raw red** (`-k test_row_10`):
+```
+F                                                                        [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert ('committed' == 'refused'
+      - refused
+      + committed)
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:517: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_10_a_command_that_exits_non_zero_refuses_and_aborts
+1 failed, 104 deselected in 0.88s
+```
+With the guard off the failing command's merge was committed with the generator path still holding git's conflicted text.
+
+**restore:** the inverse edit. **restore receipt**, quoted back: `    if proc.returncode != 0:`.
+
+## E-res-ledger-base: a ledger path is seeded with the base's version
+
+**guarded element:** `seed_and_run`, `source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`. **Axis:** a ledger
+path starts from the base's version (I4), so the committed file is the base's version plus the command's line.
+
+**neutralization:** that line became `source = conflicted_tree  # NEUTRALIZED` (every path seeded from git's conflicted text).
+
+**raw red** (`-k test_row_5_a_ledger_conflict`):
+```
+F                                                                        [100%]
+E   AssertionError: assert 'l0\n<<<<<<< ...e2\npr-line\n' == 'l0\nmain-line\npr-line\n'
+        l0
+      + <<<<<<< 1f17a3e9d010a33569583e09f6eaeb228921f0d8
+      + pr-line
+      + =======
+        main-line
+      + >>>>>>> 8a4f0e97cb8122e59f1952c3e8906989cc7eb2e2
+        pr-line
+/home/user/superheroes/.claude/worktrees/b2704/plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py:398: AssertionError: assert 'l0\n<<<<<<< ...e2\npr-line\n' == 'l0\nmain-line\npr-line\n'
+FAILED plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py::test_row_5_a_ledger_conflict_is_committed_as_the_bases_version_plus_the_commands_line
+1 failed, 104 deselected in 0.76s
+```
+
+**restore:** the inverse edit. **restore receipt**, quoted back:
+`        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree`.
+
+## After the last restore
+
+`Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new
+test file, run once after the last restore (`-q -p no:cacheprovider`, no `-k`):
+```
+........................................................................ [ 68%]
+.................................                                        [100%]
+105 passed in 24.16s
+```
+After that run, only the `# axis:` comments in the two production files were edited (each now cites this record, and
+`_run_command` gained the E-res-cmdfail comment); no code line changed. The new file and the three pinned test files together,
+run once after those comment edits (`-q -p no:cacheprovider -n auto`): `247 passed in 36.03s`.

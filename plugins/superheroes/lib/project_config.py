@@ -51,6 +51,12 @@ CLOUD_DEPENDENCY_HOOK_SLUG = "cloudDependencyHook"
 DUPLICATION_SKIP_SLUG = "duplicationSkip"
 REASON_DUPLICATION_SKIP_MALFORMED = "duplication-skip-malformed"
 REASON_DUPLICATION_SKIP_UNREADABLE = "duplication-skip-unreadable"
+MECHANICAL_FILES_SLUG = "mechanicalFiles"
+REASON_MECHANICAL_NOT_A_LIST = "mechanical-files-not-a-list"
+REASON_MECHANICAL_ENTRY_SHAPE = "mechanical-files-entry-shape"
+REASON_MECHANICAL_PATTERN = "mechanical-files-pattern"
+REASON_MECHANICAL_RULE = "mechanical-files-rule"
+REASON_MECHANICAL_COMMAND = "mechanical-files-command"
 ADVISOR_ISSUES_SLUG = "advisorIssues"
 ADVISOR_ISSUES_DECLARED = "declared"
 ADVISOR_ISSUES_UNSET = "unset"
@@ -242,6 +248,14 @@ ITEMS = (
         "home": HOME_PROJECT_CONFIGURATION,
         "shape": "boolean",
         "plugin_default": False,
+    },
+    {
+        "number": 24,
+        "slug": MECHANICAL_FILES_SLUG,
+        "name": "Mechanical files",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "mechanicalFiles",
+        "plugin_default": None,
     },
 )
 
@@ -443,7 +457,47 @@ def _validate_advisor_issues(value):
     return None
 
 
+def _validate_mechanical_files(value):
+    """The first failing reason for a list of declared mechanical files, else None. Each entry is
+    ``{"pattern", "rule", "command"}``; an empty list declares nothing."""
+    if not isinstance(value, list):
+        return REASON_MECHANICAL_NOT_A_LIST
+    # axis: E-cfg-keys an entry that is not a dict with exactly the keys pattern, rule and command is refused — see bite-proof record i2704_mechanical_conflict
+    if any(not isinstance(entry, dict) or set(entry) != {"pattern", "rule", "command"}
+           for entry in value):
+        return REASON_MECHANICAL_ENTRY_SHAPE
+    for entry in value:
+        pattern = entry["pattern"]
+        # axis: E-cfg-pattern a pattern that is empty, padded, absolute, ./-led or has a backslash is refused — see bite-proof record i2704_mechanical_conflict
+        if (not isinstance(pattern, str) or not pattern or pattern != pattern.strip()
+                or pattern.startswith(("/", "./")) or "\\" in pattern):
+            return REASON_MECHANICAL_PATTERN
+    # axis: E-cfg-rule a rule other than generator or ledger is refused — see bite-proof record i2704_mechanical_conflict
+    if any(entry["rule"] not in ("generator", "ledger") for entry in value):
+        return REASON_MECHANICAL_RULE
+    import shlex
+
+    import cloud_setup_text  # imports this module at load, so it is imported here
+
+    for entry in value:
+        command = entry["command"]
+        if not isinstance(command, str) or not command.strip():
+            return REASON_MECHANICAL_COMMAND
+        # axis: E-cfg-command a command that spans lines is refused, so one entry is one command — see bite-proof record i2704_mechanical_conflict
+        if "\n" in command or "\r" in command:
+            return REASON_MECHANICAL_COMMAND
+        try:
+            if not shlex.split(command):
+                return REASON_MECHANICAL_COMMAND
+        except ValueError:
+            return REASON_MECHANICAL_COMMAND
+        if cloud_setup_text._scan(command) is not None:
+            return REASON_MECHANICAL_COMMAND
+    return None
+
+
 _VALIDATORS = {
+    "mechanicalFiles": _validate_mechanical_files,
     "advisorIssues": _validate_advisor_issues,
     "prose": _validate_prose,
     "nonEmptyProse": _validate_non_empty_prose,
