@@ -1051,6 +1051,33 @@ def test_seed_and_run_seeds_a_ledger_from_the_base_and_a_generator_from_the_conf
     assert git(world.root, "ls-files", "-u") == ""
 
 
+def test_seed_and_run_runs_each_matched_recipe_once_in_declaration_order(tmp_path):
+    # called directly: the generator matches two conflicts and sorts first by path, the ledger is declared first
+    world = World(tmp_path, {**GEN_PR, **LEDGER_PR, **OTHER_PR}, {**GEN_MAIN, **LEDGER_MAIN, **OTHER_MAIN},
+                  extra={"tools/order_gen.py": ORDER_GEN, "tools/order_ledger.py": ORDER_LEDGER})
+    run = R.production_git(world.root)
+    merged = MC.merge_conflicts(run, world.head, world.base)
+    assert merged["conflicts"] == ["gen.txt", "ledger.txt", "other.txt"], merged
+    assert run(["-c", "rerere.enabled=false", "merge", "--no-ff", "--no-commit", world.base])[0] == 1
+    recipe = [{"pattern": "ledger.txt", "rule": "ledger", "command": "%s tools/order_ledger.py" % PY},
+              {"pattern": "*.txt", "rule": "generator", "command": "%s tools/order_gen.py" % PY}]
+    got = MC.seed_and_run(run, world.root, merged["conflicts"], recipe, world.base, merged["tree"], 30)
+    assert got == {"ok": True, "reason": None, "detail": None}
+    assert world.read("replay.txt") == "ledger\ngenerator\n"
+
+
+def test_every_accepted_rule_has_a_replay_decision():
+    assert set(MC.SEED_FROM) == set(PC.MECHANICAL_RULES)
+
+
+def test_seed_and_run_refuses_a_rule_with_no_replay_decision_before_seeding(tmp_path):
+    run, calls = gen_world(tmp_path).recording()
+    future = {"pattern": "gen.txt", "rule": "future-rule", "command": "true"}
+    got = MC.seed_and_run(run, str(tmp_path), ["gen.txt"], [future], "a" * 40, "b" * 40, 5)
+    assert got["ok"] is False and got["reason"] == MC.REASON_DECLARATION_MALFORMED and "future-rule" in got["detail"]
+    assert calls == []
+
+
 def test_seed_and_run_names_a_path_with_no_declared_entry_git_failed(tmp_path):
     got = MC.seed_and_run(lambda argv: (0, ""), str(tmp_path), ["z.txt"], [GENERATOR], "a" * 40, "b" * 40, 5)
     assert got["ok"] is False and got["reason"] == MC.REASON_GIT_FAILED and "z.txt" in got["detail"]

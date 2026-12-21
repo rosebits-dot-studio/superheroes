@@ -44,6 +44,12 @@ import returning_review  # noqa: E402
 RULE_GENERATOR = project_config.MECHANICAL_RULE_GENERATOR
 RULE_LEDGER = project_config.MECHANICAL_RULE_LEDGER
 RULES = project_config.MECHANICAL_RULES
+# where each rule's replay starts: the base side's version (a ledger) or git's own conflicted merge text (a generator).
+# Every rule validation accepts must have an entry here; a rule without one refuses the replay rather than falling back
+# to either behaviour (a test checks the keys equal RULES)
+SEED_BASE = "base"
+SEED_CONFLICTED = "conflicted"
+SEED_FROM = {RULE_LEDGER: SEED_BASE, RULE_GENERATOR: SEED_CONFLICTED}
 
 REASON_NONE_DECLARED = "none-declared"
 REASON_DECLARATION_MALFORMED = "declaration-malformed"
@@ -239,16 +245,23 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
 
     A ledger path is seeded with the version at ``base_side`` and a generator path with the version in
     ``conflicted_tree`` (removed when the source does not hold it). Then each entry that ``plan`` matches runs its
-    command, in declaration order. ``{"ok", "reason": None|"git-failed"|"command-failed", "detail"}``."""
+    command, in declaration order. A matched rule with no entry in ``SEED_FROM`` refuses ``declaration-malformed``
+    before anything is seeded. ``{"ok", "reason": None|"declaration-malformed"|"git-failed"|"command-failed",
+    "detail"}``."""
     def failed(reason, detail):
         return {"ok": False, "reason": reason, "detail": detail}
 
     for path in sorted(paths):
         entry = match(path, entries)
+        # axis: E-res-rule-seed a rule with no replay decision refuses before anything is seeded, never replayed as another rule — see bite-proof record i2704_mechanical_conflict
+        if entry is not None and entry["rule"] not in SEED_FROM:
+            return failed(REASON_DECLARATION_MALFORMED, "%s: rule %r has no replay decision" % (path, entry["rule"]))
+    for path in sorted(paths):
+        entry = match(path, entries)
         if entry is None or _unsafe_path(path):
             return failed(REASON_GIT_FAILED, "%s: no declared entry or not a repo-relative path" % path)
         # axis: E-res-ledger-base a ledger path is seeded with the base's version, a generator path with git's conflicted merge text — see bite-proof record i2704_mechanical_conflict
-        source = base_side if entry["rule"] == RULE_LEDGER else conflicted_tree
+        source = base_side if SEED_FROM[entry["rule"]] == SEED_BASE else conflicted_tree
         code, _ = run(["cat-file", "-e", "%s:%s" % (source, path)])
         if code == 0:
             code, _ = run(["checkout", source, "--", path])
