@@ -467,3 +467,46 @@ the scratch directory's own (`head-coverage-mechanical-…`), not `worktree`.
 **restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same selection
 plus the two helper tests (`-k "nested_repository or took_over or resolvers_own_reason or not_utf8 or still_names"`):
 `5 passed in 7.54s`.
+
+## Review round 3 (bounded pass) of PR 2709: E-m-cleanup-retry, E-m-cleanup-recheck and E-m-token-literals
+
+**Provenance:** added by the build session on 2026-12-21 for the bounded fix of PR 2709 review round 3, on fix commit
+`fix(superheroes): re-check the replay registration before deleting it` in the layer-2 worktree. One run carried three
+neutralizations; each red is the test of one element. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_head_coverage_mechanical_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "after_the_checkout_is_deleted or fails_once_is_tried_again or spells_no_resolver_reason"`.
+
+**guarded elements and axes:**
+- (E-m-cleanup-retry) `for _attempt in range(2)` around `worktree remove --force <the checkout>`: git's own removal, by the
+  exact path, is tried twice while the checkout exists, so one transient failure leaves no registration behind.
+- (E-m-cleanup-recheck) `if owned and _registration_owned_by(admin, worktree)`: the registration's owner is read again after
+  the checkout is deleted, so one git freed and another checkout took over in that moment is left in place.
+- (E-m-token-literals) `MECHANICAL_REASONS` reads `mechanical_conflict.REASON_GIT_FAILED`; the test reads the proof's source and
+  fails on any string literal equal to a resolver reason token, so a same-valued copy cannot pass.
+
+**neutralizations:** `range(2)` became `range(1)`; the second ownership read was dropped (`if owned:`); and the advertised
+git-failed token became the literal `"git-failed"`. Each carried `# NEUTRALIZED`.
+
+**raw red** (the `[gw…] linux` lines and most `+  where` repr lines dropped; long reprs as pytest cut them):
+```
+FFF                                                                      [100%]
+E   AssertionError: ['git-failed']
+    assert not ({'', '\x00', '\n', '\n\\ No newline at end of file\n', '\r', '\r\n', ...} & {'command-failed', 'conflicts-differ', 'declaration-malformed', 'declaration-unreadable', 'git-failed', 'no-conflict', ...})
+.../test_head_coverage_mechanical_2704.py:817: AssertionError: ['git-failed']
+E   AssertionError: ['/tmp/head-coverage-mechanical-m77l24xn/head-coverage-mechanical-m77l24xn']
+    assert (1 == 2)
+.../test_head_coverage_mechanical_2704.py:807: AssertionError
+E   AssertionError: {'admin': '<tmp>/repo/.git/worktrees/head-coverage-mechanical-rk_bpa_r', 'scratch': '/tmp/head-coverage-mechanical-rk_bpa_r'}
+    assert False
+.../test_head_coverage_mechanical_2704.py:785: AssertionError
+FAILED ...::test_the_proof_spells_no_resolver_reason_token_itself
+FAILED ...::test_a_removal_that_fails_once_is_tried_again_by_git
+FAILED ...::test_a_registration_taken_over_after_the_checkout_is_deleted_is_left_in_place
+3 failed in 2.21s
+```
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. **raw green** after the restore, same
+selection: `3 passed in 4.43s`.
+
+**Not covered here:** a takeover between the second ownership read and the deletion itself remains possible in principle;
+the window is now one system call wide (disclosed in the PR body).
