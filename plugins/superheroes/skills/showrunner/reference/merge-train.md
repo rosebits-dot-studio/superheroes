@@ -160,20 +160,28 @@ merge and covers it only when they reproduce the committed tree exactly.
 2. Run `python3 -B <plugin root>/lib/mechanical_conflict.py resolve --worktree <dir> --head <PR head sha> --base <base sha> --declarations-from <checkout>`.
    `--declarations-from` is the advisor's own checkout, never the PR's, so a PR cannot declare its
    own files mechanical.
-3. On `committed`, push that commit to the PR's branch plainly:
-   `git -C <dir> push origin HEAD:<branch>`. Never force-push. On `refused`, nothing was committed:
-   the PR goes back to its builder as [A PR that conflicts with its base goes back to its
-   builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder) says, and the send-back
-   names the result's `reason` and, for `undeclared-files`, the files in `undeclared`.
-4. Remove the throwaway worktree: `git -C <checkout> worktree remove --force <dir>`.
-5. Read the moved head as any moved head is read: item 6 of [Merging a
+3. On `refused`, nothing was committed: the PR goes back to its builder as [A PR that conflicts with
+   its base goes back to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder)
+   says, and the send-back names the result's `reason` and, for `undeclared-files`, the files in
+   `undeclared`.
+4. On `committed`, prove the merge **before it is pushed**: run the head-coverage check of the
+   *The checks ran on the final commit* row of `vet-receipt.md` from the advisor's checkout, with
+   `--head` set to the result's `commit` (the unpushed merge, which the throwaway worktree shares
+   with the checkout) and `--mechanical`. Only `proven` with why token `proven-mechanical` lets the
+   merge be pushed. Any other answer leaves the branch untouched: the merge is discarded with the
+   throwaway worktree and the PR goes back to its builder, who brings the base in as before.
+5. Push the proved commit to the PR's branch plainly: `git -C <dir> push origin HEAD:<branch>`.
+   Never force-push.
+6. Remove the throwaway worktree: `git -C <checkout> worktree remove --force <dir>`.
+7. Read the moved head as any moved head is read: item 6 of [Merging a
    stack](#merging-a-stack) for a layer, the *The checks ran on the final commit* row of
    `vet-receipt.md` for a single PR. Add `--mechanical` to the coverage check and to the carry
-   check.
+   check; the pushed head must answer `proven-mechanical` again.
 
-**When the merge proceeds.** Only inside the existing merge word, with CI green on the exact pushed
-head and an outcome of `READY`. Any answer other than `proven` with why token `proven-mechanical`
-sends the PR back to its builder. The vet never clears a `judgement` on a merge the advisor made, a
+**When the merge proceeds.** Only inside the existing merge word, with the local merge proved
+before the push (step 4), CI green on the exact pushed head and an outcome of `READY`. Any answer
+other than `proven` with why token `proven-mechanical`, before or after the push, sends the PR back
+to its builder. The vet never clears a `judgement` on a merge the advisor made, a
 `conflict-fix` judgement included.
 
 **A helper.** A helper runs the recipe under the three conditions of duty 6 in
