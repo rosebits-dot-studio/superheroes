@@ -712,6 +712,7 @@ DELEGATED_WORKER = "import time\ntime.sleep(1)\n" + GEN_SCRIPT
 def test_a_timed_out_command_leaves_no_worker_that_writes_after_the_resolver_returns(tmp_path):
     world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/waits.py": WAITS_ON_WORKER})
     world.declare([entry(command="%s tools/waits.py" % PY)])
+    _exclude(world, "late.txt")  # no cleanup can remove a late write, so only a stopped worker leaves no file
     got = world.resolve(timeout=1)
     assert got["reason"] == MC.REASON_COMMAND_FAILED and "timed out" in got["detail"], got
     assert got["aborted"] is True
@@ -743,6 +744,7 @@ def test_a_worker_still_holding_the_output_at_the_deadline_refuses_and_is_stoppe
     holds = "import subprocess, sys\nsubprocess.Popen([sys.executable, 'tools/late.py', '3'])\n"
     world = gen_world(tmp_path, extra={"tools/late.py": LATE_WORKER, "tools/holds.py": holds})
     world.declare([entry(command="%s tools/holds.py" % PY)])
+    _exclude(world, "late.txt")  # no cleanup can remove a late write, so only a stopped worker leaves no file
     got = world.resolve(timeout=1)
     assert got["reason"] == MC.REASON_COMMAND_FAILED and "holding its output" in got["detail"], got
     assert got["aborted"] is True
@@ -758,6 +760,66 @@ def test_the_recipe_wait_needs_no_platform_specific_wait_call(tmp_path, monkeypa
     world.declare([GENERATOR])
     got = world.resolve()
     assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
+@pytest.mark.parametrize("script, timeout", [("tools/gen.py", 30), ("tools/sleep.py", 1)])
+def test_the_last_group_signal_is_sent_before_the_leader_is_reaped(tmp_path, monkeypatch, script, timeout):
+    # a reaped leader frees its pid, and so the group id, for another process; the signal must come first
+    world = gen_world(tmp_path)
+    order = []
+    real_kill = MC._kill_group
+    real_wait = subprocess.Popen.wait
+
+    def kill(pgid):
+        order.append("signal")
+        real_kill(pgid)
+
+    def wait(self, *args, **kwargs):
+        if self.returncode is None:
+            order.append("reap")
+        return real_wait(self, *args, **kwargs)
+    monkeypatch.setattr(MC, "_kill_group", kill)
+    monkeypatch.setattr(subprocess.Popen, "wait", wait)
+    MC._run_command(world.root, "%s %s" % (PY, script), timeout)
+    assert "signal" in order and "reap" in order and order.index("signal") < order.index("reap"), order
+
+
+def test_the_abort_cleanup_keeps_a_file_that_appears_after_the_abort_begins(tmp_path):
+    partial = "open('partial.txt', 'w').write('partial\\n')\nraise SystemExit(3)\n"
+    world = gen_world(tmp_path, extra={"tools/partial.py": partial})
+    world.declare([entry(command="%s tools/partial.py" % PY)])
+    real = R.production_git(world.root)
+
+    def owner_writes_during_the_abort(argv):
+        if argv == ["merge", "--abort"]:
+            world.write("owner.txt", "mine\n")
+        return real(argv)
+    got = world.resolve(git=owner_writes_during_the_abort)
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and got["aborted"] is True, got
+    assert not os.path.exists(os.path.join(world.root, "partial.txt"))
+    assert world.read("owner.txt") == "mine\n"
+
+
+def test_an_ignored_file_at_a_name_both_sides_renamed_away_refuses_before_the_merge(tmp_path):
+    # the pull request renames x.gen to y.gen and the base renames it to z.gen; x.gen is then a conflicted path that
+    # neither tip nor git's merge result holds, and seeding would remove whatever is on disk there
+    world = gen_world(tmp_path, extra={"x.gen": "x\n"})
+    git(world.root, "checkout", "-q", "main")
+    git(world.root, "mv", "x.gen", "z.gen")
+    world.commit("base renames")
+    world.base = git(world.root, "rev-parse", "HEAD")
+    git(world.root, "checkout", "-q", "pr")
+    _pr_commit(world, "mv", "x.gen", "y.gen")
+    world.declare([GENERATOR, entry(pattern="*.gen")])
+    _exclude(world, "x.gen")
+    world.write("x.gen", "my-local-copy\n")
+    assert world.status() == ""
+    run, calls = world.recording()
+    got = MC.resolve(world.root, world.head, world.base, world.decl, git=run)
+    assert "x.gen" in MC.merge_conflicts(run, world.head, world.base)["conflicts"]
+    assert got["reason"] == MC.REASON_WORKTREE_NOT_PRISTINE and "x.gen" in got["detail"], got
+    assert not merge_started(calls)
+    assert world.read("x.gen") == "my-local-copy\n"
 
 
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs an interval timer to interrupt the wait")
