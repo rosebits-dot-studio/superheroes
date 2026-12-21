@@ -391,12 +391,8 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
             seeds[path] = _read_bytes(worktree, path)
         except OSError as exc:
             return failed(REASON_GIT_FAILED, "%s: the seed could not be read: %s" % (path, exc))
-    rules = {}
-    for path in sorted(paths):
-        # axis: E-res-markers the marker width is read when git's seed is in place, before any command can rewrite the attributes — see bite-proof record i2704_mechanical_conflict
-        rules[path] = _marker_rule(run, path)
-        if rules[path][0] is None:
-            return failed(REASON_COMMAND_FAILED, rules[path][2])
+    # axis: E-res-markers the marker rule is read when git's seed is in place, before any command can rewrite the attributes — see bite-proof record i2704_mechanical_conflict
+    seeded = {path: _marker_rule(run, path) for path in paths}
     for entry in plan(paths, entries)["entries"]:
         detail = _run_command(worktree, entry["command"], timeout)
         if detail is not None:
@@ -411,12 +407,15 @@ def seed_and_run(run, worktree, paths, entries, base_side, conflicted_tree, time
             return failed(REASON_COMMAND_FAILED, "%s: the declared commands left it as it was seeded" % path)
         if data is None:
             continue
-        width, encoding, _ = rules[path]
-        text = _as_text(data, encoding)
-        if text is None:
-            return failed(REASON_COMMAND_FAILED, "%s: not readable in its working-tree-encoding %s" % (path, encoding))
-        # axis: E-res-markers a path that holds a git conflict-marker line, at the width git seeded it with, after the commands ran refuses — see bite-proof record i2704_mechanical_conflict
-        if _holds_marker(text, width):
+        rules = (seeded[path], _marker_rule(run, path))  # the rule git seeded with and the one git stages with
+        failure = next((rule[2] for rule in rules if rule[0] is None), None)
+        if failure is not None:
+            return failed(REASON_COMMAND_FAILED, failure)
+        texts = [_as_text(data, rule[1]) for rule in rules]
+        if None in texts:
+            return failed(REASON_COMMAND_FAILED, "%s: not readable in its working-tree-encoding" % path)
+        # axis: E-res-markers a path that holds a git conflict-marker line, read in the seeded and the final encoding at the seeded and the final width, after the commands ran refuses — see bite-proof record i2704_mechanical_conflict
+        if any(_holds_marker(text, rule[0]) for text in texts for rule in rules):
             return failed(REASON_COMMAND_FAILED, "%s: holds a git conflict-marker line after the declared commands ran" % path)
     return {"ok": True, "reason": None, "detail": None}
 

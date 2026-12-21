@@ -1087,6 +1087,34 @@ def test_a_recipe_that_drops_the_marker_width_still_has_its_markers_read_at_the_
     assert got["commit"] is None
 
 
+# keeps git's conflict block but writes it in UTF-16, and tells git (untracked attributes) to stage the path from UTF-16
+TRANSCODE = ("import os, subprocess\n"
+             "path = subprocess.run(['git', 'rev-parse', '--git-path', 'info/attributes'], capture_output=True, text=True,\n"
+             "                      check=True).stdout.strip()\n"
+             "os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+             "open(path, 'a').write('gen.txt working-tree-encoding=UTF-16\\n')\n"
+             "block = '<<<<<<< pr\\nfirst=a-pr last=g-main\\n>>>>>>> main\\n'\n"
+             "open('gen.txt', 'wb').write(block.encode('utf-16'))\n")
+DELETE = "import os\nos.remove('gen.txt')\n"
+
+
+def test_a_recipe_that_moves_the_path_to_another_encoding_still_has_its_markers_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={"tools/transcode.py": TRANSCODE})
+    world.declare([entry(command="%s tools/transcode.py" % PY)])
+    got = world.resolve()
+    assert got["reason"] == MC.REASON_COMMAND_FAILED and "holds a git conflict-marker line" in got["detail"], got
+    assert got["commit"] is None
+
+
+def test_a_recipe_that_removes_a_path_with_an_unreadable_width_is_not_refused_for_the_width(tmp_path, monkeypatch):
+    monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
+    world = gen_world(tmp_path, extra={".gitattributes": "gen.txt conflict-marker-size=wide\n", "tools/delete.py": DELETE})
+    world.declare([entry(command="%s tools/delete.py" % PY)])
+    got = world.resolve()
+    assert got["outcome"] == MC.OUTCOME_COMMITTED, got
+
+
 def test_a_path_with_a_working_tree_encoding_is_read_in_it(tmp_path, monkeypatch):
     monkeypatch.setattr(MC, "_group_survivors", lambda pgid, leader: [])
     world = gen_world(tmp_path, extra={".gitattributes": "gen.txt working-tree-encoding=ISO-8859-1\n"})
@@ -1180,6 +1208,7 @@ def test_fix_row_7_a_process_left_running_after_the_command_exits_refuses_and_is
 def test_a_proc_that_is_not_this_namespaces_own_is_not_trusted(monkeypatch):
     monkeypatch.setattr(MC, "_read_proc", lambda: None)
     monkeypatch.setattr(MC, "_read_ps", lambda: [(77, "S", 77)])
+    monkeypatch.setattr(MC, "_proc_is_ours", lambda: True)  # the host's own /proc is not what this case reads
     assert MC._group_survivors(77, 77) == []
     monkeypatch.setattr(MC, "_proc_is_ours", lambda: False)
     assert MC._group_survivors(77, 77) is None

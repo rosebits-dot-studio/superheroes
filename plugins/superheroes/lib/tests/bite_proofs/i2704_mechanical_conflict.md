@@ -784,6 +784,26 @@ With the width read after the recipe, git's 12-wide block was committed. The two
 cases, which the neutralized parse still refuses. **restore:** the four inverse edits; `Grep` of `mechanical_conflict.py` for
 `NEUTRALIZED`: `No matches found`. **raw green** (`l1tests.sh`, no `-k`; the same lines dropped): `177 passed in 21.56s`.
 
+## The bounded pass of the L1 fix review: the seeded and the final rule
+
+Run by the orchestrator on 2026-12-21. The rule a path was seeded with (`seeded`, read before any command runs) and the rule
+read after the commands (the one `git add -A` stages with) are both used: the output is decoded in each rule's encoding and read
+at each rule's width, and either rule unreadable refuses. A rule is no longer refused before the commands run, so a recipe that
+removes the path is not refused for its width (`test_a_recipe_that_removes_a_path_with_an_unreadable_width_is_not_refused_for_the_width`;
+not run red). **neutralization:** `        rules = (seeded[path], _marker_rule(run, path))  # ...` became
+`        rules = (seeded[path], seeded[path])  # NEUTRALIZED`. **raw red** (`l1tests.sh --tb=line -k "another_encoding or
+drops_the_marker_width or unreadable_width"`; the `UV_NATIVE_TLS`, `bringing up nodes...` and `[gw…] linux` lines dropped):
+```
+..F                                                                      [100%]
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'command-failed')
+.../test_mechanical_conflict_2704.py:1106: AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+1 failed, 2 passed in 1.97s
+```
+A recipe that kept git's conflict block, wrote it in UTF-16 and set `working-tree-encoding=UTF-16` (in untracked attributes)
+committed the block when only the seeded rule was read. **restore:** the inverse edit. **raw green** (`l1tests.sh`, no `-k`):
+`179 passed in 22.85s`.
+
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or|shutil`: `No matches found`. The three
