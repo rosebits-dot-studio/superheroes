@@ -150,7 +150,8 @@ nothing has no exception.
 
 **Why it is safe.** A declared file's correct content is reproduced by a machine, so no judgement
 is left for an independent vet to make. The merge is covered only when the head-coverage check, run
-with `--mechanical` and with neither `--proof` nor `--union-proof`, answers `proven` — through the
+with `--mechanical` and with neither `--proof` nor `--union-proof` (either proof is consulted first
+and would answer without the replay), answers `proven` — through the
 replay (why token `proven-mechanical`), or because the ordinary check already reaches `proven`, the
 earlier review then already covering the head. The replay is how the check reaches
 `proven-mechanical`: it reruns the same commands on the merge and must write the merge's own tree,
@@ -170,21 +171,21 @@ leaving no declared file as it was seeded.
 3. On `committed`, prove the merge **before it is pushed**: run the head-coverage check of the
    *The checks ran on the final commit* row of `vet-receipt.md` from the advisor's checkout, with
    `--head` set to the result's `commit` (the unpushed merge commit, which the resolver made in the
-   checkout's own repository) and `--mechanical`, and with neither `--proof` nor `--union-proof`:
-   either proof is consulted first and would answer without the replay. Only a merge covered as
-   **Why it is safe.** above says is pushed. Any other answer leaves the branch untouched: the merge commit is
+   checkout's own repository), run as **Why it is safe.** above says. Only a merge it covers is
+   pushed. Any other answer leaves the branch untouched: the merge commit is
    never pushed and the PR goes back to its builder, who brings the base in as before.
 4. Push the proved commit to the PR's branch by sha, plainly:
    `git -C <checkout> push origin <commit>:refs/heads/<branch>`. Never force-push.
 5. Read the moved head as any moved head is read: item 6 of [Merging a
    stack](#merging-a-stack) for a layer, the *The checks ran on the final commit* row of
-   `vet-receipt.md` for a single PR. Add `--mechanical` to the coverage check and to the carry
-   check, with neither `--proof` nor `--union-proof`. The pushed head is covered only as **Why it is
-   safe.** above says.
+   `vet-receipt.md` for a single PR, with the coverage check and the carry check each run as **Why
+   it is safe.** above says. The pushed head is covered only when both cover it.
 
 When the resolver's result says `scratchRemoved: false`, or a coverage or carry check's result
-carries a non-null `mechanical.scratchLeft`, that scratch worktree stays where it is: name its path
-in the send-back or the handback, and never delete it or its registration by hand.
+carries a non-null `mechanical.scratchLeft`, that scratch path stays where it is (a worktree, or
+only its parent directory once git removed the worktree): name it in the send-back, the helper's
+handback, or, when the merge proceeds, the vet receipt, and never delete it or a registration by
+hand.
 
 **When the merge proceeds.** Only inside the existing merge word, with the local merge proved
 before the push (step 3), CI green on the exact pushed head and an outcome of `READY`. The merge,
