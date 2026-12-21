@@ -520,6 +520,53 @@ first and twice.
 **restore:** the inverse edits; `git status --porcelain` then printed nothing. Green after the restore, the same command:
 `3 passed in 1.00s`.
 
+
+## Review round 3 (bounded pass) of PR 2708: E-res-signal-order, E-res-abort-scope and E-res-ignored-conflict
+
+**Provenance:** added by the build session on 2026-12-21 for the bounded fix of PR 2708 review round 3, on fix commit
+`fix(superheroes): signal the recipe group before reaping, scope the abort cleanup`. These three elements lie outside the ten
+the preface names. One run carried three neutralizations; each red is the test of one element. Command:
+`scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest plugins/superheroes/lib/tests/test_mechanical_conflict_2704.py
+-q -n auto --tb=line -p no:cacheprovider -k "signal_is_sent_before or appears_after_the_abort or renamed_away"`.
+
+**guarded elements and axes:**
+- (E-res-signal-order) `_leader_exited` waits through `waitid(..., WNOWAIT)` (a kqueue exit event on macOS), so the leader
+  stays unreaped until `stop()` has sent the last group signal; the group id cannot have passed to another process.
+- (E-res-abort-scope) the cleanup after an abort runs `clean -fdq -- <the untracked files listed just before the abort>`, so a
+  file that appears after the abort begins (the owner's own) is kept.
+- (E-res-ignored-conflict) `_ignored_in_the_way` checks every conflicted path as well as the merge result's paths, so an
+  ignored local file at a name both sides renamed away (a conflicted path neither tree holds) refuses before the merge.
+
+**neutralizations:** the `waitid` branch became `if False and ...` (so this Linux host fell back to `Popen.wait`, which
+reaps); the cleanup became `clean -fdq` with no paths; and the conflicted paths were dropped from the checked set (`| set()`).
+Each carried `# NEUTRALIZED`.
+
+**raw red** (the `[gw…] linux` lines and the `+  where` repr lines dropped; temporary paths shortened to `<tmp>`):
+```
+FFFF                                                                     [100%]
+E   AssertionError: ['reap', 'signal']
+    assert ('signal' in ['reap', 'signal'] and 'reap' in ['reap', 'signal'] and 1 < 0)
+.../test_mechanical_conflict_2704.py:784: AssertionError: ['reap', 'signal']
+E   FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/test_the_abort_cleanup_keeps_a0/repo/owner.txt'
+.../test_mechanical_conflict_2704.py:120: FileNotFoundError
+E   AssertionError: {'ok': True, 'outcome': 'committed', 'reason': None, 'detail': None, ...}
+    assert (None == 'worktree-not-pristine')
+.../test_mechanical_conflict_2704.py:820: AssertionError
+E   AssertionError: ['reap', 'signal', 'reap']
+.../test_mechanical_conflict_2704.py:784: AssertionError: ['reap', 'signal', 'reap']
+FAILED ...::test_the_last_group_signal_is_sent_before_the_leader_is_reaped[tools/gen.py-30]
+FAILED ...::test_the_abort_cleanup_keeps_a_file_that_appears_after_the_abort_begins
+FAILED ...::test_an_ignored_file_at_a_name_both_sides_renamed_away_refuses_before_the_merge
+FAILED ...::test_the_last_group_signal_is_sent_before_the_leader_is_reaped[tools/sleep.py-1]
+4 failed in 4.99s
+```
+With a reaping wait both recipe shapes (a finished one and a timed-out one) reap before the signal; with a checkout-wide
+clean the owner's file is removed; without the conflicted paths the resolver commits over the ignored file.
+
+**restore:** the inverse edits; `git status --porcelain` then printed nothing. **raw green** after the restore, same
+selection: `4 passed in 4.04s`.
+
+**Not covered here:** the kqueue branch cannot run on this Linux host; it is unverified on macOS (disclosed in the PR body).
 ## After the last restore
 
 `Grep` of `project_config.py` and `mechanical_conflict.py` for `NEUTRALIZED|False and|True or`: `No matches found`. The full new
