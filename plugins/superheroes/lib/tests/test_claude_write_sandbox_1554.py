@@ -34,7 +34,7 @@ _SANDBOX = {
 
 
 def _claude_seat():
-    return _seat("claude", "sonnet-5.5", "high")
+    return _seat("claude", "sonnet-5.6", "high")
 
 
 def _write_argv(sandbox=_SANDBOX, **extra):
@@ -209,7 +209,7 @@ def test_new_refusal_tokens_registered():
 
 
 def test_build_argv_cli_claude_write_refuses_roots_missing(capsys):
-    seat = json.dumps({"vendor": "claude", "model": "sonnet-5.5", "effort": "high",
+    seat = json.dumps({"vendor": "claude", "model": "sonnet-5.6", "effort": "high",
                        "role": "implementer"})
     rc = EA.main(["build-argv", "--seat", seat, "--run-kind", "build", "--cwd", "/tmp"])
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])

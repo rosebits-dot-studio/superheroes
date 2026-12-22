@@ -436,6 +436,14 @@ def _resolve_engine_model_pin(vendor, model_id, claude_tier):
 
     Returns (engine_model, source, refusal_reason, refusal_detail). On success the refusal
     fields are None."""
+    retired_reason = model_registry.retired_model_reason(vendor, model_id)
+    if retired_reason is not None:
+        return (
+            None,
+            resolved_inputs_vocab.DECLARED_NONE,
+            "unregistered-engine-model",
+            retired_reason,
+        )
     if vendor == "codex":
         engine_model = model_id
         if isinstance(engine_model, str) and engine_model:

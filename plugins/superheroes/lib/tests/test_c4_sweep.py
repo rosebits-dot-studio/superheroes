@@ -203,7 +203,7 @@ def test_s1_a_confirmed_important_finding_is_swept_once_with_the_reviewers_descr
     payload = RD._sweep_payload(state)
     (sweep,) = payload["sweeps"]
     assert sweep["searchDescription"] == _description()  # the reviewer's, with no `author`
-    assert payload["searcher"] == {"vendor": "claude", "model": "haiku-4.5", "effort": "medium"}
+    assert payload["searcher"] == {"vendor": "claude", "model": "haiku-5.5", "effort": "medium"}
     assert state["_swept"] == [row["findingKey"]] and state["_sweepSeq"] == 1
     assert any(d["kind"] == "sweep-dispatched" for d in state["decisions"])
 
@@ -358,7 +358,7 @@ def test_s2_an_unknown_host_has_no_searcher_cell(world):
     world.state["config"]["seatMap"].pop("hostFamily")
     assert RD._sweep_searcher(world.state) is None
     world.state["config"]["seatMap"]["hostFamily"] = "anthropic"
-    assert RD._sweep_searcher(world.state) == {"vendor": "claude", "model": "haiku-4.5", "effort": "medium"}
+    assert RD._sweep_searcher(world.state) == {"vendor": "claude", "model": "haiku-5.5", "effort": "medium"}
 
 
 def test_s2_a_registry_that_raises_leaves_the_sweep_without_a_cell(world, monkeypatch):

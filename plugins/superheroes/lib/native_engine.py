@@ -521,7 +521,8 @@ def _transcript_models(path):
     models = []
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
+            # JSON allows U+2028, U+2029 and U+0085 raw in a string; only "\n" ends a record.
+            lines = fh.read().split("\n")
     except OSError:
         return models
     for line in lines:

@@ -41,7 +41,7 @@ _CLAUDE_CASES = [
 def test_claude_calibration_routes_to_sandboxed_write_argv(prefs, tiers):
     engine, model_id, argv = _routed_argv(prefs, tiers)
     assert engine == "claude"
-    assert model_id == "sonnet-5.5"
+    assert model_id == "sonnet-5.6"
     for flag in ("--restricted", "--tools", "--strict-mcp-config", "--settings"):
         assert flag in argv, (flag, argv)
     assert argv[argv.index("--model") + 1] == "sonnet"

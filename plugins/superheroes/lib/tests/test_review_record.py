@@ -2618,7 +2618,7 @@ def test_an_engine_record_that_does_not_name_the_row_reviewer_is_not_run(record)
 
 
 @pytest.mark.parametrize("vendor,alias,model_id", [
-    ("claude", model_registry.dispatch_token("claude", "sonnet-5.5"), "sonnet-5.5"),
+    ("claude", model_registry.dispatch_token("claude", "sonnet-5.6"), "sonnet-5.6"),
     ("cursor", "cursor-grok-4.6-xhigh", "cursor-grok-4.6"),
 ])
 def test_a_supported_dispatch_spelling_of_the_model_names_the_same_reviewer(vendor, alias, model_id):

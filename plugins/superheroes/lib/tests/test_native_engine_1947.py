@@ -457,8 +457,8 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     assert rec["effectiveEffort"] is None
     assert rec["effortNote"] == (
         "the Agent tool takes no effort; the subagent runs at its default effort")
-    assert rec["expectedServedModel"] == "claude-sonnet-5-5"
-    assert rec["resolvedSeat"] == {"model_id": "sonnet-5.5", "effort": "high",
+    assert rec["expectedServedModel"] == "claude-sonnet-5-6"
+    assert rec["resolvedSeat"] == {"model_id": "sonnet-5.6", "effort": "high",
                                    "dispatchToken": "sonnet"}
     assert "claudeWriteSandbox" not in rec
     opened_at = calendar.timegm(time.strptime(rec["openedAt"], "%Y-%m-%dT%H:%M:%SZ"))
@@ -844,6 +844,28 @@ def test_close_forfeits_a_record_not_readably_of_the_ordered_tier(
     assert out["servedModel"] is None
     assert out["servedModels"] == listed
     assert _records(r)[-1]["servedModels"] == listed
+    _assert_untouched(r)
+
+
+@pytest.mark.parametrize("separator", [
+    pytest.param("\u2028", id="u2028"),
+    pytest.param("\u2029", id="u2029"),
+    pytest.param("\u0085", id="u0085"),
+])
+def test_close_checks_a_record_holding_a_raw_line_separator(tmp_path, monkeypatch, capsys, separator):
+    # axis: refusal — a separator JSON allows raw inside a string never splits a record out of the model check
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    records = [
+        {"type": "assistant", "message": {"model": "claude-opus-5-6", "content": "a%sb" % separator}},
+        {"type": "assistant", "message": {"model": "claude-sonnet-5-6"}},
+    ]
+    text = "".join(json.dumps(rec, ensure_ascii=False) + "\n" for rec in records)
+    assert separator in text
+    _write(r.transcript, text)
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModels"] == ["claude-opus-5-6", "claude-sonnet-5-6"]
     _assert_untouched(r)
 
 

@@ -789,6 +789,14 @@ def _open_native_channel_argv(
     return argv_out, None, schema_path
 
 
+def _engine_config_detail(seat, built):
+    """The dispatch detail for an adapter refusal. A retired model also names its replacement."""
+    retired = model_registry.retired_model_reason(seat.get("vendor"), seat.get("model"))
+    if retired is not None and built.get("detail") == retired:
+        return "engine-config:%s: %s" % (built["reason"], retired)
+    return "engine-config:%s" % built["reason"]
+
+
 def _canonical_spawn_argv(opened):
     """Derive argv from the journal seat snapshot and cwd — G2 coherence source of truth."""
     snapshot = opened.get("resolvedInputs")
@@ -817,7 +825,7 @@ def _canonical_spawn_argv(opened):
         opts["claudeWriteSandbox"] = opened["claudeWriteSandbox"]
     built = engine_adapter.build_argv_result(seat, role_kind, opts)
     if built.get("reason") is not None:
-        return None, "engine-config:%s" % built["reason"]
+        return None, _engine_config_detail(seat, built)
     argv = list(built["argv"])
     suffix = _native_channel_suffix(opened)
     if suffix:
@@ -1307,6 +1315,9 @@ def _continuation_seat_mismatch(opened, seat):
     if not isinstance(snapshot, dict):
         return None
     if _continuation_seat_tuple(snapshot) != _incoming_seat_tuple(seat):
+        retired = model_registry.retired_model_reason(snapshot.get("engine"), snapshot.get("model"))
+        if retired is not None:
+            return "%s: %s" % (SEAT_REFUSAL_RUN_DIR_MISMATCH, retired)
         return SEAT_REFUSAL_RUN_DIR_MISMATCH
     return None
 
@@ -6670,7 +6681,7 @@ def _dispatch_review_impl(seat, *, prompt_path,
             if built["reason"] is not None:
                 err = _attach_sanitized_view(_with_run_fields(
                     {"ok": False, "reason": dispatch_outcome.REASON_UNRUNNABLE,
-                     "detail": "engine-config:%s" % built["reason"],
+                     "detail": _engine_config_detail(seat, built),
                      "attempts": 0, "forfeited": False, "terminal": True},
                     run_dir=run_dir_real or "", argv=[],
                 ), view)
@@ -7225,7 +7236,7 @@ def _dispatch_write_impl(seat, *, prompt_path, cwd,
         if built["reason"] is not None:
             return _write_preflight_terminal(
                 {"ok": False, "reason": dispatch_outcome.REASON_UNRUNNABLE,
-                 "detail": "engine-config:%s" % built["reason"],
+                 "detail": _engine_config_detail(seat, built),
                  "attempts": 0, "forfeited": False, "terminal": True},
                 run_dir=run_dir_real, argv=[],
             )

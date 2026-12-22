@@ -234,15 +234,15 @@ def test_validate_config_cases():
         False,
         "effort 'high' is not valid for model 'cursor-grok-4.6'",
     )
-    ok, reason = MR.validate_config("claude", "fable-5.1", "high", allow_override_only=False)
+    ok, reason = MR.validate_config("claude", "fable-5.2", "high", allow_override_only=False)
     assert ok is False and "override" in reason.lower()
-    assert MR.validate_config("claude", "fable-5.1", "high", allow_override_only=True) == (True, None)
-    ok, reason = MR.validate_config("codex", "fable-5.1", "high")
+    assert MR.validate_config("claude", "fable-5.2", "high", allow_override_only=True) == (True, None)
+    ok, reason = MR.validate_config("codex", "fable-5.2", "high")
     assert ok is False and "not registered" in reason
 
 
 def test_dispatch_token():
-    assert MR.dispatch_token("claude", "sonnet-5.5") == "sonnet"
+    assert MR.dispatch_token("claude", "sonnet-5.6") == "sonnet"
     assert MR.dispatch_token("codex", "gpt-5.6-sol") == "gpt-5.6-sol"
     assert MR.dispatch_token("cursor", "composer-2.5") == "composer-2.5"
     assert MR.dispatch_token("cursor", "cursor-grok-4.6", "xhigh") == "cursor-grok-4.6-xhigh"
@@ -257,9 +257,9 @@ def test_dispatch_token():
 
 
 def test_escalate():
-    assert MR.escalate("claude", "sonnet-5.5", "high") == ("claude", "opus-5.5", "high")
+    assert MR.escalate("claude", "sonnet-5.6", "high") == ("claude", "opus-5.6", "high")
     assert MR.escalate("cursor", "cursor-grok-4.6", "xhigh") is None
-    assert MR.escalate("claude", "fable-5.1", "high") is None
+    assert MR.escalate("claude", "fable-5.2", "high") is None
 
 
 def test_escalate_top_rung_is_none_for_every_vendor():
@@ -279,15 +279,15 @@ def test_escalate_steps_up_within_vendor_below_the_top():
 
 
 def test_fable_never_default():
-    assert MR._MODELS["claude"]["fable-5.1"]["override_only"] is True
+    assert MR._MODELS["claude"]["fable-5.2"]["override_only"] is True
     for role in MR.roles():
         for vendor in MR.vendors():
             cell = MR.matrix_config(role, vendor)
             if cell is not None:
-                assert cell[0] != "fable-5.1"
+                assert cell[0] != "fable-5.2"
     for vendor in MR.vendors():
         for model_id, _ in MR.ladder(vendor):
-            assert model_id != "fable-5.1"
+            assert model_id != "fable-5.2"
 
 
 _REVIEW_ROLES = ("reviewer", "reviewer-deep", "verifier", "auditor")
@@ -317,8 +317,8 @@ def test_allowlist():
         ("cursor-grok-4.6", "xhigh"),
     )
     impl_claude = MR.allowlist("implementer", "claude")
-    assert impl_claude[0] == ("sonnet-5.5", "high")
-    assert ("haiku-4.5", "medium") not in impl_claude
+    assert impl_claude[0] == ("sonnet-5.6", "high")
+    assert ("haiku-5.5", "medium") not in impl_claude
     assert ("gpt-6.2-sol", "high") in MR.allowlist("synthesis", "codex")
     assert MR.allowlist("synthesis", "cursor") == ()
 
@@ -338,8 +338,8 @@ def test_is_allowed():
 
 
 def test_parse_dispatch_token_vendors():
-    assert MR.parse_dispatch_token("claude", "opus") == ("opus-5.5", None)
-    assert MR.parse_dispatch_token("claude", "fable") == ("fable-5.1", None)
+    assert MR.parse_dispatch_token("claude", "opus") == ("opus-5.6", None)
+    assert MR.parse_dispatch_token("claude", "fable") == ("fable-5.2", None)
     assert MR.parse_dispatch_token("codex", "gpt-5.6-sol") == ("gpt-5.6-sol", None)
     assert MR.parse_dispatch_token("cursor", "composer-2.5") == ("composer-2.5", None)
     assert MR.parse_dispatch_token("cursor", "cursor-grok-4.6-xhigh") == (
@@ -604,10 +604,10 @@ def test_continuation_refuses_legacy_sonnet_label():
 
 
 # axis: the sonnet dispatch token still resolves to the renamed registry id (#1554)
-def test_sonnet_dispatch_token_resolves_to_sonnet_5_5():
+def test_sonnet_dispatch_token_resolves_to_sonnet_5_6():
     r = MR.resolve_dispatch("implementer", "claude")
     assert r["ok"] is True
-    assert r["model_id"] == "sonnet-5.5"
+    assert r["model_id"] == "sonnet-5.6"
     assert r["dispatch_token"] == "sonnet"
 
 
@@ -727,9 +727,9 @@ def _load_model_registry_at_sha(sha):
 
 
 _LEGACY_MATRIX_MODEL_IDS = {
-    "opus-5": "opus-5.5",
-    "fable-5": "fable-5.1",
-    "sonnet-5": "sonnet-5.5",
+    "opus-5": "opus-5.6",
+    "fable-5": "fable-5.2",
+    "sonnet-5": "sonnet-5.6",
 }
 
 
