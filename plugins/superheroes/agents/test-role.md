@@ -164,7 +164,7 @@ Collect findings under these named smells; **every finding cites its smell by na
   `premortem-reviewer`'s, and the two halves take opposite remedies: production commits inherit the
   *resolved* identity and a missing one parks, while a throwaway repo a fixture creates has no
   configured identity on a CI runner and its commits pass an explicit inline one. Both are stated in
-  the workhorse charter's §2. What the fixture
+  `rubric/launch-doctrine.md`. What the fixture
   half owes this smell is the red showing: that the check fails when the ambient identity is absent.
 
 ## Break-it tests

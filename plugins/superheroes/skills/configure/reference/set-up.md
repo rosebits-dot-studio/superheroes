@@ -78,7 +78,8 @@ in `test-pilot-init` Step 6.
 The verify command is the project's **fast iteration check**: for example lint, types, and the tests
 the change touched. It is not the project's full gate. A build re-runs it after every review fix
 round and on the final head, so a project whose verify command is its full gate pays that cost every
-time. Workhorse §8 says when the full gate runs.
+time. The workhorse charter's `## Done means` says when the verify command runs, and that CI has the
+final word on the full suite.
 
 <!-- decision-point: id=configure-setup-verify-command mode=notify kind=ask-user-question default="no verify command recorded when none is detectable; the owner is told code review is not available until one is set" carrier=review-crew-layer -->
 

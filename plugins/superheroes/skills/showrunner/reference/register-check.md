@@ -254,8 +254,8 @@ blocks**. **A non-zero exit blocks** filing — `undecided` blocks until the inp
 the child token is recognized, exactly like `fail`. See the showrunner charter's board-hygiene duty
 for the filing obligation.
 
-**Child build intake (workhorse §1).** When the routed issue is a **register-consuming child**,
-run the check at intake before the brief, whether or not the body contains a quoted block. A body
+**Child build intake (workhorse charter `## Starting`).** When the routed issue is a **register-consuming child**,
+run the check at intake before the plan, whether or not the body contains a quoted block. A body
 with zero quotes fails for a child that consumes an entry; a child declared on the register's
 `*No-entry children:*` line passes with zero quotes, and an undeclared child that no
 `*Consumers:*` line names still blocks as `child-unrecognized`. For a
@@ -269,7 +269,7 @@ applicability is genuinely unclear, that is a **routing gap, not a reason to pro
 with the advisor (a builder **parks**; the advisor resolves it before filing or before marking the
 package verified) rather than silently treating the check as inapplicable; that is the same
 fail-closed direction as **A non-zero exit blocks**. **A non-zero exit blocks** the build —
-`undecided` is a **park**, exactly like `fail`. See the workhorse charter's intake section for the
+`undecided` is a **park**, exactly like `fail`. See the workhorse charter's `## Starting` for the
 park obligation.
 
 **Package-read verification pass (showrunner duty 3).** At an epic package read's verification

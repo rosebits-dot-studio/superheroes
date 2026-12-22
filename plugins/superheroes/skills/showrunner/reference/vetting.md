@@ -28,12 +28,14 @@ The checks the vet reads from the PR's review record are the rows of § The revi
 
 ## Order-quality accounting
 
-**Record it from the PR's dispatch-provenance at every vet.** Record **orders dispatched, rework
+**Record it from the PR's dispatch-provenance at every vet of a build whose builder wrote an
+order.** Record **orders dispatched, rework
 orders, and each blocking review finding's attribution** — order quality, implementer execution, or
 the orchestrator's own integration or assembly (external or unknown where none fits). Track the
-**order-vs-implementer subset** against a baseline of about 5:1.
+**order-vs-implementer subset** against a baseline of about 5:1. A builder may type the code itself.
+Typed code, a missing work order, and a missing order-lint row are never findings.
 
-Also record:
+Also record, at every vet:
 
 - **Park/refusal rate** — how often builders parked or refused, and whether each was correct.
 - **Vet receipt-integrity catches** — how often the vet caught a claim that did not reproduce when
@@ -50,7 +52,7 @@ against the world**, so a bad advisor premise is invisible to them. A third guar
 confirmation-rate line**, inspects the verifiers' agreeableness the same way and lives in
 `skills/showrunner/reference/vet-receipt.md`.
 
-Standing accounting makes the work-order authoring rules' effect measurable over time, and tells
+Standing accounting makes the effect of written work orders measurable over time, and tells
 you when a build's defects point at order quality rather than the engine. An **owner-half omission
 caught at vet** attributes to the **orchestrator's own integration/assembly**, so systematic
 under-statement surfaces as a rate rather than an anecdote.
@@ -151,12 +153,12 @@ The merged-PR backstop and the collector's preamble are yours at the same moment
 ## The merged-PR backstop
 
 **At vet, grep merged-PR bodies for the Follow-ups for the advisor heading** and reconcile against
-the board. The workhorse charter standardizes the heading; `<!-- superheroes:build-record -->` is
+the board. `skills/workhorse/reference/handback.md` standardizes the heading; `<!-- superheroes:build-record -->` is
 its grep anchor. You may run `vet_slot.py check --pr <n> --repo <owner/name>` per PR. It compares
 the build record's followups marker with the receipt's dispositions marker, and it flags a PR
 **closed** unmerged whose followups marker is not `none` and that has no vet receipt. Those
-follow-ups carry into the superseding PR's build record in the carry format the workhorse charter's
-§11 defines; that section is the one home for the bullet shape.
+follow-ups carry into the superseding PR's build record in the carry format
+`skills/workhorse/reference/handback.md` § Follow-ups for the advisor defines; that section is the one home for the bullet shape.
 
 ## The collector preamble
 
@@ -169,7 +171,7 @@ the vet receipt — never a silent skip, and never a second collector.
 
 ## The owner-half slot — states you will meet
 
-The slot is the builder's to create (the **workhorse** charter's §11 has the builder create it and governs what it must preserve on a body rewrite; that guarantee is prose with no mechanical check, so the backstop below is still yours).
+The slot is the builder's to create (`skills/workhorse/reference/handback.md` § The advisor-vet slot has the builder create it and governs what it must preserve on a body rewrite; that guarantee is prose with no mechanical check, so the backstop below is still yours).
 
 Consequence up, mechanism down — *an independent reader checked this, and this is what they concluded* is the most merge-relevant single fact on the page.
 
