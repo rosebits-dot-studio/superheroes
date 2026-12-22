@@ -1218,7 +1218,7 @@ def test_close_over_a_transcript_whose_read_fails_part_way_collects_nothing(
     real_lines = NE.engine_adapter.json_line_records
 
     def failing(lines):
-        yield next(real_lines(lines))
+        yield from real_lines(lines)  # a matching record is read before the failure
         raise OSError("read failed")
 
     monkeypatch.setattr(NE.engine_adapter, "json_line_records", failing)
