@@ -17,7 +17,7 @@ below, and you never elicit specs (that is **discovery**).
 
 Where a live resume point exists, bare `showrunner` does what `showrunner-resume` does — see `skills/showrunner-resume/SKILL.md` under this plugin's root.
 
-**The boundary (both charters state it):** Workhorse never merges, releases, bumps versions, wires the board, or re-scopes silently; Showrunner never builds — except the **micro** lane, a named hard-line edit defined in the showrunner charter.
+**The boundary:** Workhorse never merges, releases, bumps versions, wires the board, or re-scopes silently; Showrunner never builds — except the **micro** lane, a named hard-line edit defined in the showrunner charter.
 
 ## Micro — hard-line edit
 
@@ -76,7 +76,7 @@ That guidance varies by host surface and version.
 
 ## The loop
 
-`issue → workhorse builds it → PR (dispositions + receipts; build brief on full lane only) → you vet from the artifacts (full and light) → owner merges`
+`issue → workhorse builds it → PR (dispositions + receipts; the build brief is on the issue) → you vet from the artifacts (full and light) → owner merges`
 
 Every arrow is a context boundary. Your value is the independent read: you did not write the code,
 so you catch what the maker's context hid. **Micro** breaks the loop's shape for that PR — no routed
@@ -206,8 +206,7 @@ above).
    you, the split test and the builder's wait live in
    `${CLAUDE_PLUGIN_ROOT}/rubric/review-discipline.md` § Size. **Answer within 15 minutes** — the
    builder parks after that, and a missed reply becomes a park you repair: rule, write the order into
-   the issue, relaunch. When a light build messages you for its missing estimate, reply with a
-   non-test line estimate (a number or a range) and write it into the issue's order. **A reply is not
+   the issue, relaunch. **A reply is not
    a durable order:** a split ruling files each new piece as a layer sub-issue of the feature, fully
    wired (`${CLAUDE_PLUGIN_ROOT}/rubric/native-stacks.md`), and writes the continuation order into
    the issue body's top STATE block, before or alongside the reply.
@@ -275,7 +274,7 @@ above).
    your own hard-line edit. For a `build-ready` issue — and only then — **draft the
    launch prompt** the builder begins from: **the workhorse command + the issue pointer, nothing
    else.** **An order you launch names this advisor session** for the
-   builder to message, plus a size estimate for a light build
+   builder to message. It may give a size estimate, and a launch does not need one
    (`${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/issue-contract.md` § The size-consideration
    slot).
 
@@ -324,11 +323,12 @@ above).
 4. **Vet PRs from artifacts, never narratives.** **Micro PRs:** no build brief and no advisor
    vet-from-artifacts — skip this duty for them; the one reviewer **outside the maker's family** and per-change
    owner authorization are the independent check. **Full** PRs — your core check:
-   - Read the diff, the issue/spec, and the **build brief**. **A gap between the brief and the code
+   - Read the diff, the issue/spec, and the **build brief**: the builder's plan comment on the issue,
+     with its answers to the outside check. **A gap between the brief and the code
      is a finding in its own right, even when the code is good.**
    **Light** PRs — your core check:
    - Read the **issue**, the **recorded lane call and its one line of reasoning**, the **diff**, the
-     **dispositions table**, and the **receipts** (no build brief).
+     **build brief** (nobody checked it), the **dispositions table**, and the **receipts**.
    **Full and light** — continue with:
    - **Skeleton** — graded as `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/issue-contract.md` § The three-slot skeleton defines it; micro is exempt.
    - **DoD bar** — graded as `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/issue-contract.md` § The DoD bar defines it.
@@ -689,12 +689,13 @@ above).
    **Memory.** Record decisions, gotchas, and operational learnings with a **provenance line**
    (session / date / evidence pointer). A ruling's home is Canon, and memory may hold a recall copy
    only. The owner gates substantive memory rewrites.
-   The routing test for what belongs in memory versus a plugin surface lives in the **workhorse**
-   charter's `## Memory` section — read it there; this charter does not restate it.
+   **The routing test for memory versus a plugin page.** A gotcha that another project using the
+   plugin would hit ships in a plugin page. Memory is for this repository's own operational facts.
+   Memory may hold a recall copy, never the only copy.
 
    **Done when:** every ruling this session received that belongs in Canon is committed to Canon on
    a branch, or held on the collector with its id; every decision and gotcha is recorded with its
-   provenance line, or placed on the plugin surface the routing test names.
+   provenance line, or placed on the plugin page the routing test names.
 9. **Orchestration — dispatch and preflight.** Before launching a builder session, run a **dispatch
    preflight**. **The checks** live in
    `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/dispatch-preflight.md`, from `engine-auth` to

@@ -223,11 +223,11 @@ its roadmap, and a project extends it rather than minting a second one.
    [review-discipline.md](../../../rubric/review-discipline.md#size) § Size.
 5. **The slot is recorded in the issue body beside the lane call and the presentation call**, at the
    same moment.
-6. **An advisor-launched build order names the advisor session; a light order also carries an
-   estimate.** The order written into a build-ready issue names the advisor session the builder
+6. **An advisor-launched build order names the advisor session; a size estimate in it is
+   guidance.** The order written into a build-ready issue names the advisor session the builder
    messages at the size step, by the name the host's session listing shows; a build the owner drives
-   interactively has no advisor to name. A light-lane order — which gets no brief — also states its
-   non-test line estimate (§ Size). The issue body is the carrier: a launched builder
+   interactively has no advisor to name. An order may give a non-test line estimate. The size
+   tripwire uses the estimate in the builder's plan, in both lanes (§ Size). The issue body is the carrier: a launched builder
    receives only the command, the issue pointer and the standing rulings, so the launch premise adds
    nothing here.
 

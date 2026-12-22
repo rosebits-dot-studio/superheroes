@@ -66,10 +66,12 @@ an orchestration engine (PR #478/#479 — retired the spine and the
 issue → build brief → build → review → ready PR → advisor vet → owner merge
 ```
 
-A **build brief** is the builder's own architecture note — shape, contracts & state,
-reuse plan, hard seams, rejected alternatives, consequential flags — checked once by a
-fresh cross-vendor reviewer before code and vetted against at the PR. It is not a
-definition-doc: it lives in the issue/PR, not on disk under `docs/`. The one
+The **build brief** is the builder's short plan, posted on the issue before code. It holds what
+changes where, the one or two riskiest spots, and the builder's estimate of non-test lines. In the
+full lane it also names the good cases that must keep working and how a failure would show, and one
+outside reviewer checks it before code. In the light lane nobody checks it. The comment on the issue
+is its one copy. The PR links to it and to the answers to the outside check, and the vet reads it
+there. It is not a definition-doc: it is not a file on disk under `docs/`. The one
 definition-doc that survives the v1→v2 pivot is the **`spec`** (§3) — still owner-gated,
 still produced by The Architect.
 
@@ -90,9 +92,8 @@ still produced by The Architect.
   `/superheroes:showrunner-handoff` (deliberate handover before the seat goes dark) and
   `/superheroes:showrunner-resume` (pick up durable state); a new seat runs resume first.
 - **Workhorse** — the builder session: issue-scoped, disposable, parallelizable. Takes a
-  routed issue, writes and gets the build brief checked, delegates all implementation to
-  tiered subagents or engines, verifies every receipt itself, runs test-pilot and
-  multi-model review, hands back a ready PR with dispositions and receipts. **Never
+  routed issue, posts the build brief, types the code itself or hands parts to helpers, verifies
+  the work, and gets an independent review before it hands back a ready PR. **Never
   merges, releases, bumps versions, or wires the board.**
 - **Detective** — the diagnosis session: observe-only when the cause is separately
   valuable (unknown cause, cross-cutting blast radius, or a failed first fix); demonstrates
@@ -114,8 +115,8 @@ still produced by The Architect.
   **composed to complement** the builder's vendor so the maker's vendor never dominates its
   own checking.
 - **Test-Pilot** — browser-evidence verification: plans derived from the spec/issue,
-  executed for real. Observe-and-report only — a bug it finds becomes a work order, it
-  never fixes.
+  executed for real. Observe-and-report only — a bug it finds goes back to the build session,
+  which fixes it or hands it to a helper; it never fixes.
 - **Guardian** — the maintainability guardian: periodic read-only sweeps of repo health;
   findings reach the owner as consequences; never edits code, never files issues itself,
   never runs or owns enforcement. (Its authoritative definition lives in `skills/guardian/SKILL.md`.)
@@ -656,8 +657,8 @@ A **configuration gate** is a third, distinct control: an invalid engine×tier c
 is refused at configure/calibration time and cannot be saved — not an engine-selection
 degrade and not a post-hoc result check.
 
-**Build-engine contract.** A builder's implementer orders (the Workhorse charter,
-`agents/implementer.md`) dispatch through the supervised write runner on the calibrated
+**Build-engine contract.** A builder may type the code itself. A helper order (the Workhorse charter,
+`agents/implementer.md`) dispatches through the supervised write runner on the calibrated
 implementation engine: `claude` runs the sandboxed Claude write channel, codex and cursor
 their own CLIs. The Claude write sandbox is offline by default, and a project may open four kinds of
 access (network domains, loopback ports, Unix sockets in the sandbox's temp dir, extra writable
@@ -716,8 +717,8 @@ both run `codex --version` first, and a CLI below that floor is refused by name,
 (an unparseable version is refused `codex-cli-version-unknown`). A cached liveness
 receipt never skips that check, so an older CLI is told at preflight or composition,
 never first inside a review seat. Dispatch provenance — the concrete engine,
-model, and effort actually used — is recorded in the PR body (the Workhorse
-charter's "dispatch provenance" section), not a separate journal.
+model, and effort actually used — is recorded in the PR body
+(`skills/workhorse/reference/handback.md` § The build record), not a separate journal.
 
 **Cursor is the token-efficiency engine** (owner-ratified 2026-07-09): Cursor is a
 **gateway CLI, not a single vendor** — the same `cursor-agent` account can also reach
@@ -920,7 +921,7 @@ PR-body markers from the retired execution spine survive independently of it:
   filed issue and reason). The **deterministic code gate** that used to seed and park on
   this table (`pr_entry.py`/`dod_gate.py`) retired with the execution spine (#478); the
   table now survives as the convention `rubric/review-discipline.md` documents —
-  the **workhorse** charter's ready-PR section (§11) mandates authoring it and
+  `skills/workhorse/reference/handback.md` § The DoD disposition table mandates authoring it and
   **review-code**'s review seat verifies it in PR mode (the deterministic gate is not
   reinstated; the mandate and the seat are the enforcement).
 - **Build-record boundary** (`<!-- superheroes:build-record -->`) — everything **above**
@@ -944,9 +945,9 @@ PR-body markers from the retired execution spine survive independently of it:
     pending disposition set, whose body is either the items or the literal **None**.
   - `<!-- superheroes:advisor-vet -->` — the only one in the **PR body**: the **append-only** boundary
     of the advisor's write inside the `## Advisor vet` owner-half slot. Unlike its two siblings it is
-    **builder-emitted at handback** — the workhorse charter's §11 skeleton stamps it into the empty
-    slot, together with an advisor-facing reminder comment beneath it that the advisor's write
-    replaces — and the advisor writes **beneath** it, re-stamping it only when a body rewrite dropped it.
+    **builder-emitted at handback** — the skeleton in the workhorse charter's `## Handing back`
+    stamps it into the empty slot, together with an advisor-facing reminder comment beneath it that
+    the advisor's write replaces (`skills/workhorse/reference/handback.md` § The advisor-vet slot) — and the advisor writes **beneath** it, re-stamping it only when a body rewrite dropped it.
 
   Receipt shape and the owner-half register live in
   `plugins/superheroes/skills/showrunner/reference/vet-receipt.md` — the authoritative home;
@@ -954,7 +955,7 @@ PR-body markers from the retired execution spine survive independently of it:
   names the literals and their locations, and does not restate the receipt's shape.
 
   **Lifecycle — and why nothing flags their absence.** `advisor-vet` **is** a builder obligation
-  (the §11 skeleton stamps it); the other two are not, and **none of the three is a review-seat
+  (the handback skeleton stamps it); the other two are not, and **none of the three is a review-seat
   check**: a build's pre-handback `review-code` runs before any vet exists (in PR mode on the
   draft PR a full-lane build opens first), so a missing vet-receipt marker at review time is
   the **normal** state and must never be emitted as a finding. (The §11 drift test enumerates this
@@ -975,8 +976,8 @@ PR-body markers from the retired execution spine survive independently of it:
   per id, `- FU<n>: <disposition>`, and carry one `<!-- superheroes:dispositions FU1 FU2 -->` marker
   (or `<!-- superheroes:dispositions none -->`). `plugins/superheroes/lib/vet_slot.py`'s `write` is
   the one home for the `## Advisor vet` slot write and refuses when the two markers disagree. The
-  class and disposition vocabulary is taught, not coded: the build-record list in the **workhorse**
-  charter's §11, the receipt field and the command in
+  class and disposition vocabulary is taught, not coded: the build-record list in
+  `skills/workhorse/reference/handback.md` § Follow-ups for the advisor, the receipt field and the command in
   `plugins/superheroes/skills/showrunner/reference/vet-receipt.md` field 7. Accepted limit: each
   marker is its author's declaration, so the writer reads no prose and the vet reads the prose
   against the markers.
@@ -1004,8 +1005,8 @@ A **missing** `<!-- superheroes:build-record -->` boundary marker or a **missing
 **Important** / `tradeoff` / author-resolved shape as the DoD-table check, not a silent
 pass. An empty degradation list is only clean when the section body is the literal word
 **None**; marker absence and **None** are different states. Every copy-holder of this
-floor — `rubric/review-discipline.md` (Ship-phase honesty), `skills/workhorse/SKILL.md`
-§11, and `skills/review-code/SKILL.md` step 7 — restates it as an inline enumerated
+floor — `rubric/review-discipline.md` (Ship-phase honesty),
+`skills/workhorse/reference/handback.md`, and `skills/review-code/SKILL.md` step 7 — restates it as an inline enumerated
 triple in order after the omission-floor anchor, with the marker literals byte-identical
 across all three copy-holders; that enumerated shape is what makes per-row drift
 mechanically detectable rather than a judgment call, because a copy that merges the three
@@ -1021,7 +1022,7 @@ existing *PR-body honesty check (PR mode only)* — already PR-gated, already re
 author-resolved finding. The floor is the **same check emitting the same finding shape**.
 There is no read-only review: a full-lane build's pre-handback `review-code` run is in PR mode on
 the draft PR the builder opens first and writes its review record against it (workhorse charter
-§10), and it runs the driver-owned auto-fix loop, which does not run step 7
+`## Review`), and it runs the driver-owned auto-fix loop, which does not run step 7
 (`skills/review-code/reference/auto-fix-loop.md`). So the **advisor's vet** is the ratified
 independent checker for the principle in every case (do not add a new body-aware pass here).
 
@@ -1102,15 +1103,16 @@ nothing (literal renamed, moved, duplicated, or malformed) it raises rather than
 an empty set that would make the equality vacuously pass. A rename of the truth then
 **fails the drift test**, not production.
 
-*Worked example 1 — the cross-charter boundary line and cross-lane invariants.* Both session
-charters state the identical two-sided fact — "Workhorse never merges/releases/bumps versions/wires
-the board/re-scopes silently; Showrunner never builds — except the **micro** lane, a named
-hard-line edit defined in the showrunner charter." Neither charter is authoritative over the other,
-so `lib/tests/test_charter_boundary_sync.py` keeps a **symmetric** byte-identical equality check on
-that boundary line between `skills/showrunner/SKILL.md` and `skills/workhorse/SKILL.md`. The same
-file now also carries **asymmetric** rows for named cross-lane invariants — **resolve-upward**, the
+*Worked example 1 — the cross-charter boundary and cross-lane invariants.* Two charters hold a
+hard-line sentence about the boundary. `skills/showrunner/SKILL.md` holds the full boundary:
+"Workhorse never merges, releases, bumps versions, wires the board, or re-scopes silently;
+Showrunner never builds — except the **micro** lane, a named hard-line edit defined in the
+showrunner charter." `skills/workhorse/SKILL.md` holds the builder's own line: "Never merge,
+release, bump a version, force-push, or push to `main`." The two sentences differ, so
+`lib/tests/test_charter_boundary_sync.py` checks each one in its own file. The same
+file also carries **asymmetric** rows for named cross-lane invariants — **resolve-upward**, the
 **not-engaged-never-passes** probe rule, and the **waiver bounds** — where
-`rubric/review-discipline.md` is the authoritative home and the charters hold deliberate
+`rubric/review-discipline.md` is the authoritative home and the copy-holders hold deliberate
 paraphrases. Those rows are **clause-presence sentinels**, not byte-equality or semantic equality.
 Each shared clause is checked in **exactly one** named home section; each copy-holder is checked in
 **exactly one** named section in that file. Shared clauses are **first verified present in the home**
@@ -1152,18 +1154,17 @@ at that module and keeps no hand-maintained copy, so no drift test remains for t
 enumeration.
 
 *Worked example 5 — the anchor resolution tests.* The three per-kind anchor resolution tests
-(`spec-section`, `receipt`, `ruling`) are a cross-boundary fact: they are **operative text** in
-`plugins/superheroes/skills/workhorse/SKILL.md` §1, where the builder applies them at intake, and
-they are stated in full in
+(`spec-section`, `receipt`, `ruling`) are a cross-boundary fact. They are stated only in
 `plugins/superheroes/skills/showrunner/reference/issue-contract.md` under `## Anchor resolution`,
-which is the authoritative home. The showrunner charter,
+which is the authoritative home. The builder applies them at intake, and
+`plugins/superheroes/skills/workhorse/SKILL.md` `## Starting` points there. The showrunner charter,
 `plugins/superheroes/skills/showrunner/SKILL.md`, is also a copy-holder for the filing, repair,
 notice, and standing-row clauses. `plugins/superheroes/skills/showrunner/reference/vet-receipt.md`
 carries the owner-half delivery clause for the standing anchor-coverage row. These copy-holders are
 drift-tested by
-`lib/tests/test_ssot_drift.py`, which compares the resolution bullets **whitespace-normalized** —
-so re-wrapping a charter paragraph is free while dropping a qualifier is not — and which applies
-the same normalization to **clause checks** as well as bullet equality. It additionally asserts that
+`lib/tests/test_ssot_drift.py`, which runs its **clause checks** **whitespace-normalized** —
+so re-wrapping a charter paragraph is free while dropping a qualifier is not. It also checks that
+the home holds all three resolution bullets, and asserts that
 the **inverted forms are absent**. That second half is what makes the guard bite: a presence-only
 check for both "numbered greater than N" and "date" happily passes prose reading *"use date comparison
 instead of entries numbered greater than N."* A presence sentinel proves a phrase is there, never
@@ -1351,7 +1352,8 @@ a hook without a ledger entry is an unexamined divergence with no trigger to ret
 The worktree guard (`LEDGERS.md` §1.1 — a minimal PreToolUse hook on Claude Code that
 denies git commands that would silently destroy uncommitted work) is the live example of
 a divergence that earned its entry: it names its consumer (every Claude Code build
-session's revert/mutation-probe path — workhorse charter §8 — and every implementer
+session's revert/mutation-probe path —
+`skills/workhorse/reference/dispatch-mechanics.md` § Mutation probes — own detached worktree — and every implementer
 subagent, since plugin hooks fire inside subagents), states the platform primitive it
 awaits (plugin-shippable native permission rules that can express a state-conditional
 deny), and carries the trigger that retires it.
@@ -1401,8 +1403,8 @@ third promise: route decisions to the owner as consequences, never as craft call
 
 **Still unbuilt.** (a) **Settled** (issue #661, owner-ratified 2026-07-27): how a PR makes its
 after-state inspectable — ranked entry-point levels, drive-to-state instructions, and the
-two-half PR body — now lives in `plugins/superheroes/rubric/review-discipline.md` and the
-**workhorse** charter's §11; cite those homes, do not restate the ranking here. (b) The generic
+two-half PR body — now lives in `plugins/superheroes/rubric/review-discipline.md` and
+`skills/workhorse/reference/handback.md` § The owner half; cite those homes, do not restate the ranking here. (b) The generic
 perceivability list ships as the **default**;
 the **configure profile** is the named eventual home for per-owner taste domains, so a consuming
 advisor does not re-derive what "taste" means for their owner. Not built yet.
@@ -1423,7 +1425,7 @@ canonical ruling record is `LEDGERS.md` §4.
 > shared rule in `lib/wave_watch.py`. `plugins/superheroes/lib/heartbeat.py`'s module constants are
 > **authoritative** for the heartbeat.
 
-**Producers:** the workhorse builder (`skills/workhorse/SKILL.md` — stamp duty in §7) and a launched detective (`skills/detective/SKILL.md` — stamp duty in § What you may write).
+**Producers:** the workhorse builder (`skills/workhorse/SKILL.md` — stamp duty in § Pages for particular situations, recipe in `rubric/launch-doctrine.md` § Heartbeat stamps) and a launched detective (`skills/detective/SKILL.md` — stamp duty in § What you may write).
 **Consumers:** the showrunner's scheduled liveness sweep (`skills/showrunner/SKILL.md` duty 9);
 `lib/wave_watch.py` for `lane-terminal` and `lane-blocked`.
 

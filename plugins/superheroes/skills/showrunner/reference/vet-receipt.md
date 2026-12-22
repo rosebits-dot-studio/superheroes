@@ -116,7 +116,10 @@ shape is wrong and the thinking wins.
    to **order quality**, **implementer execution**, or **the orchestrator's own integration/assembly**
    (external or unknown where none fits); the **park/refusal** rate with whether each was correct; and
    your own **receipt-integrity catches** — claims that did not reproduce when re-run against the
-   world. Each record **names its window**. **Zero of either guard is a signal to inspect, never a
+   world. The order figures count only the orders a builder wrote. Where it wrote none, they read
+   `none, the builder typed it`. That is a normal answer, never a finding, and a missing order-lint
+   row is not a finding either. A session that typed code is still a maker, and its model family is
+   still recorded. Each record **names its window**. **Zero of either guard is a signal to inspect, never a
    clean sheet:** both are prose, so an agreeable model drives either rate to zero and it reads as a
    clean batch. Inspecting means re-reading a sample of that batch's park and vet receipts, not
    noticing the zero.
@@ -197,7 +200,7 @@ are never holding the inventory in working memory.
 | the body carries **headline before/after numbers** | reproduction, by you, not a restatement |
 | the issue carries a **show it** call | the show-it check (and the timing consequence duty 4 sets out) |
 | the issue carries a **lane call** | the lane-call backstop, **both directions** |
-| the PR carries a **build record** (a full or light build) | the **size-tripwire check** — the build record's size tripwire row against the non-test count at each commit in the PR's history and the build's starting estimate, both as `rubric/review-discipline.md` § Size defines them; a crossed row cites the issue record its form names; a missing row is a finding. The row's forms live in `skills/workhorse/reference/handback.md` § The size tripwire row |
+| the PR carries a **build record** (a full or light build) | the **size-tripwire check** — the build record's size tripwire row against the non-test count at each commit in the PR's history and the estimate in the builder's plan, both as `rubric/review-discipline.md` § Size defines them; a crossed row cites the issue record its form names; a missing row is a finding. The row's forms live in `skills/workhorse/reference/handback.md` § The size tripwire row |
 | a **prior receipt on this PR is being corrected** | a dated correction, **edited in place** — never a superseding comment |
 | the collector holds an item whose **proposing ordinal is two or more below this vet's ordinal** | an **escalation line** naming that item and stating plainly that **the owner batch is not happening** |
 | the vet's evidence includes an **observed-in-the-field failure** — a real incident, a field report, or a reproduction — rather than a hypothetical. | the **revisit-registry scan** — read the project's revisit-trigger registry (the pinned comment on the collector issue) and state whether this vet's evidence fires any recorded revisit trigger, naming the row if it does. Cite the registry's canonical home, `skills/showrunner/reference/owner-decisions.md`. |
@@ -284,7 +287,7 @@ A record with no "listed for the vet" reason needs no line for it: the vet write
 
 **Whether a seat read its calibration is read from the record's own fields.** Read it from that reviewer row's `calibrationRead`, and, for the test lens, from the record's `testLens`. Never read it from the seat's `investigated` array: the sanitized view tells every seat never to list those absolute paths there, so "no calibration file in `investigated`" holds of every seat, calibrated or not, and is not evidence of anything. A `calibrationRead` entry of `unknown`, and a row or record that reads unmeasured, are not "did not read". The review record checks have no row for the calibration read, and this paragraph holds no PR on its own.
 
-**A `judgement` answer, worked.** The record certifies commit A, and the builder then pushes commit B. **Cleared:** the check answers `judgement` and lists one hunk, which rewords a code comment and changes no claim. The vet reads it, passes `--judged-clear`, and with CI green on B the outcome is `READY`. **Holding:** B instead changes the expected value in one of a test's assertions. The vet cannot call that hunk non-semantic, so it does not pass `--judged-clear`, the outcome is `NOT-READY`, and the PR waits for a returning-round review (workhorse §12's second row).
+**A `judgement` answer, worked.** The record certifies commit A, and the builder then pushes commit B. **Cleared:** the check answers `judgement` and lists one hunk, which rewords a code comment and changes no claim. The vet reads it, passes `--judged-clear`, and with CI green on B the outcome is `READY`. **Holding:** B instead changes the expected value in one of a test's assertions. The vet cannot call that hunk non-semantic, so it does not pass `--judged-clear`, the outcome is `NOT-READY`, and the PR waits for a returning-round review, as the re-review table in `skills/workhorse/reference/handback.md` says.
 
 A `ruling` whose reason starts `owner ruling "<words>" (<url>)` is followable. The vet opens the link and checks that the comment is the owner's ruling covering that finding and that no later owner decision overturned it. For every `ruling` outcome, whatever decision it cites (an owner ruling, a scope ruling, the advisor's bound, or a ruling named only in its reason's prose), the vet also reads that decision's words, because the record settles the finding without reading them: where the words order a fix in this PR, the vet confirms that fix holds at the record's final commit and, when the PR head differs from it, on the head being vetted too. Words that accept this PR with the fix deferred to a follow-up or another PR order nothing here; words that make this PR's merge wait on work elsewhere hold the row until that work has merged, and the receipt names the condition and the merged commit that met it. If any of these fails, the row holds the PR.
 
@@ -623,7 +626,7 @@ it:
 - `<!-- superheroes:pending-proposals -->` — immediately above spine field 7's **pending** set (its
   body is the items, or the literal `None`).
 - `<!-- superheroes:advisor-vet -->` — the boundary of your write inside the PR's `## Advisor vet`
-  owner-half slot. The slot's **first line** is the verdict line, in spine field 1's form. **The builder stamps the marker for you** (workhorse charter §11), together with a
+  owner-half slot. The slot's **first line** is the verdict line, in spine field 1's form. **The builder stamps the marker for you** (workhorse charter `## Handing back`), together with a
   reminder comment beneath it; you write **beneath the marker**, and your write **replaces the
   reminder**. The slot is **append-only and yours**: you edit your own prior text in place, never the
   builder's prose — with exactly one exception, **the reminder**, which is the sole piece of
@@ -647,8 +650,8 @@ it:
   restore the verdict and re-stamp. The other dropped-write state is **marker present, reminder and
   verdict both gone**.
 
-**No review seat checks these at review time.** A build's pre-handback review runs in branch mode,
-before a PR body or a vet exists, so their absence during a review is the normal state and is never a
+**No review seat checks these at review time.** A build's pre-handback review runs before a vet
+exists, so their absence during a review is the normal state and is never a
 finding. (A CI drift test *does* read these literals — it pins them to the marker inventory in
 `CONVENTIONS.md` §10.7 so the bytes cannot drift between copies — but that is a docs-consistency check,
 not a consumer of the markers in a PR.) They exist so *your own* backstops have a grep anchor — above
@@ -667,7 +670,7 @@ Two artifacts, two skeletons. **The receipt comment:**
 **Calls accepted.** <call — why> | `None`
 **What the owner still carries that the owner half does not say.** <consequence> | `None`
 **Degradations.** <build's, and my own> | `None`
-**Accounting.** orders <n>, reworks <n>, attribution <…>; parks/refusals <…, each correct?>;
+**Accounting.** orders <n>, reworks <n>, attribution <…> | `none, the builder typed it`; parks/refusals <…, each correct?>;
 receipt-integrity catches <…>; panel confirmation rate <rate or `not derivable from the receipt`>,
 inspection <what you did>; window: <…>
 **Dispositions — completed.**
