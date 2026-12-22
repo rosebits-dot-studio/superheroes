@@ -3538,13 +3538,15 @@ def _fold_served_model_check(run_dir_real, state):
             found = []
             try:
                 with open(os.path.join(run_dir_real, "attempt-%d.stdout" % att), "rb") as fh:
-                    capped = _bounded_stdout_cap_from_file(
-                        fh, MAX_STDOUT_CAPTURE, CAP_STREAM_STDOUT)[0]
+                    capped, truncated, _observed = _bounded_stdout_cap_from_file(
+                        fh, MAX_STDOUT_CAPTURE, CAP_STREAM_STDOUT)
                 if capped is None:
                     complete = False
                 else:
                     stdout = capped.decode("utf-8", errors="ignore")
-                    if _calibration_capture_truncated(slot.get("ended") or {}, stdout):
+                    # axis: this read's own loss counts beside the producer's earlier byte count
+                    if truncated or _calibration_capture_truncated(
+                            slot.get("ended") or {}, stdout):
                         complete = False
                     found = engine_adapter.claude_served_models(stdout)
             except FileNotFoundError:
