@@ -315,7 +315,18 @@ def test_every_launchable_charter_carries_the_heartbeat_stamp_duty(name):
     # axis: a launcher-issued lane stamps its heartbeat, so each launchable charter's skill names the producer call
     root = os.path.dirname(os.path.dirname(os.path.realpath(L.__file__)))
     with open(os.path.join(root, "skills", name, "SKILL.md"), encoding="utf-8") as fh:
-        assert 'lib/heartbeat.py" stamp' in fh.read()
+        skill = fh.read()
+    if name != "workhorse":
+        assert 'lib/heartbeat.py" stamp' in skill
+        return
+    # The builder charter carries a situations-table row; the full command lives in launch doctrine.
+    rows = [line for line in skill.splitlines() if line.startswith("|") and hb.LAUNCH_ID_ENV in line]
+    assert len(rows) == 1 and "lib/heartbeat.py" in rows[0]
+    for state in sorted(hb.TERMINAL_STATES):
+        assert "`%s`" % state in rows[0]
+    with open(os.path.join(root, "rubric", "launch-doctrine.md"), encoding="utf-8") as fh:
+        stamps = fh.read().split("\n## Heartbeat stamps\n", 1)[1].split("\n## ", 1)[0]
+    assert "lib/heartbeat.py stamp" in stamps
 
 
 @pytest.mark.parametrize("name", ["workhorse", "detective"])

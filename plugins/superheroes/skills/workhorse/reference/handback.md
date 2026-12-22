@@ -303,7 +303,19 @@ The row name is the review record's row name exactly, byte for byte, and `*` nam
 
 A change that alters meaning gets reviewed again. Pure wording does not.
 
-- A scoped review pass after handback writes its own review record on the head it reviewed.
+| What changed since the last review | What it needs |
+|---|---|
+| Only hunks that change no meaning: wording that changes no claim and states no rule, or a move or rename with no behaviour change | no review; CI green on the new head |
+| A fix inside a surface already reviewed | a scoped pass by one reviewer on what changed since the last review (in the light lane, the seats `light-seats` returns with `--last-reviewed`) |
+| A new surface or behaviour, or anything that undoes an earlier review conclusion | the full review again |
+
+Product code, a test's assertions or inputs, configuration, CI, a hook, a rule that a session or a gate
+follows, and a claim the PR makes all change meaning. A hunk you cannot clearly call meaningless takes the
+second row or a higher one.
+
+- A scoped review pass after handback writes its own review record on the head it reviewed. The new
+  record relists every finding the earlier record listed, with its outcome, because the vet reads only
+  the latest record.
 - A conflict fix goes to the vet first. A scoped returning review of the merge runs only when the vet
   calls the fix material or the head-coverage check answers `needs-review` for another reason
   (`rubric/review-discipline.md` § The rule — no unreviewed PRs).

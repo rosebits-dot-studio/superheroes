@@ -21,7 +21,6 @@ import transition_notes  # noqa: E402
 _NATIVE_STACKS = os.path.join(_PLUGIN, "rubric", "native-stacks.md")
 _REVIEW_SKILL = os.path.join(_PLUGIN, "skills", "review-code", "SKILL.md")
 _ROUND_DRIVER = os.path.join(_PLUGIN, "skills", "review-code", "reference", "round-driver.md")
-_WORKHORSE = os.path.join(_PLUGIN, "skills", "workhorse", "SKILL.md")
 _HANDBACK = os.path.join(_PLUGIN, "skills", "workhorse", "reference", "handback.md")
 _TRANSITION = os.path.join(_PLUGIN, "TRANSITION.md")
 
@@ -43,12 +42,6 @@ def _slice(text, start_heading, end_heading):
 
 def _stays_current():
     return _flat(_slice(_text(_NATIVE_STACKS), "## How a stack stays current", "## Anti-patterns"))
-
-
-def _workhorse_section(number):
-    # § 12 is the last numbered section; "## Memory" follows it
-    end = "## Memory" if number == 12 else "## %d. " % (number + 1)
-    return _flat(_slice(_text(_WORKHORSE), "## %d. " % number, end))
 
 
 # --- rubric/native-stacks.md -----------------------------------------------------------------------
@@ -122,24 +115,23 @@ def test_review_code_skill_says_the_session_reads_the_pinned_base_and_catches_up
     assert "reviewed as a returning PR" in text
 
 
-# --- workhorse --------------------------------------------------------------------------------------
+# --- the builder's catch-up rules (native-stacks.md) ------------------------------------------------
 
-def test_workhorse_section_10_names_the_catch_up_before_handback():
-    # axis: § 10 says the layer catches up before handback and the handback check refuses stack-not-caught-up
-    section = _workhorse_section(10)
-    assert "A stacked layer catches up before handback." in section
-    assert "catch-up reviewed as a returning review" in section
-    assert "`stack-not-caught-up`" in section
-    assert "start a new session" not in section
+def test_native_stacks_layer_lane_names_the_catch_up_before_handback():
+    # axis: a layer's own lane steps say it catches up before handback, as § How a stack stays current says
+    step = _flat(_slice(_text(_NATIVE_STACKS), "3. **Catch up.**", "4. **Hand back.**"))
+    assert "Before handback, bring the layer current with the layer below" in step
+    assert "(#how-a-stack-stays-current)" in step
+    assert "`stack-not-caught-up`" in _stays_current()
 
 
-def test_workhorse_section_12_names_the_catch_up_between_sessions():
-    # axis: § 12 says the catch-up happens between review sessions, never inside one, and re-runs the handback check
-    section = _workhorse_section(12)
-    assert "catches up between review sessions, never inside one" in section
+def test_native_stacks_names_the_catch_up_between_review_sessions():
+    # axis: the catch-up never happens inside an open review loop, after handback included
+    section = _stays_current()
+    assert "while its review loop is open" in section
+    assert "After handback, a catch-up" in section
     assert "`--no-ff` merge" in section
     assert "returning review" in section
-    assert "`stack-not-caught-up`" in section
     assert "start a new session" not in section
 
 

@@ -9,7 +9,7 @@ snapshot) is a HOST-TOOL action the orchestrator performs per
 `skills/configure/reference/preflight.md` and feeds in as an outcome via `browser_probe_result`.
 This lib owns two things downstream of every probe: the FAIL-LOUD go/no-go aggregator
 (`aggregate`) and the dispatch-calibration readout (`dispatch_calibration`) — the effective
-engine + model per v2 dispatch role, for the build brief + PR provenance.
+engine + model per v2 dispatch role, for the PR's provenance.
 
 stdlib only. A probe never raises out of itself (FAIL-LOUD: a broken/absent tool reports
 ok=False with a detail string, never an uncaught exception)."""
@@ -421,7 +421,7 @@ def readout_config(cwd=None, root=None):
 
 def dispatch_calibration(cwd=None, root=None, prefs=None, tiers=None, snapshot=None):
     """The OBSERVABILITY readout: the effective engine + model per v2 dispatch role, for the
-    build brief + PR provenance. `prefs`/`tiers` are a unit-test seam (no disk); when either is
+    PR's provenance. `prefs`/`tiers` are a unit-test seam (no disk); when either is
     omitted this reads the real project calibration via ``core_md.engine_preferences_for_gate``
     (absent/ok/unreadable). On ``CONFIG_OK`` the RAW ``enginePreferences`` from the accessor are
     used (NOT ``engine_pref.load_engine_prefs``'s normalized output: an absent ``briefCheck`` must

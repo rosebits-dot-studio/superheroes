@@ -64,14 +64,27 @@ def test_wave_watch_doc_pins_the_loop_wire_contract():
 
 
 def test_workhorse_charter_matches_heartbeat_constants():
-    text = _read_plugin("skills/workhorse/SKILL.md")
+    """The builder's half: the charter's situations-table row names the script and states, and the
+    launch doctrine's § Heartbeat stamps carries the full command."""
+    rows = [line for line in _read_plugin("skills/workhorse/SKILL.md").splitlines()
+            if line.startswith("|") and hb.LAUNCH_ID_ENV in line]
+    assert len(rows) == 1, "workhorse situations table: expected one launch-id row, found %d" % len(rows)
+    _assert_tokens_present(rows[0], "workhorse launch-id row", ["CONVENTIONS §15", "lib/heartbeat.py"])
+    named = set(re.findall(r"`([a-z-]+)`", rows[0]))
+    assert named <= hb.STATES, "workhorse launch-id row names unknown state(s): %r" % (named - hb.STATES)
+    assert hb.TERMINAL_STATES | {"working", "blocked"} <= named
+
+    chunks = re.split(r"(?m)^## ", _read_plugin("rubric/launch-doctrine.md"))
+    stamps = [c for c in chunks if c.split("\n", 1)[0] == "Heartbeat stamps"]
+    assert len(stamps) == 1, "launch-doctrine: expected one Heartbeat stamps section"
     tokens = [
         hb.LAUNCH_ID_ENV,
-        "CONVENTIONS §15",
+        "lib/heartbeat.py stamp",
+        "--state",
         "blocked",
         "blocker clears",
     ] + sorted(hb.TERMINAL_STATES)
-    _assert_tokens_present(text, "skills/workhorse/SKILL.md", tokens)
+    _assert_tokens_present(stamps[0], "launch-doctrine § Heartbeat stamps", tokens)
 
 
 def test_showrunner_orchestration_page_matches_heartbeat_constants():

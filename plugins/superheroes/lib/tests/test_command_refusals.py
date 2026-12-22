@@ -1,8 +1,12 @@
 """#2011 WO-1: the refused-command stop rule has one home and reaches every plugin-written write order.
 
 Part one pins `refusals_fault` and the composition of `ORDER_TEXT`. Part two is the census: each of
-the three order surfaces (write-engine prompt, native preamble, implementer agent) is rendered or
-read on its own and must carry the constant's text.
+the two order surfaces the plugin writes (write-engine prompt, native preamble) is rendered and must
+carry the constant's text. The implementer agent cites the home and copies no rule, so its census is
+the citation only. The delete and stop-and-delete rules reach every dispatched helper through the
+rendered surfaces: test_census_delete_rule_write_prompt, test_census_delete_rule_native_preamble,
+test_census_stop_and_delete_rule_write_prompt and
+test_census_stop_and_delete_rule_native_preamble.
 """
 import os
 import re
@@ -304,21 +308,12 @@ def test_native_preamble_constant_keeps_both_placeholders():
 
 def test_census_implementer_md():
     with open(_IMPLEMENTER_MD, encoding="utf-8") as fh:
-        body = fh.read()
-    flat = " ".join(body.split())
-    # axis: the stop rule reaches the implementer template — see bite-proof record wo1_2011_stop_rule
-    assert " ".join((CR.STOP_RULE + " " + CR.REFUSAL_MEANING + " " + CR.ENTRY_SHAPE).split()) in flat
-    # axis: the template cites the session rule and its list by name and home — see bite-proof record wo1_2431_session_rule
-    cite = "`SESSION_RULE` and `SANCTIONED_RETRIES` in `lib/command_refusals.py`"
-    assert cite in flat
-    # axis: the template cites the session rule, never copies it (CONVENTIONS §11.4) — see bite-proof record wo1_2431_session_rule
+        flat = " ".join(fh.read().split())
+    # axis: the implementer agent names the rules' home and the session rule
+    assert "`lib/command_refusals.py`" in flat
+    assert "`SESSION_RULE`" in flat
+    # axis: the agent cites the session rule, never copies it (CONVENTIONS §11.4)
     assert " ".join(CR.SESSION_RULE.split()) not in flat
-    ladder = body.index("Highest precedence first:")
-    rung_one = body.index("1. **Never claim a run you did not make.**")
-    assert ladder < body.index("**Refused or denied commands.**") < rung_one
-    # axis: the citation sits inside the refused-commands block — see bite-proof record wo1_2431_session_rule
-    assert flat.index("**Refused or denied commands.**") < flat.index(cite) < flat.index(
-        "1. **Never claim a run you did not make.**")
 
 
 # --- the file-write rule (#2126): one home, every implementer order -------------------------
@@ -394,16 +389,6 @@ def test_census_delete_rule_native_preamble(tmp_path, monkeypatch, capsys):
     assert prompt.index(CR.DELETE_RULE) < prompt.index("The order follows, verbatim.")
 
 
-def test_census_delete_rule_implementer_md():
-    with open(_IMPLEMENTER_MD, encoding="utf-8") as fh:
-        body = " ".join(fh.read().split())
-    # axis: the implementer template cites the delete rule's home, never a copy (CONVENTIONS §11.4) — see bite-proof record wo_a_2314_form_only
-    assert " ".join(CR.DELETE_RULE.split()) not in body
-    cite = body.index("`DELETE_RULE` in `lib/command_refusals.py`")
-    rung_one = body.index("1. **Never claim a run you did not make.**")
-    assert body.index("**Refused or denied commands.**") < cite < rung_one
-
-
 def test_census_delete_rule_apply_fixes_step():
     path = os.path.join(_PLUGIN_ROOT, "skills", "review-code", "reference", "auto-fix-loop.md")
     with open(path, encoding="utf-8") as fh:
@@ -418,7 +403,7 @@ def test_census_delete_rule_apply_fixes_step():
 
 def test_delete_rule_has_one_home():
     # A hand copy of the sentence anywhere in the shipped plugin outside its home is a second
-    # copy; prose consumers (the implementer template) cite the home instead.
+    # copy; prose consumers cite the home instead.
     marker = "A delete is always its own plain call"
     allowed = [
         os.path.join("lib", "command_refusals.py"),
@@ -492,11 +477,10 @@ def test_census_stop_and_delete_rule_native_preamble(tmp_path, monkeypatch, caps
 
 
 @pytest.mark.parametrize("relpath", [
-    os.path.join("agents", "implementer.md"),
     os.path.join("skills", "review-code", "reference", "auto-fix-loop.md"),
     os.path.join("skills", "review-code", "SKILL.md"),
     os.path.join("skills", "workhorse", "reference", "orders.md"),
-], ids=["implementer", "auto-fix-loop", "review-code-skill", "orders"])
+], ids=["auto-fix-loop", "review-code-skill", "orders"])
 def test_census_stop_and_delete_rule_prose_cites(relpath):
     with open(os.path.join(_PLUGIN_ROOT, relpath), encoding="utf-8") as fh:
         body = " ".join(fh.read().split())
@@ -708,7 +692,10 @@ def test_every_bash_granted_agent_asks_for_an_explicit_timeout():
         if not _bash_granted(frontmatter):
             continue
         granted.add(name[:-len(".md")])
-        if "explicit `timeout`" not in body or "`timeout: 600000`" not in body:
+        # The implementer agent words the same ask its own way; every other agent keeps both literals.
+        phrases = (("Give every call a `timeout`",) if name == "implementer.md"
+                   else ("explicit `timeout`", "`timeout: 600000`"))
+        if any(phrase not in body for phrase in phrases):
             offenders.append(name)
     # axis: the Bash-granted set is not read as empty by a parser regression — see bite-proof record wo_b_2563_explicit_timeout
     assert granted >= {"check-runner", "implementer", "pilot", "vet-drafter"}

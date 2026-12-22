@@ -70,7 +70,6 @@ EXECUTION_SEATS = {
 POINTER_FILES = [
     os.path.join("skills", "review-code", "reference", "auto-fix-loop.md"),
     os.path.join("skills", "review-code", "reference", "verification-pass.md"),
-    os.path.join("skills", "workhorse", "SKILL.md"),
     os.path.join("agents", "check-runner.md"),
 ]
 
@@ -557,13 +556,31 @@ def test_check_runner_registers_as_itself_and_is_absent_from_every_reviewer_rost
 # both sides key on is present in both places.
 RAN_MARKER_TOKEN = "# ran: "
 
+_RAN_MARKER_PRODUCER = os.path.join("agents", "check-runner.md")
+_RAN_MARKER_CONSUMER = os.path.join("skills", "workhorse", "reference", "dispatch-mechanics.md")
+_RAN_MARKER_CONSUMER_HEADING = "## Check-runner — a plain shell task"
+
+
+def _ran_marker_text(rel):
+    """The producer's whole file, or the consumer's Check-runner section (a heading that is
+    missing or appears twice fails)."""
+    text = _read_required(os.path.join(PLUGIN, rel),
+                          "one of the two `# ran: ` receipt-envelope token homes")
+    if rel != _RAN_MARKER_CONSUMER:
+        return text
+    parts = text.split("\n" + _RAN_MARKER_CONSUMER_HEADING + "\n")
+    assert len(parts) == 2, (
+        "%s: expected exactly one %r heading, found %d"
+        % (rel, _RAN_MARKER_CONSUMER_HEADING, len(parts) - 1))
+    return parts[1].split("\n## ", 1)[0]
+
 
 def test_ran_marker_token_present_in_both_homes():
     """The `# ran: ` receipt-envelope token is defined in TWO places — the producer
     (`agents/check-runner.md`, which prefixes each stdout capture's first line with it)
-    and the consumer (`skills/workhorse/SKILL.md` §8 item 3, which reads that first
-    line back) — with no drift test before this one, so the two could disagree on the
-    literal marker while CI stayed green.
+    and the consumer (`skills/workhorse/reference/dispatch-mechanics.md` § Check-runner, which
+    reads that first line back) — with no drift test before this one, so the two could disagree
+    on the literal marker while CI stayed green.
 
     This is a TOKEN pin (CONVENTIONS §11.2's copy-plus-drift pattern), not a pin on the
     surrounding protocol prose: it asserts only that the exact string `'# ran: '`
@@ -571,13 +588,11 @@ def test_ran_marker_token_present_in_both_homes():
     output file to a command. It does not assert anything about how each file
     describes the envelope around that token.
     """
-    for rel in (os.path.join("agents", "check-runner.md"),
-                os.path.join("skills", "workhorse", "SKILL.md")):
-        text = _read_required(os.path.join(PLUGIN, rel),
-                              "one of the two `# ran: ` receipt-envelope token homes")
+    for rel in (_RAN_MARKER_PRODUCER, _RAN_MARKER_CONSUMER):
+        text = _ran_marker_text(rel)
         assert RAN_MARKER_TOKEN in text, (
             "%s no longer contains the literal receipt-envelope token %r. The producer "
-            "(check-runner.md) and consumer (workhorse SKILL.md §8 item 3) must agree "
+            "(check-runner.md) and consumer (dispatch-mechanics.md § Check-runner) must agree "
             "on this exact marker or an output file can no longer be tied to a command."
             % (rel, RAN_MARKER_TOKEN))
 
@@ -624,11 +639,8 @@ def test_ran_marker_token_is_paired_with_its_first_line_anchor():
     fragment both sides include, so there is no second copy to bind — not a sharper
     substring.
     """
-    for rel in (os.path.join("agents", "check-runner.md"),
-                os.path.join("skills", "workhorse", "SKILL.md")):
-        text = _norm(_read_required(
-            os.path.join(PLUGIN, rel),
-            "one of the two `# ran: ` receipt-envelope token homes"))
+    for rel in (_RAN_MARKER_PRODUCER, _RAN_MARKER_CONSUMER):
+        text = _norm(_ran_marker_text(rel))
         occurrences = [m.start() for m in re.finditer(re.escape(RAN_MARKER_TOKEN), text)]
         assert occurrences, (
             "%s: the literal token %r is gone (test_ran_marker_token_present_in_both_homes "
@@ -716,11 +728,11 @@ def test_pointer_resolves_to_the_home_rule(rel):
     This is the CONVENTIONS §11.2 copy-plus-drift-test pattern: each pointer keeps its
     own restatement (not a bare cross-reference) because a dispatched seat's prompt
     must be self-contained — the seat never reads `review-base.md` at dispatch time —
-    and this test is the drift guard that reads the home at runtime and fails the four
+    and this test is the drift guard that reads the home at runtime and fails the three
     copies out of sync with it, per §11.3.
 
     What this guards: the rule's **title**, derived from the home at runtime, must
-    appear in all four pointers — so a rename in the home reddens every stale pointer.
+    appear in all three pointers — so a rename in the home reddens every stale pointer.
 
     What this does NOT guard (disclosed, not silently dropped — WO7, #719): each
     pointer also carries its own **restatement** of the rule's substance (the
@@ -746,8 +758,8 @@ def test_pointer_resolves_to_the_home_rule(rel):
 
     The same unpinned-restatement gap also covers the receipt-envelope prose, not only
     this rule's pointers and home (item 5, #719): the order-wide ceiling and
-    cleanup-ownership split are restated in both `skills/workhorse/SKILL.md` §8 and
-    `agents/check-runner.md`, and only the `# ran: ` token is pinned by the tests below —
+    cleanup-ownership split are restated in both `skills/workhorse/reference/dispatch-mechanics.md`
+    § Check-runner and `agents/check-runner.md`, and only the `# ran: ` token is pinned by the tests above —
     the surrounding protocol prose describing that ceiling and that ownership split is not.
     """
     title, _ = _no_mutation_no_claim_rule()
@@ -787,43 +799,6 @@ def test_host_map_carries_the_capability_constrained_carve_out(path):
         "%s no longer states WHY the carve-out exists (frontmatter-stripping restores "
         "every tool). The mechanism is the load-bearing half — without it the carve-out "
         "reads as an arbitrary prohibition." % path)
-
-
-def test_workhorse_charter_names_check_runner_in_both_enumerations():
-    """`check-runner` is a dispatch kind, so the Workhorse charter must name it in BOTH
-    enumerations that must cover every dispatch: the gated model-check list (a dispatch
-    kind absent there dispatches with no validated model) and the dispatch-provenance
-    list (a dispatch kind absent there ships with no provenance row the advisor can vet).
-
-    Each assertion is scoped to the enumeration itself, not to the file: a file-wide
-    substring search would pass on any of the charter's other mentions of the seat.
-    """
-    text = _norm(_read_required(
-        os.path.join(PLUGIN, "skills", "workhorse", "SKILL.md"),
-        "the Workhorse charter"))
-
-    gate = re.findall(
-        r"dispatch kinds this charter sanctions(.*?)you \*\*run the model gate\*\*", text)
-    assert len(gate) == 1, (
-        "workhorse/SKILL.md: expected exactly one gated-model-check dispatch-kind "
-        "enumeration ('… dispatch kinds this charter sanctions … you **run the model "
-        "gate**'), found %d. A reworded or duplicated enumeration must fail here, not "
-        "pass unread." % len(gate))
-    assert "`check-runner` dispatch" in gate[0], (
-        "workhorse/SKILL.md: the gated model-check dispatch-kind enumeration does not "
-        "name a `check-runner` dispatch: %r. A dispatch kind missing from that list "
-        "dispatches without its model validated against the registry allowlist."
-        % gate[0])
-
-    prov = re.findall(r"each dispatch \((.*?)\)", text)
-    assert len(prov) == 1, (
-        "workhorse/SKILL.md: expected exactly one dispatch-provenance enumeration "
-        "('each dispatch (…)'), found %d. A reworded or duplicated enumeration must "
-        "fail here, not pass unread." % len(prov))
-    assert "`check-runner`" in prov[0], (
-        "workhorse/SKILL.md: the dispatch-provenance enumeration does not name "
-        "`check-runner`: %r. A dispatch kind missing from that list ships with no "
-        "provenance row recording the engine + model it ran on." % prov[0])
 
 
 # The order-linter seat reads an order it must never carry out, so it holds no write, edit, or
@@ -918,8 +893,8 @@ def test_searcher_dispatch_names_the_plugin_agent_and_never_general_purpose():
 def _dispatch_mechanics_tree_inspection_bullet():
     """The dispatch-mechanics reference's tree-inspection bullet (FIX-2 item 8).
 
-    This bullet is a second full statement of the same three load-bearing elements as the
-    Workhorse charter's before/after tree-probe paragraph. Located by a stable anchor
+    This bullet states the same load-bearing elements as the before/after tree probe in
+    § Check-runner. Located by a stable anchor
     (the bullet's opening bold clause) up to the next sibling bullet, so the assertions
     below are scoped to this bullet itself, not a file-wide substring search.
     """
@@ -930,8 +905,8 @@ def _dispatch_mechanics_tree_inspection_bullet():
     start = text.find(anchor)
     assert start != -1, (
         "dispatch-mechanics.md: the tree-inspection bullet's opening anchor "
-        "(%r) was not found. This bullet is the second copy of the charter's "
-        "load-bearing tree probe; a guard that cannot locate it protects nothing." % anchor)
+        "(%r) was not found. This bullet carries the load-bearing tree probe; a guard that "
+        "cannot locate it protects nothing." % anchor)
     end_marker = "\n- **What it does not establish.**"
     end = text.find(end_marker, start)
     assert end != -1, (
@@ -944,8 +919,8 @@ def _dispatch_mechanics_tree_inspection_bullet():
 
 
 def test_dispatch_mechanics_tree_inspection_bullet_carries_its_load_bearing_elements():
-    """dispatch-mechanics.md's tree-inspection bullet is a second full statement of the
-    charter's three load-bearing probe elements. No test read it before this one (FIX-2
+    """dispatch-mechanics.md's tree-inspection bullet states the three load-bearing probe
+    elements. No test read it before this one (FIX-2
     item 8): changing `--porcelain` to `-uno` or deleting the INDETERMINATE rule in
     that copy would leave every other test in this file green while materially weakening
     the guarantee this branch ships. Scoped to the bullet itself via
@@ -1064,78 +1039,3 @@ def test_dispatch_mechanics_recovery_bullet_carries_its_load_bearing_elements():
     assert "fresh worktree" in bullet.lower() and "park" in bullet.lower(), (
         "the recovery bullet no longer routes unconfirmed death to a fresh worktree or park — "
         "without that fallback a destructive reset becomes the default escape hatch.")
-
-
-def _implementer_precedence_rung_count():
-    """Parse the implementer template's command-precedence ladder to learn rung count."""
-    text = _read_required(
-        os.path.join(PLUGIN, "agents", "implementer.md"),
-        "the implementer template, home of the command-precedence ladder")
-    ladder_start = text.find("**Command precedence**")
-    assert ladder_start != -1, (
-        "implementer.md: `**Command precedence**` anchor not found — cannot parse ladder.")
-    after = text[ladder_start:]
-    bullet_start = re.search(r"\n- \*\*", after)
-    assert bullet_start is not None, (
-        "implementer.md: no `- **` bullet found after command precedence — cannot bound "
-        "the ladder's end.")
-    ladder = after[:bullet_start.start()]
-    rung_matches = re.findall(r"^(\d+)\.\s+\*\*", ladder, re.M)
-    assert rung_matches, (
-        "implementer.md: no numbered rungs found under command precedence — cannot "
-        "establish referential-integrity bounds.")
-    rung_numbers = [int(n) for n in rung_matches]
-    expected = list(range(1, len(rung_numbers) + 1))
-    assert rung_numbers == expected, (
-        "implementer.md: command-precedence ladder rung numbers are not a 1..N sequence "
-        "(got %r)." % rung_numbers)
-    return rung_numbers[-1]
-
-
-def test_implementer_rung_references_are_within_ladder_range():
-    """The ladder renumbering (7 rungs → 6) required three manual pointer edits; nothing
-    caught the next one going wrong (FIX-2 item 9). Asserts referentially only — numbers
-    in range, never on wording — so the guard survives any future rewrite of the prose.
-    """
-    text = _read_required(
-        os.path.join(PLUGIN, "agents", "implementer.md"),
-        "the implementer template, home of rung cross-references")
-    max_rung = _implementer_precedence_rung_count()
-
-    matches = list(re.finditer(
-        r"(?i)(?:precedence\s+)?rung(?:s)?\s+(\d+)(?:\s*[–—-]\s*(\d+))?", text))
-    assert matches, (
-        "implementer.md: no rung cross-references found — the file is expected to cite "
-        "precedence rungs; zero matches means this guard has gone blind.")
-
-    widest_high = 0
-    for match in matches:
-        low = int(match.group(1))
-        high = int(match.group(2)) if match.group(2) else low
-        assert 1 <= low <= max_rung, (
-            "implementer.md: %r cites rung %d but the ladder has only %d rung(s)." % (
-                match.group(0), low, max_rung))
-        assert 1 <= high <= max_rung, (
-            "implementer.md: %r cites rung %d but the ladder has only %d rung(s)." % (
-                match.group(0), high, max_rung))
-        assert low <= high, (
-            "implementer.md: %r has an inverted rung range (%d–%d)." % (
-                match.group(0), low, high))
-        if match.group(2) is not None and low == 1:
-            assert high == max_rung, (
-                "implementer.md: %r is a whole-ladder pointer (low bound 1) but its "
-                "high bound is %d, not %d — a range starting at 1 must span the full "
-                "ladder." % (match.group(0), high, max_rung))
-        widest_high = max(widest_high, high)
-
-    for match in re.finditer(
-            r"(?i)(?:precedence\s+)?rung(?:s)?\s+(\d+)\s+or\s+(\d+)", text):
-        trailing = int(match.group(2))
-        assert 1 <= trailing <= max_rung, (
-            "implementer.md: %r cites rung %d in the coordinated form but the ladder "
-            "has only %d rung(s)." % (match.group(0), trailing, max_rung))
-
-    assert widest_high == max_rung, (
-        "implementer.md: widest rung reference cites rung %d but the ladder has %d rung(s) — "
-        "a rung was likely added and the summary pointer was not updated." % (
-            widest_high, max_rung))

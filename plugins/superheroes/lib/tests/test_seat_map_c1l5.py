@@ -272,6 +272,29 @@ def test_i2_codex_engine_with_an_unknown_host_keeps_the_claude_fallback_family_o
     assert len([d for d in receipt["degradations"] if d["constraint"] == "host-model-unknown"]) == 1
 
 
+def _host_model_per_family():
+    """One host model for each family the registry can host, plus the unknown host."""
+    by_family = {}
+    for model in MR.claude_models() + MR.codex_models() + MR.cursor_models():
+        by_family.setdefault(MR.host_family(model), model)
+    return [*by_family.values(), ""]
+
+
+@pytest.mark.parametrize("host_model", _host_model_per_family(), ids=lambda m: m or "unknown-host")
+@pytest.mark.parametrize("engine", [v for v in MR.VENDORS if MR.family_for("implementer", v) is not None])
+def test_a_session_that_typed_the_code_never_gets_a_reviewer_of_its_family(capsys, engine, host_model):
+    # axis: whatever engine is configured and whatever typed the code, the host's family sits on no seat
+    receipt = _compose(capsys, "--live-vendors", "claude,codex,cursor", "--implementation-engine", engine,
+                       "--host-model", host_model, "--pr-number", "2717")
+    host = MR.host_family(host_model) or "anthropic"
+    assert host in receipt["makerFamilies"]
+    assert set(receipt["seats"]) == set(SM.PANEL_ROSTER)
+    assert host not in _filled_families(receipt)
+    # A single maker family leaves two independent vendors, so every seat fills: not an empty panel.
+    if len(receipt["makerFamilies"]) == 1:
+        assert all(e["source"] != SM.UNFILLED_SOURCE for e in receipt["seats"].values())
+
+
 def test_i2_codex_engine_on_a_codex_host_adds_no_second_maker(capsys):
     # axis: the host family joins the makers only when it differs from the author family
     receipt = _compose(capsys, "--live-vendors", "claude,codex", "--implementation-engine", "codex",

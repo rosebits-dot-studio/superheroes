@@ -6,8 +6,8 @@ parallel or concurrent dispatch; several other files bless parallelism in their 
 deliberately out of scope:
 
 - ``rubric/launch-doctrine.md``
+- ``skills/review-code/reference/auto-fix-loop.md`` (the channel-ownership sentence only)
 - ``skills/review-code/reference/round-driver.md``
-- ``skills/workhorse/SKILL.md``
 
 Overclaiming coverage in this docstring is the failure mode the enumeration exists to prevent.
 
@@ -30,14 +30,13 @@ _SURFACES = (
     "rubric/launch-doctrine.md",
     "skills/review-code/reference/auto-fix-loop.md",
     "skills/review-code/reference/round-driver.md",
-    "skills/workhorse/SKILL.md",
 )
 # auto-fix-loop.md carries only the channel-ownership sentence and points at the ruling's home.
 _RULING_PHRASE_SURFACES = tuple(
     rel for rel in _SURFACES if rel != "skills/review-code/reference/auto-fix-loop.md"
 )
-assert len(_RULING_PHRASE_SURFACES) == 3, (
-    f"_RULING_PHRASE_SURFACES must have exactly 3 entries, got {len(_RULING_PHRASE_SURFACES)}"
+assert len(_RULING_PHRASE_SURFACES) == 2, (
+    f"_RULING_PHRASE_SURFACES must have exactly 2 entries, got {len(_RULING_PHRASE_SURFACES)}"
 )
 
 _CHANNEL_OWNERSHIP_SENTENCE = (
@@ -46,7 +45,6 @@ _CHANNEL_OWNERSHIP_SENTENCE = (
 _CHANNEL_OWNERSHIP_LABEL = "channel ownership"
 _CHANNEL_OWNERSHIP_SURFACES = (
     "skills/review-code/reference/auto-fix-loop.md",
-    "skills/workhorse/SKILL.md",
 )
 _CHANNEL_OWNERSHIP_SURFACE_OVERRIDES = {
     "skills/review-code/reference/auto-fix-loop.md": (
@@ -147,36 +145,6 @@ def _surface_check_cases():
 _SURFACE_CHECK_CASES = _surface_check_cases()
 
 
-def _workhorse_section7_body():
-    """Full §7 body — channel-ownership prose sits above the concurrency anchor."""
-    text = _read_plugin("skills/workhorse/SKILL.md")
-    section = re.search(
-        r"^## 7\. Delegate every implementation.*?(?=^## 8\. )",
-        text,
-        re.MULTILINE | re.DOTALL,
-    )
-    assert section, (
-        "workhorse/SKILL.md §7 body not found — anchor "
-        "'## 7. Delegate every implementation' through before '## 8.' missing or moved?"
-    )
-    return section.group(0)
-
-
-def _workhorse_section7_concurrency_region():
-    """§7 concurrency prose — not the whole file or the 'When you're tempted' table."""
-    text = _workhorse_section7_body()
-    section = re.search(
-        r"\*\*Await every dispatch in-turn\*\*.*?(?=^## 8\. |\Z)",
-        text,
-        re.MULTILINE | re.DOTALL,
-    )
-    assert section, (
-        "workhorse/SKILL.md §7 concurrency region not found — anchor "
-        "'**Await every dispatch in-turn**' through before '## 8.' missing or moved?"
-    )
-    return section.group(0)
-
-
 def _literal_for_surface(rel, label):
     if label == _CHANNEL_OWNERSHIP_LABEL:
         literal = _CHANNEL_OWNERSHIP_SENTENCE
@@ -192,14 +160,6 @@ def _literal_for_surface(rel, label):
     if label == _CHANNEL_OWNERSHIP_LABEL:
         return _CHANNEL_OWNERSHIP_SURFACE_OVERRIDES.get(rel, literal)
     return literal
-
-
-def _surface_text(rel, label=None):
-    if rel == "skills/workhorse/SKILL.md":
-        if label == _CHANNEL_OWNERSHIP_LABEL:
-            return _workhorse_section7_body()
-        return _workhorse_section7_concurrency_region()
-    return _read_plugin(rel)
 
 
 def _assert_literal_on_surface(rel, text, literal, label):
@@ -218,7 +178,7 @@ def _assert_literal_on_every_surface(literal, label):
     )
     for rel in surfaces:
         surface_literal = _literal_for_surface(rel, label)
-        text = _surface_text(rel, label)
+        text = _read_plugin(rel)
         _assert_literal_on_surface(rel, text, surface_literal, label)
 
 
