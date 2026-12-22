@@ -689,10 +689,10 @@ def test_build_argv_claude_print_mode_explicit_unchanged():
 
 
 def test_build_argv_unknown_claude_mode_refuses():
-    res = EA.build_argv_result(_seat("claude", "sonnet-5.5", "high"), "review", {"claudeMode": 123})
+    res = EA.build_argv_result(_seat("claude", "sonnet-5.6", "high"), "review", {"claudeMode": 123})
     assert res["reason"] == "unknown-claude-mode"
     assert "accepted modes: print" in res["detail"]
-    res = EA.build_argv_result(_seat("claude", "sonnet-5.5", "high"), "review", {"claudeMode": "printt"})
+    res = EA.build_argv_result(_seat("claude", "sonnet-5.6", "high"), "review", {"claudeMode": "printt"})
     assert res["reason"] == "unknown-claude-mode"
 
 
@@ -757,7 +757,7 @@ def test_claude_transcript_tool_calls_realistic_fixture():
 
 def test_build_argv_claude_background_mode_refuses_unknown(tmp_path):
     # axis: build_argv refuses retired background claude mode
-    seat = _seat("claude", "sonnet-5.5", "high")
+    seat = _seat("claude", "sonnet-5.6", "high")
     res = EA.build_argv_result(seat, "review", {"cwd": str(tmp_path), "claudeMode": "background"})
     assert res["reason"] == "unknown-claude-mode"
     assert res["argv"] == []
@@ -862,8 +862,8 @@ def test_build_argv_matches_build_argv_result_argv():
         (_seat("cursor", "composer-2.5", "high"), "build", {}),
         (_seat("cursor", "cursor-grok-4.6", "xhigh"), "review", {}),
         (_seat("cursor", "composer-2.5", None), "review", {"model": "opus"}),
-        (_seat("claude", "sonnet-5.5", "high"), "review", {}),
-        (_seat("claude", "sonnet-5.5", "high"), "build", {}),
+        (_seat("claude", "sonnet-5.6", "high"), "review", {}),
+        (_seat("claude", "sonnet-5.6", "high"), "build", {}),
         (_seat("bogus", None, "high"), "review", {}),
     ]
     for seat, role, opts in samples:
@@ -962,7 +962,7 @@ def test_build_argv_cli_unclassified_role_refused(capsys):
     rc = EA.main([
         "build-argv",
         "--seat",
-        _seat_json("claude", "sonnet-5.5", "high", "pilot"),
+        _seat_json("claude", "sonnet-5.6", "high", "pilot"),
         "--run-kind",
         "review",
     ])

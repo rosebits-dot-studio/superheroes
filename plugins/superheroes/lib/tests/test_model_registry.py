@@ -461,7 +461,7 @@ def test_resolve_dispatch_fail_closed_edges():
     )
     assert r["ok"] is False and "conflicts" in r["reason"]
 
-    r = MR.resolve_dispatch("reviewer", "claude", "fable-5.1", "high")
+    r = MR.resolve_dispatch("reviewer", "claude", "fable-5.2", "high")
     assert r["ok"] is False and r["reason"]
 
     r = MR.resolve_dispatch("reviewer", "claude", "fable", "high")
@@ -559,14 +559,14 @@ def test_continuation_refuses_legacy_claude_label_mismatch():
     }
     seat = {
         "vendor": "claude",
-        "model": "opus-5.5",
+        "model": "opus-5.6",
         "effort": "xhigh",
         "role": "reviewer-deep",
     }
     assert ED._continuation_seat_mismatch(opened, seat) == ED.SEAT_REFUSAL_RUN_DIR_MISMATCH
     seat_diff = {
         "vendor": "claude",
-        "model": "sonnet-5.5",
+        "model": "sonnet-5.6",
         "effort": "xhigh",
         "role": "reviewer-deep",
     }
@@ -596,7 +596,7 @@ def test_continuation_refuses_legacy_sonnet_label():
     }
     seat = {
         "vendor": "claude",
-        "model": "sonnet-5.5",
+        "model": "sonnet-5.6",
         "effort": "high",
         "role": "implementer",
     }

@@ -12,6 +12,7 @@
    - [The conformance probe](#the-conformance-probe)
 9. [Brief-check dispatch (`--mode brief-check`)](#brief-check-dispatch---mode-brief-check)
 10. [Supervised write dispatch](#supervised-write-dispatch)
+    - [The served-model check (`servedModelCheck`)](#the-served-model-check-servedmodelcheck)
 11. [Declared items](#declared-items)
 12. [Refusal streak — shell health](#refusal-streak--shell-health)
 13. [Engine forfeits and order shape](#engine-forfeits-and-order-shape)
@@ -383,7 +384,7 @@ reported as `stdout-result-dropped` with its cause (`final-read-failed`, `shrunk
 `bytes-changed`); just before a held result is saved, the bytes it was parsed from are re-checked
 by digest and a mismatch drops it the same way; it still never repairs a malformed file. Claude adds `config-dir-unusable:<why>` at run-open and
 the adapter refusals `unregistered-engine-model`,
-`fable-unrunnable`, `invalid-model-effort`, `untokenizable`.
+`fable-unrunnable`, `invalid-model-effort`, `untokenizable`. A run opened under a retired label refuses with `run-dir-seat-mismatch: model-retired: <label> is retired; use <replacement>` when it is continued; dispatch it fresh in a new run directory.
 
 Completion is engine-owned and recorded as a monotonic instant, not inferred from process exit or
 file mtime: each attempt-ended record carries `resultCompleteAt`, `resultCompleteEpoch`, and
@@ -875,6 +876,17 @@ A claude write dispatch runs Claude Code's built-in Bash sandbox, set by the inl
   snapshotted (`root-changed`), removes nothing. Name its `removed` list in the build record. A
   placeholder seen left that is not on the list is added to it. An abandoned run is not swept.
 
+### The served-model check (`servedModelCheck`)
+
+Every folded claude dispatch and every new native close say whether the served model matches the label the run was opened under; the execution record copies it from the fold. The field is `{"status", "label", "servedModels"}`. `label` is that registry label, or `null`. `servedModels` lists each exact served id once, in order of first appearance. `status` is the first of these that holds:
+
+- `differs`: a served id reads as another label, or cannot be read at all.
+- `not-reported`: no id was seen, and everything there was to read was read.
+- `incomplete`: part of the output was lost or unreadable, a record or an attempt named no model while another did, or the run has no label.
+- `match`: none of the above.
+
+A date suffix on a served id does not matter. The check only reports. It changes no outcome, exit or other field. An abandoned run carries none. On `differs`, carry on and name it in the build record. Tell the advisor the registry's label is behind, because a fresh check of `CLAUDE_ALIAS_RESOLUTION` is due.
+
 ### The native implementer engine
 
 A cloud session on Linux cannot serve `localSockets` in the sandbox, so an implementer order for a project whose calibration turns it on runs as a native `superheroes:implementer` subagent, bounded by the platform's auto mode and the plugin's fence, not a sandbox. `route` resolves it (cloud, Linux and `localSockets` on; `native` is never a hand-set calibration value). `E="$ROOT_DIR/lib/native_engine.py"`; every verb prints one JSON object. `$IMPL_SEAT` comes from the seat resolution at the top of § Supervised write dispatch; run it in the same shell first, because `open` refuses `seat-empty` on an unset seat.
@@ -893,7 +905,7 @@ A cloud session on Linux cannot serve `localSockets` in the sandbox, so an imple
    - `native-model-unread` (no assistant record carries a `model`) or `native-model-mismatch`. The tier of every assistant record's served model must be the tier the order was opened for, whatever the version. A record of another tier, or one whose tier cannot be read, forfeits;
    - `native-result-invalid`: `result.json` is missing, malformed, or its status is outside `done`, `needs_context` and `blocked`.
 
-   `needs_context` and `blocked` return `{"ok": false, "terminal": true, "reason": <status>, "forfeited": false}` and collect nothing. On `done`, declared items are graded as the marker channel grades them (`items-undelivered` with `itemCheck`, or `item-evidence-unavailable:<cause>`, both forfeits). Collection first removes enroll's untracked dependency links (a link the base does not track that resolves to the build worktree's own folder; an unlink failure forfeits `native-collect-failed`), then stages the worktree (`git add -A`), takes `git diff --cached --binary <baseSha>`, journals `native-collecting` with the patch's sha256 (an append failure refuses `journal-write-failed` before the apply), and runs `git apply --index` in the build worktree: the work arrives in its index. A failed apply forfeits `native-collect-failed`; a declared item absent from the build worktree or differing from the subagent's bytes forfeits `native-collect-incomplete`. Success journals `run-closed` with `ok: true`, `signal: "ok"`, `itemCheck`, `servedModel`, `collected` (`files`, `patchSha256`) and `bounds`; every result carries `engine`, `bounds` and `servedModel` (or null). It also carries `servedModels`: each exact served id the close read, once, in order of first appearance. `servedModels` is null when the close ended before reading the transcript. It is `[]` when the transcript was read and named no model. `native-collecting` journals the list, and `native-collect-interrupted` reports it from that record. Close is idempotent: a closed run returns its record unchanged, and a `native-collecting` record with no `run-closed` closes `native-collect-interrupted` and never reapplies. When `result.json` parses with a valid non-empty `refusals` list, every result `close` returns carries it, forfeits included.
+   `needs_context` and `blocked` return `{"ok": false, "terminal": true, "reason": <status>, "forfeited": false}` and collect nothing. On `done`, declared items are graded as the marker channel grades them (`items-undelivered` with `itemCheck`, or `item-evidence-unavailable:<cause>`, both forfeits). Collection first removes enroll's untracked dependency links (a link the base does not track that resolves to the build worktree's own folder; an unlink failure forfeits `native-collect-failed`), then stages the worktree (`git add -A`), takes `git diff --cached --binary <baseSha>`, journals `native-collecting` with the patch's sha256 (an append failure refuses `journal-write-failed` before the apply), and runs `git apply --index` in the build worktree: the work arrives in its index. A failed apply forfeits `native-collect-failed`; a declared item absent from the build worktree or differing from the subagent's bytes forfeits `native-collect-incomplete`. Success journals `run-closed` with `ok: true`, `signal: "ok"`, `itemCheck`, `servedModel`, `collected` (`files`, `patchSha256`) and `bounds`; every result carries `engine`, `bounds` and `servedModel` (or null). It also carries `servedModels`: each exact served id the close read, once, in order of first appearance. `servedModels` is null when the close ended before reading the transcript. It is `[]` when the transcript was read and named no model. `native-collecting` journals the list, and `native-collect-interrupted` reports it from that record. Every result that carries `servedModel` also carries `servedModelCheck` (§ The served-model check). Close is idempotent: a closed run returns its record unchanged, and a `native-collecting` record with no `run-closed` closes `native-collect-interrupted` and never reapplies. When `result.json` parses with a valid non-empty `refusals` list, every result `close` returns carries it, forfeits included.
 7. **Commit.** The builder commits the build worktree's index from its own shell; the engine never commits.
 
 **The fence.** `implementer_fence.py` is a PreToolUse hook on the `Bash` and `Edit|Write` matchers. It acts only on a `superheroes:implementer` subagent: the builder and every other agent are untouched, and an implementer outside a native run is too. It records the binding on a native run's enroll command (denied unless the run is open, before its deadline and not yet enrolled) and fences only an implementer enrolled that way. For that implementer it refuses every tool call once the run is closed or past `deadlineAt`, and refuses a Bash command whose leading word is an installer (`pip`, `uv`, `npm`, `pnpm`, `yarn`, `brew`, the system package managers, and the like) or a network command (`curl`, `wget`, `ssh`, `git push`, `fetch`, `pull`, `clone`, `gh`, and the like), or that it cannot parse. A refusal reaches the subagent as a tool error, never a prompt, so a run never waits on an approval.

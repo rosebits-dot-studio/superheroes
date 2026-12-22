@@ -3651,7 +3651,7 @@ _MR = importlib.util.spec_from_file_location(
 MR = importlib.util.module_from_spec(_MR)
 _MR.loader.exec_module(MR)
 
-_OFF_ALLOWLIST_CLAUDE = "haiku-4.5"
+_OFF_ALLOWLIST_CLAUDE = "haiku-5.5"
 
 
 def _claude_seat(model="sonnet", effort="high"):
@@ -3809,7 +3809,7 @@ def test_claude_off_allowlist_seat_refused_at_spawn_gate_write(tmp_path, monkeyp
     wt, _main = _linked_worktree(tmp_path)
     res = _dispatch_write(
         tmp_path, _ClaudeStdoutWriteFakeRunner([]),
-        cwd=wt, seat=_claude_seat(model="haiku-4.5", effort="high"),
+        cwd=wt, seat=_claude_seat(model="haiku-5.5", effort="high"),
     )
     assert res["ok"] is False
     assert res["attempts"] == 0

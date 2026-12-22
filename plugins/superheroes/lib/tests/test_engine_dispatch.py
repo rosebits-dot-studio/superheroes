@@ -10355,7 +10355,7 @@ def test_canonical_spawn_argv_refuses_legacy_claude_model_id():
     assert argv is None
     assert err is not None
     assert err.startswith("engine-config:")
-    assert "opus-5.5" not in err
+    assert "opus-5.6" not in err
 
 
 def test_spawn_gate_refuses_continuation_with_off_allowlist_snapshot(tmp_path):
@@ -14633,7 +14633,7 @@ _TEA_MOD = importlib.util.module_from_spec(_TEA)
 _TEA.loader.exec_module(_TEA_MOD)
 _claude_event_stream = _TEA_MOD._claude_event_stream
 
-_OFF_ALLOWLIST_CLAUDE = "haiku-4.5"
+_OFF_ALLOWLIST_CLAUDE = "haiku-5.5"
 
 
 def _claude_seat(model="sonnet", effort="high", role=_REVIEW_ROLE):
@@ -15250,7 +15250,7 @@ def test_claude_review_secret_scrubbed_from_result_and_journal(tmp_path, monkeyp
 def test_claude_off_allowlist_seat_refused_at_spawn_gate_review(tmp_path, monkeypatch):
     _ensure_claude_config_dir(tmp_path, monkeypatch)
     repo_root = _repo(tmp_path)
-    seat = _claude_seat(model="haiku-4.5", effort="high", role="reviewer")
+    seat = _claude_seat(model="haiku-5.5", effort="high", role="reviewer")
     res = ED.dispatch_review(
         seat=seat,
         prompt_path=_valid_prompt(tmp_path),

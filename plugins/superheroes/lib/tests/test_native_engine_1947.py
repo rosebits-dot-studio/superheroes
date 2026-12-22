@@ -1073,6 +1073,77 @@ def test_close_interrupted_reports_null_for_a_0_54_0_collecting_record(
     assert "servedModels" in out and out["servedModels"] is None
 
 
+def _served_check(status, *served):
+    return {"status": status, "label": "sonnet-5.6", "servedModels": list(served)}
+
+
+def test_close_on_the_labels_own_version_is_a_match(tmp_path, monkeypatch, capsys):
+    # axis: mapping — a close served by the label's version reports match, returned and journaled
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-sonnet-5-6",))
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["servedModelCheck"] == _served_check("match", "claude-sonnet-5-6")
+    assert _records(r)[-1]["servedModelCheck"] == out["servedModelCheck"]
+
+
+def test_close_on_a_newer_version_differs_and_still_succeeds(tmp_path, monkeypatch, capsys):
+    # axis: preservation — a difference is reported and never changes the close's outcome
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-sonnet-5-7",))
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["servedModelCheck"] == _served_check("differs", "claude-sonnet-5-7")
+
+
+def test_close_mismatch_forfeit_carries_differs(tmp_path, monkeypatch, capsys):
+    # axis: mapping — a forfeit on another tier carries the check too
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-opus-5-6",))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModelCheck"] == _served_check("differs", "claude-opus-5-6")
+
+
+def test_close_exit_before_the_transcript_is_read_is_not_reported(tmp_path, monkeypatch, capsys):
+    # axis: mapping — an exit ahead of the read claims nothing about the served model
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    code, out = _close(capsys, r, forfeit=True)
+    _forfeited(code, out, "native-deadline")
+    assert out["servedModelCheck"] == _served_check("not-reported")
+
+
+def test_close_with_an_unreadable_transcript_is_incomplete(tmp_path, monkeypatch, capsys):
+    # axis: refusal — a transcript that exists and cannot be read is lost output, never absent output
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    blocked = os.path.join(os.path.dirname(r.transcript), "blocked", os.path.basename(r.transcript))
+    os.makedirs(blocked)  # a directory at the path: tests may run as root, so a mode bit is no bar
+    code, out = _close(capsys, r, transcript=blocked)
+    _forfeited(code, out, "native-model-unread")
+    assert out["servedModelCheck"] == _served_check("incomplete")
+
+
+def test_close_replays_a_run_closed_before_the_check_without_it(tmp_path, monkeypatch, capsys):
+    # axis: compatibility — an earlier closed record is returned as it is, with no key added
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    code, first = _close(capsys, r)
+    assert code == 0 and "servedModelCheck" in first, first
+    records = _records(r)
+    del records[-1]["servedModelCheck"]
+    with open(ED._journal_path(os.path.realpath(r.run)), "w", encoding="utf-8") as fh:
+        for rec in records:
+            fh.write(json.dumps(rec) + "\n")
+    code, second = _close(capsys, r)
+    assert code == 0 and second["ok"] is True, second
+    assert "servedModelCheck" not in second
+
+
 def test_close_forfeits_a_missing_result(tmp_path, monkeypatch, capsys):
     # axis: ordering — no result.json, no collection
     r = _make_repo(tmp_path)

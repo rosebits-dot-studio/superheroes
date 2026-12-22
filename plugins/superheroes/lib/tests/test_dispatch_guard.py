@@ -566,7 +566,7 @@ def test_claude_off_cell_refused():
         [
             sys.executable, _MOD, "check", "--seat",
             json.dumps({
-                "vendor": "claude", "model": "haiku-4.5", "effort": "high",
+                "vendor": "claude", "model": "haiku-5.5", "effort": "high",
                 "role": "reviewer",
             }),
         ],
@@ -577,5 +577,5 @@ def test_claude_off_cell_refused():
     assert proc.returncode == 1
     payload = json.loads(proc.stdout)
     assert payload["ok"] is False
-    assert "haiku-4.5" in payload["reason"] or "haiku" in str(payload.get("allowlist"))
+    assert "haiku-5.5" in payload["reason"] or "haiku" in str(payload.get("allowlist"))
     assert proc.stderr.strip()
