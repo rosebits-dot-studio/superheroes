@@ -774,7 +774,7 @@ def test_build_argv_claude_fail_closed_edges():
     for model in (None, ""):
         res = EA.build_argv_result(_seat("claude", model, "high"), "review", {})
         assert res["reason"] == "unregistered-engine-model"
-        assert "haiku-5.5" in res["detail"]
+        assert res["detail"] == EA._registered_engine_models_detail("claude")
     # 2 fable-5 or token fable → fable-unrunnable
     res = EA.build_argv_result(_seat("claude", "fable-5.2", "high"), "review", {})
     assert res["reason"] == "fable-unrunnable"

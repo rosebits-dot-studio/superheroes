@@ -35,11 +35,11 @@ from test_engine_dispatch import (
     _wrap_native_review_result,
 )
 
-_LABEL = "sonnet-5.6"
-_SONNET = "claude-sonnet-5-6"
-_NEWER = "claude-sonnet-5-7"
-_OPUS = "claude-opus-5-6"
-_DATED = "claude-sonnet-5-6-20261001"
+_LABEL = MR.parse_dispatch_token("claude", "sonnet")[0]
+_SONNET = MR.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"]
+_NEWER = "claude-sonnet-99-9"
+_OPUS = MR.CLAUDE_ALIAS_RESOLUTION["resolved"]["opus"]
+_DATED = _SONNET + "-20261001"
 _UNREADABLE_ID = "gpt-6.2-sol"
 _NO_OUTPUT = None  # the attempt has no stdout file
 _DIRECTORY = object()  # a stdout path that exists and cannot be read (tests may run as root)

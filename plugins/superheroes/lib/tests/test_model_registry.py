@@ -726,10 +726,10 @@ def _load_model_registry_at_sha(sha):
     return mod
 
 
+# The baseline's label for each tier, read as the label that tier carries today.
 _LEGACY_MATRIX_MODEL_IDS = {
-    "opus-5": "opus-5.6",
-    "fable-5": "fable-5.2",
-    "sonnet-5": "sonnet-5.6",
+    "%s-5" % tier: MR.parse_dispatch_token("claude", tier)[0]
+    for tier in ("opus", "fable", "sonnet")
 }
 
 

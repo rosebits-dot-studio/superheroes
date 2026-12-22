@@ -63,6 +63,14 @@ def _pin_env(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
+def _seat_for(tier):
+    return json.dumps(dict(json.loads(_SEAT), model=tier))
+
+
+def _label(tier):
+    return model_registry.parse_dispatch_token("claude", tier)[0]
+
+
 def _host(monkeypatch, remote, platform):
     if remote is None:
         monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
@@ -427,6 +435,22 @@ def test_open_refuses_a_seat_that_is_not_claude(tmp_path, monkeypatch, capsys):
 # --- E3 the record -------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("tier", ["sonnet", "opus"])
+def test_open_records_the_alias_and_label_of_the_ordered_tier(tmp_path, monkeypatch, capsys, tier):
+    # axis: mapping — the journal holds the registry's alias for the tier the seat names, no other's
+    r = _make_repo(tmp_path)
+    _routed(monkeypatch)
+    for each in ("haiku", "sonnet", "opus", "fable"):
+        monkeypatch.setitem(
+            model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"], each, "served-" + each)
+    code, out = _open(capsys, r, seat=_seat_for(tier))
+    assert code == 0, out
+    (rec,) = _records(r)
+    assert rec["expectedServedModel"] == "served-" + tier
+    assert rec["resolvedSeat"] == {
+        "model_id": _label(tier), "effort": "high", "dispatchToken": tier}
+
+
 def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsys):
     # axis: preservation — the run-opened record, the printed agent block and the prompt file
     r = _make_repo(tmp_path)
@@ -457,8 +481,7 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     assert rec["effectiveEffort"] is None
     assert rec["effortNote"] == (
         "the Agent tool takes no effort; the subagent runs at its default effort")
-    assert rec["expectedServedModel"] == "claude-sonnet-5-6"
-    assert rec["resolvedSeat"] == {"model_id": "sonnet-5.6", "effort": "high",
+    assert rec["resolvedSeat"] == {"model_id": _label("sonnet"), "effort": "high",
                                    "dispatchToken": "sonnet"}
     assert "claudeWriteSandbox" not in rec
     opened_at = calendar.timegm(time.strptime(rec["openedAt"], "%Y-%m-%dT%H:%M:%SZ"))
@@ -939,12 +962,12 @@ def test_close_collects_a_sonnet_order_on_any_sonnet_version(
 def test_close_collects_an_opus_order_on_a_newer_opus_version(tmp_path, monkeypatch, capsys):
     # axis: version independence — the second native tier closes on a version the registry never saw
     r = _make_repo(tmp_path)
-    seat = '{"vendor": "claude", "model": "opus", "effort": "high", "role": "implementer"}'
-    _ready(capsys, monkeypatch, r, seat=seat)
-    _transcript(r, models=("claude-opus-9-9",))
+    _ready(capsys, monkeypatch, r, seat=_seat_for("opus"))
+    _transcript(r, models=("claude-opus-99-9",))
     code, out = _close(capsys, r)
     assert code == 0, out
-    assert out["servedModels"] == ["claude-opus-9-9"]
+    assert out["servedModels"] == ["claude-opus-99-9"]
+    assert out["servedModelCheck"] == _served_check("differs", "claude-opus-99-9", tier="opus")
     assert out["collected"]["files"] == ["a.txt"]
 
 
@@ -1073,18 +1096,19 @@ def test_close_interrupted_reports_null_for_a_0_54_0_collecting_record(
     assert "servedModels" in out and out["servedModels"] is None
 
 
-def _served_check(status, *served):
-    return {"status": status, "label": "sonnet-5.6", "servedModels": list(served)}
+def _served_check(status, *served, tier="sonnet"):
+    return {"status": status, "label": _label(tier), "servedModels": list(served)}
 
 
 def test_close_on_the_labels_own_version_is_a_match(tmp_path, monkeypatch, capsys):
     # axis: mapping — a close served by the label's version reports match, returned and journaled
     r = _make_repo(tmp_path)
     _ready(capsys, monkeypatch, r)
-    _transcript(r, models=("claude-sonnet-5-6",))
+    served = model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"]
+    _transcript(r, models=(served,))
     code, out = _close(capsys, r)
     assert code == 0 and out["ok"] is True, out
-    assert out["servedModelCheck"] == _served_check("match", "claude-sonnet-5-6")
+    assert out["servedModelCheck"] == _served_check("match", served)
     assert _records(r)[-1]["servedModelCheck"] == out["servedModelCheck"]
 
 
@@ -1092,10 +1116,10 @@ def test_close_on_a_newer_version_differs_and_still_succeeds(tmp_path, monkeypat
     # axis: preservation — a difference is reported and never changes the close's outcome
     r = _make_repo(tmp_path)
     _ready(capsys, monkeypatch, r)
-    _transcript(r, models=("claude-sonnet-5-7",))
+    _transcript(r, models=("claude-sonnet-99-9",))
     code, out = _close(capsys, r)
     assert code == 0 and out["ok"] is True, out
-    assert out["servedModelCheck"] == _served_check("differs", "claude-sonnet-5-7")
+    assert out["servedModelCheck"] == _served_check("differs", "claude-sonnet-99-9")
 
 
 def test_close_mismatch_forfeit_carries_differs(tmp_path, monkeypatch, capsys):
@@ -1129,7 +1153,8 @@ def test_close_with_an_unreadable_transcript_is_incomplete(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("served, status", [
-    pytest.param("claude-sonnet-5-6", "incomplete", id="beside-a-match"),
+    pytest.param(model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"], "incomplete",
+                 id="beside-a-match"),
     pytest.param("claude-sonnet-99-9", "differs", id="beside-a-difference"),
 ])
 def test_close_over_an_unreadable_transcript_line_succeeds_and_never_matches(

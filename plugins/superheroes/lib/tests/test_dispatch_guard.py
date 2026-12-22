@@ -242,7 +242,7 @@ def test_structured_triple_success_all_vendors():
 
     r_claude = DG.validate("reviewer", "claude", "sonnet")
     _assert_success_triple(r_claude)
-    assert r_claude["model_id"] == "sonnet-5.6"
+    assert r_claude["model_id"] == MR.matrix_config("reviewer", "claude")[0]
     assert r_claude["effort"] == "high"
     assert r_claude["dispatch_token"] == "sonnet"
 
@@ -250,7 +250,7 @@ def test_structured_triple_success_all_vendors():
 def test_opus_resolves_lowest_rung():
     result = DG.validate("reviewer", "claude", "opus")
     assert result["ok"] is True
-    assert result["model_id"] == "opus-5.6"
+    assert result["model_id"] == MR.parse_dispatch_token("claude", "opus")[0]
     assert result["effort"] == "high"
     assert result["effort_source"] == "resolved-lowest-rung"
     _assert_success_triple(result)

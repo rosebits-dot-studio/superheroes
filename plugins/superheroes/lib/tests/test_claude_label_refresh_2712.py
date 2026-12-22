@@ -4,8 +4,9 @@ Invariant: every Claude label the registry hands out names the model its alias s
 label is never registered and never translated: every path that refuses one says which label replaces
 it. Records already written under an old label still read as they did.
 
-Labels, served ids and reasons are spelled out as literals on purpose: a test that reaches them
-through the registry stays green under any value (rubric/bite-proof.md).
+The registry's own values are pinned as literals once, in the two pin tests at the end. Every other
+test here reads the pairs from the registry, because it checks what another module does with them.
+The refusal text is a literal: it is what a caller reads.
 """
 import copy
 import json
@@ -22,16 +23,11 @@ import review_record as rr
 import seat_bundle as SB
 import seat_map as SM
 
-_RENAMES = (
-    ("haiku-4.5", "haiku-5.5"),
-    ("sonnet-5.5", "sonnet-5.6"),
-    ("opus-5.5", "opus-5.6"),
-    ("fable-5.1", "fable-5.2"),
-)
-_EVERY_OLD_LABEL = [pytest.param(old, new, id=old) for old, new in _RENAMES]
-_CODEX_OLD, _CODEX_NEW = "gpt-5.6-terra", "gpt-6.2-sol"
-_RETIRED = [pytest.param("claude", old, new, id=old) for old, new in _RENAMES] + [
-    pytest.param("codex", _CODEX_OLD, _CODEX_NEW, id=_CODEX_OLD)]
+_EVERY_OLD_LABEL = [
+    pytest.param(old, new, id=old) for old, new in MR._RETIRED_MODELS["claude"].items()]
+_RETIRED = [pytest.param(vendor, old, new, id=old)
+            for vendor, renames in MR._RETIRED_MODELS.items() for old, new in renames.items()]
+_SONNET_LABEL = MR.parse_dispatch_token("claude", "sonnet")[0]
 _HEAD = "a" * 40
 _NONCE = "ab" * 16
 
@@ -137,8 +133,9 @@ def test_a_current_seat_continuing_a_run_journaled_under_a_retired_label_names_i
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / ".git").write_text("gitdir: /fake/worktree\n", encoding="utf-8")
-    # A reviewer seat can name no haiku or fable model, so those two runs are continued with sonnet.
-    current = "sonnet-5.6" if old in ("haiku-4.5", "fable-5.1") else new
+    # A reviewer seat can name no haiku or fable model, so those two runs are continued with its default.
+    allowed = {model for model, _effort in MR.allowlist("reviewer", vendor)}
+    current = new if new in allowed else MR.matrix_config("reviewer", vendor)[0]
     res = ED.dispatch_review(
         seat=_seat(vendor, current), prompt_path=os.path.join(run_dir, "prompt.txt"),
         repo_root=str(repo), run_engine=_never_run, run_dir=run_dir, max_wait=0,
@@ -221,7 +218,7 @@ def test_the_review_open_join_names_the_replacement(tmp_path, monkeypatch, old, 
                 "buildSeconds": 0.01, "bytes": 1, "fileCount": 1}
 
     res = ED.dispatch_review(
-        seat=_seat("claude", "sonnet-5.6"), prompt_path=str(prompt), repo_root=str(repo),
+        seat=_seat("claude", _SONNET_LABEL), prompt_path=str(prompt), repo_root=str(repo),
         run_engine=_never_run, build_view=build_view, run_dir=str(tmp_path / "run"), max_wait=0,
     )
     assert res["detail"] == "engine-config:unregistered-engine-model: %s" % _reason(old, new)
@@ -248,7 +245,7 @@ def test_the_write_open_join_names_the_replacement(tmp_path, monkeypatch, old, n
     prompt = tmp_path / "prompt.txt"
     prompt.write_text("Build this.\n", encoding="utf-8")
     res = ED.dispatch_write(
-        seat=_seat("claude", "sonnet-5.6", role="implementer"), prompt_path=str(prompt), cwd=wt,
+        seat=_seat("claude", _SONNET_LABEL, role="implementer"), prompt_path=str(prompt), cwd=wt,
         run_dir=str(tmp_path / "run"), order_id="order-2712", run_engine=_never_run, max_wait=0,
     )
     assert res["detail"] == "engine-config:unregistered-engine-model: %s" % _reason(old, new)
@@ -269,7 +266,7 @@ def test_an_unknown_label_that_is_not_retired_answers_as_before(tmp_path, capsys
                    "detail": EA._registered_engine_models_detail("claude")}
     opened = {"runKind": ED.RUN_KIND_REVIEW, "resolvedInputs": _snapshot("claude", "sonnet-9.9")}
     assert ED._canonical_spawn_argv(opened) == (None, "engine-config:unregistered-engine-model")
-    assert ED._continuation_seat_mismatch(opened, _seat("claude", "sonnet-5.6")) == "run-dir-seat-mismatch"
+    assert ED._continuation_seat_mismatch(opened, _seat("claude", _SONNET_LABEL)) == "run-dir-seat-mismatch"
 
 
 def test_a_retired_name_under_another_vendor_is_not_a_retirement_answer():
@@ -347,8 +344,20 @@ def test_an_alias_row_over_a_run_under_an_old_label_is_credited(token, old):
     assert "runNote" not in row
 
 
+@pytest.mark.parametrize("token, old", [
+    pytest.param("opus", "sonnet-5.5", id="opus-over-sonnet"),
+    pytest.param("sonnet", "opus-5.5", id="sonnet-over-opus"),
+])
+def test_an_alias_row_never_names_another_tiers_run_under_an_old_label(token, old):
+    # axis: the run-identity check — the exception admits only the replacement's own dispatch token
+    row = _reviewer_row("claude", token, old)
+    assert row["ran"] == "not-run"
+    assert row["runNote"] == "the run record names a different reviewer than the account row"
+    assert "observation" not in row
+
+
 @pytest.mark.parametrize("vendor, row_model, run_model", [
-    pytest.param("claude", "sonnet-5.6", "sonnet-5.5", id="claude-concrete"),
+    pytest.param("claude", _SONNET_LABEL, "sonnet-5.5", id="claude-concrete"),
     pytest.param("codex", "gpt-6.2-sol", "gpt-5.6-terra", id="codex-concrete"),
 ])
 def test_a_concrete_label_never_names_a_run_under_the_label_it_replaced(vendor, row_model, run_model):
@@ -414,6 +423,19 @@ def test_the_claude_defaults_kept_their_tier_and_effort():
     assert {role: _as_token(MR.matrix_config(role, "claude")) for role in MR.roles()} == (
         _RELEASED_CLAUDE_CELLS)
     assert tuple(_as_token(rung) for rung in MR.ladder("claude")) == _RELEASED_CLAUDE_LADDER
+
+
+def test_the_registry_pairs_each_retired_label_with_its_replacement():
+    # axis: the literal pin of the retirement pairs every other test here reads from the registry
+    assert MR._RETIRED_MODELS == {
+        "claude": {
+            "haiku-4.5": "haiku-5.5",
+            "sonnet-5.5": "sonnet-5.6",
+            "opus-5.5": "opus-5.6",
+            "fable-5.1": "fable-5.2",
+        },
+        "codex": {"gpt-5.6-terra": "gpt-6.2-sol"},
+    }
 
 
 def test_the_alias_record_carries_the_probed_ids_harness_and_date():
