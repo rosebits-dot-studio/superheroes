@@ -1052,21 +1052,37 @@ def claude_tool_calls(stdout):
         return None
 
 
+def json_line_records(text):
+    """``(records, complete)``: the JSON object on each line of ``text``, in order, and whether every
+    line that is not blank held one. A line that does not parse is skipped, never raised."""
+    records, complete = [], True
+    # JSON allows U+2028, U+2029 and U+0085 raw in a string; only "\n" ends a record.
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except (ValueError, RecursionError):
+            record = None
+        if isinstance(record, dict):
+            records.append(record)
+        else:
+            complete = False
+    return records, complete
+
+
 def claude_served_models(stdout):
-    """The served model of each top-level assistant event in claude stream-json stdout, in order:
-    its ``message.model``, or ``None`` when that is missing or not a non-empty string. A helper's
-    event (``parent_tool_use_id`` set) and the CLI's own ``<synthetic>`` message are skipped.
-    ``modelUsage`` is never read: it also counts the CLI's own helper models. Never raises."""
+    """``(models, complete)`` for claude stream-json stdout. ``models`` is the served model of each
+    top-level assistant event, in order: its ``message.model``, or ``None`` when that is missing or
+    not a non-empty string. A helper's event (``parent_tool_use_id`` set) and the CLI's own
+    ``<synthetic>`` message are skipped. ``modelUsage`` is never read: it also counts the CLI's own
+    helper models. ``complete`` is False when a line could not be read. Never raises."""
     models = []
     if not isinstance(stdout, str):
-        return models
-    # JSON allows U+2028, U+2029 and U+0085 raw in a string; only "\n" ends a record.
-    for line in stdout.split("\n"):
-        try:
-            obj = json.loads(line)
-        except (ValueError, RecursionError):
-            continue
-        if not isinstance(obj, dict) or obj.get("type") != "assistant":
+        return models, False
+    records, complete = json_line_records(stdout)
+    for obj in records:
+        if obj.get("type") != "assistant":
             continue
         if obj.get("parent_tool_use_id") is not None:
             continue
@@ -1074,7 +1090,7 @@ def claude_served_models(stdout):
         model = message.get("model") if isinstance(message, dict) else None
         if model != "<synthetic>":
             models.append(model if isinstance(model, str) and model else None)
-    return models
+    return models, complete
 
 
 def claude_result_envelope(stdout):

@@ -66,7 +66,7 @@ def _stream(*events, structured=None, usage=None):
 
 
 def _checked(stdout, label=_LABEL):
-    return MR.served_model_check(label, EA.claude_served_models(stdout), True)
+    return MR.served_model_check(label, *EA.claude_served_models(stdout))
 
 
 def _check(status, *served, label=_LABEL):
@@ -121,6 +121,25 @@ def test_stream_without_an_assistant_event_is_not_reported():
 def test_event_without_a_model_is_incomplete():
     stream = _stream(_event(_SONNET), _event(None))
     assert _checked(stream) == _check("incomplete", _SONNET)
+
+
+# axis: a line that cannot be read keeps the run from matching, and never hides a difference.
+@pytest.mark.parametrize("lost", [
+    pytest.param('{"type":"assistant","message":', id="cut-off"),
+    pytest.param('["assistant"]', id="not-an-object"),
+    pytest.param("[" * 100000, id="too-deep"),
+])
+@pytest.mark.parametrize("model, status", [
+    pytest.param(_SONNET, "incomplete", id="beside-a-match"),
+    pytest.param(_OPUS, "differs", id="beside-a-difference"),
+])
+def test_a_line_that_cannot_be_read_is_never_a_match(model, status, lost):
+    assert _checked(_stream(_event(model), lost)) == _check(status, model)
+
+
+# axis: a blank line lost nothing.
+def test_a_blank_line_is_not_a_lost_record():
+    assert _checked(_stream(_event(_SONNET), "", "  \r")) == _check("match", _SONNET)
 
 
 # axis: E7 a helper's event naming another model is not the run's model.
@@ -237,8 +256,8 @@ def _planted_fold(tmp_path, outputs, *, label=_LABEL, ended=None):
         if text is _DIRECTORY:
             os.mkdir(path)
         elif text is not _NO_OUTPUT:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(text)
+            with open(path, "wb") as fh:
+                fh.write(text if isinstance(text, bytes) else text.encode("utf-8"))
         attempts[att] = {"ended": dict(ended or {})}
     opened = {"engine": "claude", "runKind": ED.RUN_KIND_REVIEW}
     if label is not None:
@@ -284,6 +303,20 @@ def test_capture_over_the_cap_at_fold_is_incomplete(tmp_path, monkeypatch, model
 def test_every_attempt_is_read(tmp_path, first, last, expected):
     outputs = [_stream(*[_event(model) for model in models]) for models in (first, last)]
     assert _planted_fold(tmp_path, outputs) == expected
+
+
+# axis: a record cut off by the first attempt's end is not covered by a matching retry.
+def test_a_record_cut_off_before_a_matching_retry_is_incomplete(tmp_path):
+    first = _event(_SONNET) + '\n{"type":"assistant","message":'
+    assert _planted_fold(tmp_path, [first, _stream(_event(_SONNET))]) == _check(
+        "incomplete", _SONNET)
+
+
+# axis: an invalid byte inside a served id is never dropped to leave a matching one.
+def test_an_invalid_byte_in_a_served_id_is_not_a_match(tmp_path):
+    raw = _stream(_event(_SONNET)).encode("utf-8").replace(b"claude-", b"claude-\xff")
+    assert _planted_fold(tmp_path, [raw]) == _check(
+        "differs", _SONNET.replace("claude-", "claude-\ufffd", 1))
 
 
 # axis: E11 a missing stdout file names no model; one that cannot be read is lost output.

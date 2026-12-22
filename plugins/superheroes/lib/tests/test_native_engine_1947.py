@@ -181,7 +181,7 @@ def _re_enroll(r, worktree):
 
 
 def _transcript(r, models=(_SONNET, _SONNET), name=None):
-    lines = ['{"type": "user", "message": {"content": "go"}}', "not json at all"]
+    lines = ['{"type": "user", "message": {"content": "go"}}']
     for model in models:
         message = {} if model is None else {"model": model}
         lines.append(json.dumps({"type": "assistant", "message": message}))
@@ -1126,6 +1126,24 @@ def test_close_with_an_unreadable_transcript_is_incomplete(tmp_path, monkeypatch
     code, out = _close(capsys, r, transcript=blocked)
     _forfeited(code, out, "native-model-unread")
     assert out["servedModelCheck"] == _served_check("incomplete")
+
+
+@pytest.mark.parametrize("served, status", [
+    pytest.param("claude-sonnet-5-6", "incomplete", id="beside-a-match"),
+    pytest.param("claude-sonnet-99-9", "differs", id="beside-a-difference"),
+])
+def test_close_over_an_unreadable_transcript_line_succeeds_and_never_matches(
+        tmp_path, monkeypatch, capsys, served, status):
+    # axis: refusal — a line that cannot be read changes no outcome and is never part of a match
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=(served,))
+    with open(r.transcript, "a", encoding="utf-8") as fh:
+        fh.write('{"type":"assistant","message":')
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["collected"]["files"] == ["a.txt"]
+    assert out["servedModelCheck"] == _served_check(status, served)
 
 
 def test_close_replays_a_run_closed_before_the_check_without_it(tmp_path, monkeypatch, capsys):

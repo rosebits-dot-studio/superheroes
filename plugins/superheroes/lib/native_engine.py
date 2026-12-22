@@ -516,29 +516,24 @@ def _cmd_wait(args):
 
 
 def _transcript_models(path):
-    """One entry per assistant record, in order: its ``message.model``, or ``None`` when that is
-    missing or not a non-empty string. Unparseable lines and other records are skipped. ``None``
-    in place of the list when the file exists and cannot be read."""
+    """``(models, complete)``: one entry per assistant record, in order, its ``message.model`` or
+    ``None`` when that is missing or not a non-empty string. ``complete`` is False when the file
+    exists and cannot be read, or a line of it could not be read. Other records are skipped."""
     models = []
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
-            # JSON allows U+2028, U+2029 and U+0085 raw in a string; only "\n" ends a record.
-            lines = fh.read().split("\n")
+            records, complete = engine_adapter.json_line_records(fh.read())
     except FileNotFoundError:
-        return models
+        return models, True
     except OSError:
-        return None
-    for line in lines:
-        try:
-            rec = json.loads(line)
-        except (ValueError, TypeError):
-            continue
-        if not isinstance(rec, dict) or rec.get("type") != "assistant":
+        return models, False
+    for rec in records:
+        if rec.get("type") != "assistant":
             continue
         message = rec.get("message")
         model = message.get("model") if isinstance(message, dict) else None
         models.append(model if isinstance(model, str) and model else None)
-    return models
+    return models, complete
 
 
 def _served_tier_matches(opened, models):
@@ -692,9 +687,8 @@ class _Close(object):
         base = opened.get("baseSha")
         if _git(target, "merge-base", "--is-ancestor", base, "HEAD")[0] != 0:
             return self._forfeit("native-base-mismatch")
-        read = _transcript_models(args.transcript)
-        self.complete = read is not None
-        models = self.records = read or []
+        self.records, self.complete = _transcript_models(args.transcript)
+        models = self.records
         self.served_models = list(dict.fromkeys(model for model in models if model))
         if not self.served_models:
             return self._forfeit("native-model-unread")
