@@ -8,14 +8,16 @@ Fail-OPEN for selection resolvers (wrong/absent config is a cost concern, never 
 """
 from __future__ import annotations
 
+import re
+
 VENDORS = ("claude", "codex", "cursor")
 
 _MODELS: dict[str, dict[str, dict]] = {
     "claude": {
-        "haiku-4.5": {"family": "anthropic", "dispatch": "haiku", "override_only": False},
-        "sonnet-5.5": {"family": "anthropic", "dispatch": "sonnet", "override_only": False},
-        "opus-5.5": {"family": "anthropic", "dispatch": "opus", "override_only": False},
-        "fable-5.1": {"family": "anthropic", "dispatch": "fable", "override_only": True},
+        "haiku-5.5": {"family": "anthropic", "dispatch": "haiku", "override_only": False},
+        "sonnet-5.6": {"family": "anthropic", "dispatch": "sonnet", "override_only": False},
+        "opus-5.6": {"family": "anthropic", "dispatch": "opus", "override_only": False},
+        "fable-5.2": {"family": "anthropic", "dispatch": "fable", "override_only": True},
     },
     "codex": {
         "gpt-5.6-sol": {
@@ -86,9 +88,17 @@ _MODELS: dict[str, dict[str, dict]] = {
     },
 }
 
-# Retired codex models: the replacement each name maps to. The ONE home for the retirement fact —
-# retired_model_reason() is the ONE function that builds the refusal reason from it.
-_RETIRED_MODELS: dict[str, dict[str, str]] = {"codex": {"gpt-5.6-terra": "gpt-6.2-sol"}}
+# Retired models, per vendor: the replacement each name maps to. The ONE home for the retirement
+# fact — retired_model_reason() is the ONE function that builds the refusal reason from it.
+_RETIRED_MODELS: dict[str, dict[str, str]] = {
+    "claude": {
+        "haiku-4.5": "haiku-5.5",
+        "sonnet-5.5": "sonnet-5.6",
+        "opus-5.5": "opus-5.6",
+        "fable-5.1": "fable-5.2",
+    },
+    "codex": {"gpt-5.6-terra": "gpt-6.2-sol"},
+}
 
 _EFFORT_ENUM: dict[str, tuple[str, ...]] = {
     "claude": ("low", "medium", "high", "xhigh"),
@@ -99,10 +109,10 @@ OVERRIDE_ONLY_EFFORTS: dict[str, tuple[str, ...]] = {"codex": ("max",)}
 
 _LADDERS: dict[str, tuple[tuple[str, str | None], ...]] = {
     "claude": (
-        ("haiku-4.5", "medium"),
-        ("sonnet-5.5", "high"),
-        ("opus-5.5", "high"),
-        ("opus-5.5", "xhigh"),
+        ("haiku-5.5", "medium"),
+        ("sonnet-5.6", "high"),
+        ("opus-5.6", "high"),
+        ("opus-5.6", "xhigh"),
     ),
     "codex": (
         ("gpt-6.2-sol", "high"),
@@ -117,47 +127,47 @@ _LADDERS: dict[str, tuple[tuple[str, str | None], ...]] = {
 
 _MATRIX: dict[str, dict[str, tuple[str, str | None] | None]] = {
     "implementer": {
-        "claude": ("sonnet-5.5", "high"),
+        "claude": ("sonnet-5.6", "high"),
         "codex": ("gpt-6.2-sol", "high"),
         "cursor": ("composer-2.5", None),
     },
     "doc-reviser": {
-        "claude": ("opus-5.5", "high"),
+        "claude": ("opus-5.6", "high"),
         "codex": ("gpt-6.2-sol", "high"),
         "cursor": ("cursor-grok-4.6", "xhigh"),
     },
     "reviewer": {
-        "claude": ("sonnet-5.5", "high"),
+        "claude": ("sonnet-5.6", "high"),
         "codex": ("gpt-6.2-sol", "high"),
         "cursor": ("cursor-grok-4.6", "xhigh"),
     },
     "reviewer-deep": {
-        "claude": ("opus-5.5", "xhigh"),
+        "claude": ("opus-5.6", "xhigh"),
         "codex": ("gpt-6.2-sol", "xhigh"),
         "cursor": ("cursor-grok-4.6", "xhigh"),
     },
     "verifier": {
-        "claude": ("opus-5.5", "high"),
+        "claude": ("opus-5.6", "high"),
         "codex": ("gpt-6.2-sol", "high"),
         "cursor": ("cursor-grok-4.6", "xhigh"),
     },
     "brief-check": {
-        "claude": ("opus-5.5", "xhigh"),
+        "claude": ("opus-5.6", "xhigh"),
         "codex": ("gpt-6.2-sol", "xhigh"),
         "cursor": ("cursor-grok-4.6", "xhigh"),
     },
     "synthesis": {
-        "claude": ("opus-5.5", "high"),
+        "claude": ("opus-5.6", "high"),
         "codex": ("gpt-6.2-sol", "high"),
         "cursor": None,
     },
     "mechanical": {
-        "claude": ("haiku-4.5", "medium"),
+        "claude": ("haiku-5.5", "medium"),
         "codex": None,
         "cursor": None,
     },
     "pilot": {
-        "claude": ("sonnet-5.5", "high"),
+        "claude": ("sonnet-5.6", "high"),
         "codex": None,
         "cursor": None,
     },
@@ -294,15 +304,58 @@ _HOST_MODEL_PREFIX_FAMILY = (("claude-", "anthropic"), ("gpt-", "openai"))
 #
 # Probed live with `claude -p --model <alias>`; re-run and re-stamp on a harness upgrade.
 CLAUDE_ALIAS_RESOLUTION = {
-    "harness": "claude-code/2.1.284",
-    "verified": "2026-10-01",
+    "harness": "claude-code/2.1.354",
+    "verified": "2026-12-22",
     "resolved": {
-        "haiku": "claude-haiku-4-5-20251001",
-        "sonnet": "claude-sonnet-5-5",
-        "opus": "claude-opus-5-5",
-        "fable": "claude-fable-5-1",
+        "haiku": "claude-haiku-5-5",
+        "sonnet": "claude-sonnet-5-6",
+        "opus": "claude-opus-5-6",
+        "fable": "claude-fable-5-2",
     },
 }
+
+# A served claude id: tier, major, optional minor, optional YYYYMMDD date.
+_CLAUDE_SERVED_ID = re.compile(r"claude-([a-z]+)-([0-9]{1,3})(?:-([0-9]{1,3}))?(?:-[0-9]{8})?")
+
+
+def claude_served_model(served_id: object) -> tuple[str, str] | None:
+    """(tier, label) of a served claude model id, or None when it cannot be read. Never raises."""
+    if not _is_str(served_id):
+        return None
+    match = _CLAUDE_SERVED_ID.fullmatch(served_id)
+    if match is None:
+        return None
+    tier, major, minor = match.groups()
+    if tier not in {rec["dispatch"] for rec in _MODELS["claude"].values()}:
+        return None
+    version = major if minor is None else "%s.%s" % (major, minor)
+    return tier, "%s-%s" % (tier, version)
+
+
+def served_model_check(label: object, models: object, complete: object) -> dict:
+    """A dispatch record's ``servedModelCheck``: whether every served model carries ``label``.
+
+    ``models`` lists the served ids, ``None`` for a record that named no model; ``complete`` is
+    False when part of the output was lost or unreadable, or an attempt named nothing while another
+    did. Never raises."""
+    label = label if _is_str(label) and label else None
+    served: list = []
+    try:
+        named = [model if _is_str(model) and model else None for model in models]
+        served = list(dict.fromkeys(model for model in named if model))
+        readings = [claude_served_model(model) for model in served]
+        if any(r is None or (label is not None and r[1] != label) for r in readings):
+            status = "differs"
+        elif not served and complete is True:
+            status = "not-reported"
+        elif complete is not True or None in named or label is None:
+            status = "incomplete"
+        else:
+            status = "match"
+    except Exception:
+        status = "incomplete"
+    return {"status": status, "label": label, "servedModels": served}
+
 
 FABLE_NEVER_DEFAULT = True
 
@@ -347,16 +400,22 @@ def is_registered(vendor: str, model_id: str) -> bool:
 
 
 def model_family(vendor: str, model_id: str) -> str | None:
-    rec = _MODELS.get(vendor, {}).get(model_id)
+    """A retired name reads as its replacement's family, so records written under it keep theirs."""
+    rec = _MODELS.get(vendor, {}).get(retired_model_replacement(vendor, model_id) or model_id)
     return rec["family"] if rec else None
+
+
+def retired_model_replacement(vendor: object, model_id: object) -> str | None:
+    """The name that replaces `model_id`, or None when it is not retired for `vendor`. Never raises."""
+    if not _is_str(vendor) or not _is_str(model_id):
+        return None
+    return _RETIRED_MODELS.get(vendor, {}).get(model_id)
 
 
 def retired_model_reason(vendor: str, model_id: object) -> str | None:
     """The ONE builder of the retired-model refusal reason. None when `model_id` is not retired
     for `vendor`. Never raises."""
-    if not _is_str(model_id):
-        return None
-    replacement = _RETIRED_MODELS.get(vendor, {}).get(model_id)
+    replacement = retired_model_replacement(vendor, model_id)
     if replacement is None:
         return None
     return "model-retired: %s is retired; use %s" % (model_id, replacement)
@@ -667,8 +726,9 @@ def host_family(model_str: object) -> str | None:
     if bracket != -1:
         s = s[:bracket]
     for vendor in VENDORS:
+        current = retired_model_replacement(vendor, s) or s
         for model_id, rec in _MODELS[vendor].items():
-            if s == model_id or s == rec.get("dispatch"):
+            if current == model_id or current == rec.get("dispatch"):
                 return rec["family"]
     for prefix, family in _HOST_MODEL_PREFIX_FAMILY:
         if s.startswith(prefix):

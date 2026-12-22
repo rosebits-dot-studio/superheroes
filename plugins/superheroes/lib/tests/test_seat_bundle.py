@@ -506,7 +506,7 @@ def test_claude_vendor_passes_dispatch_chokepoint_for_on_allowlist_cell(verb):
     # axis: claude is now in BUILD_ARGV_VENDORS — passes vendor gate (#1273 WO-A)
     role = _REVIEW_ROLE if verb == "dispatch-review" else _WRITE_ROLE
     resolved = SB.resolve_entry(
-        _seat_json("claude", "sonnet-5.5", "high", role),
+        _seat_json("claude", "sonnet-5.6", "high", role),
         verb=verb,
     )
     assert resolved["ok"] is True
@@ -515,7 +515,7 @@ def test_claude_vendor_passes_dispatch_chokepoint_for_on_allowlist_cell(verb):
 
 def test_claude_haiku_refused_by_allowlist_for_reviewer_role():
     resolved = SB.resolve_entry(
-        _seat_json("claude", "haiku-4.5", "medium", _REVIEW_ROLE),
+        _seat_json("claude", "haiku-5.5", "medium", _REVIEW_ROLE),
         verb="dispatch-review",
     )
     assert resolved["ok"] is False
@@ -526,7 +526,7 @@ def test_claude_haiku_refused_by_allowlist_for_reviewer_role():
 @pytest.mark.parametrize("verb", ["dispatch-review", "dispatch-write"])
 def test_unclassified_role_refused_for_dispatch_verbs(role, verb):
     resolved = SB.resolve_entry(
-        _seat_json("claude", "haiku-4.5", "medium", role),
+        _seat_json("claude", "haiku-5.5", "medium", role),
         verb=verb,
     )
     assert resolved["ok"] is False
@@ -537,7 +537,7 @@ def test_unclassified_role_refused_for_dispatch_verbs(role, verb):
 def test_synthesis_role_is_read_only_refused_for_dispatch_write():
     # axis: the grouping role is a read seat, so dispatch-write refuses it as read-only
     resolved = SB.resolve_entry(
-        _seat_json("claude", "haiku-4.5", "medium", "synthesis"),
+        _seat_json("claude", "haiku-5.5", "medium", "synthesis"),
         verb="dispatch-write",
     )
     assert resolved["ok"] is False
@@ -669,7 +669,7 @@ def test_build_argv_vendors_public_name_matches_dispatchable_set(monkeypatch):
     assert set(EA.BUILD_ARGV_VENDORS) == {"codex", "cursor", "claude"}
     monkeypatch.setattr(EA, "BUILD_ARGV_VENDORS", ("codex", "cursor"))
     resolved = SB.resolve_entry(
-        _seat_json("claude", "sonnet-5.5", "high", _REVIEW_ROLE),
+        _seat_json("claude", "sonnet-5.6", "high", _REVIEW_ROLE),
         verb="dispatch-review",
     )
     assert resolved["ok"] is False

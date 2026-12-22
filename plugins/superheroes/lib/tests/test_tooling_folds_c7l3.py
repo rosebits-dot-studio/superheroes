@@ -197,7 +197,7 @@ def test_m1_m2_nonpanel_candidates_skips_the_malformed_cell_and_uses_the_sibling
 def test_m1_m2_build_skips_the_malformed_cell_and_uses_the_sibling(effort):
     seat_map = SM.build(
         SM.PANEL_ROSTER, ["claude", "codex"], "anthropic", 0,
-        live_cells=[["claude", "opus-5.5", "xhigh"], ["codex", "gpt-6.2-sol", effort], _GOOD],
+        live_cells=[["claude", "opus-5.6", "xhigh"], ["codex", "gpt-6.2-sol", effort], _GOOD],
         live_cells_source="probed",
     )
     assert ["codex", "gpt-6.2-sol", "xhigh"] in seat_map["liveCells"]
@@ -208,7 +208,7 @@ def test_m1_m2_build_skips_the_malformed_cell_and_uses_the_sibling(effort):
 def test_m1_m3_same_family_degradations_keeps_its_fail_closed_result(effort):
     seat_map = SM.build(
         SM.PANEL_ROSTER, ["claude", "codex"], "anthropic", 0,
-        live_cells=[["claude", "opus-5.5", "xhigh"], _GOOD], live_cells_source="probed",
+        live_cells=[["claude", "opus-5.6", "xhigh"], _GOOD], live_cells_source="probed",
     )
     seat_map["liveCells"] = list(seat_map["liveCells"]) + [["codex", "gpt-6.2-sol", effort]]
     seat = next(s for s in SM.PANEL_ROSTER if isinstance(seat_map["seats"].get(s), dict))
@@ -226,7 +226,7 @@ def test_the_registry_lists_a_codex_synthesis_cell_on_the_panels_model():
 
 
 def _claude_built_map(*cells):
-    seat_map = _cell_map(["claude", "opus-5.5", "high"], *cells)
+    seat_map = _cell_map(["claude", "opus-5.6", "high"], *cells)
     seat_map.update({"hostFamily": "anthropic", "makerFamilies": ["anthropic"]})
     return seat_map
 

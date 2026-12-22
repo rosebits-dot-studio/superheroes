@@ -1579,6 +1579,15 @@ def _canonical_model(vendor, model):
     return parsed[0] if parsed else model
 
 
+def _names_replaced_run(vendor, run_model, row_model):
+    """True when the run records a retired label and the row is the dispatch token of its replacement. A token
+    that is itself the replacement's id (codex) names one model, so it never matches."""
+    replacement = model_registry.retired_model_replacement(vendor, run_model)
+    if replacement is None:
+        return False
+    return row_model != replacement and row_model == model_registry.dispatch_token(vendor, replacement)
+
+
 def _family(vendor, model):
     fam = model_registry.model_family(vendor, model)
     if fam or vendor not in _VENDOR_MODELS:
@@ -1727,7 +1736,8 @@ def _reviewer(r, rd, dis, head, shared=frozenset(), reported_commit=None, lane_v
     # axis: the credited run is the run the row names; the family is read from the engine record, never from the row — see bite-proof record wo_a_1796_reading-independence
     if credited is not None:
         if credited.get("source") != r["vendor"] \
-                or _canonical_model(r["vendor"], credited.get("engineModel")) != _canonical_model(r["vendor"], r["model"]):
+                or (_canonical_model(r["vendor"], credited.get("engineModel")) != _canonical_model(r["vendor"], r["model"])
+                    and not _names_replaced_run(r["vendor"], credited.get("engineModel"), r["model"])):
             demote("the run record names a different reviewer than the account row")
         else:
             out["family"] = _family(credited["source"], credited["engineModel"])

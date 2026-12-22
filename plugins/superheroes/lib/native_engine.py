@@ -52,7 +52,7 @@ import engine_adapter  # noqa: E402  scrub_refusals — the band scrub seam for 
 import engine_dispatch  # noqa: E402  journal, git, host platform, declared-item check
 import file_lock  # noqa: E402  the run-dir lock
 import launch_ledger  # noqa: E402  scrub_env
-import model_registry  # noqa: E402  CLAUDE_ALIAS_RESOLUTION
+import model_registry  # noqa: E402  CLAUDE_ALIAS_RESOLUTION, claude_served_model
 import preflight_probe  # noqa: E402  dispatch_calibration
 import seat_bundle  # noqa: E402  the callable `dispatch_guard.py check --seat` runs
 import store_core  # noqa: E402  repo root and git dirs
@@ -516,25 +516,39 @@ def _cmd_wait(args):
 
 
 def _transcript_models(path):
-    """Every ``message.model`` of an assistant record; unparseable lines are skipped."""
-    models = []
+    """``(models, complete)``: one entry per assistant record, in order, its ``message.model`` or
+    ``None`` when that is missing or not a non-empty string. ``complete`` is False when the file
+    exists and cannot be read, or a line of it could not be read. Other records are skipped."""
+    models, complete = [], True
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
+        with open(path, "rb") as fh:
+            for rec, whole in engine_adapter.json_line_records(fh):
+                complete = complete and whole
+                if rec is None or rec.get("type") != "assistant":
+                    continue
+                message = rec.get("message")
+                model = message.get("model") if isinstance(message, dict) else None
+                models.append(model if isinstance(model, str) and model else None)
+    except FileNotFoundError:
+        return [], True
     except OSError:
-        return models
-    for line in lines:
-        try:
-            rec = json.loads(line)
-        except (ValueError, TypeError):
-            continue
-        if not isinstance(rec, dict) or rec.get("type") != "assistant":
-            continue
-        message = rec.get("message")
-        model = message.get("model") if isinstance(message, dict) else None
-        if isinstance(model, str) and model:
-            models.append(model)
-    return models
+        return [], False
+    return models, complete
+
+
+def _served_tier_matches(opened, models):
+    """True only when every record's served tier reads and equals the tier the run was opened for."""
+    seat = opened.get("resolvedSeat")
+    ordered = seat.get("dispatchToken") if isinstance(seat, dict) else None
+    # An unknown ordered tier is refused first: a missing one must never equal an unreadable one.
+    if model_registry.parse_dispatch_token("claude", ordered) is None:
+        return False
+    for model in models:
+        reading = model_registry.claude_served_model(model)
+        tier = reading[0] if reading else None
+        if tier != ordered:
+            return False
+    return True
 
 
 def _read_result(run_dir):
@@ -610,10 +624,20 @@ class _Close(object):
         self.opened = opened
         self.state = state
         self.served = None
+        self.served_models = None  # None until the transcript is read
+        self.records = None  # the model of each transcript record, once read
+        self.complete = True
         self.refusals = None
 
     def _result(self, **fields):
-        out = {"engine": "native", "bounds": NATIVE_BOUNDS, "servedModel": self.served}
+        seat = self.opened.get("resolvedSeat")
+        out = {"engine": "native", "bounds": NATIVE_BOUNDS, "servedModel": self.served,
+               "servedModels": self.served_models,
+               # unread: an interrupted collection's journaled ids, else nothing (not-reported)
+               "servedModelCheck": model_registry.served_model_check(
+                   seat.get("model_id") if isinstance(seat, dict) else None,
+                   (self.served_models or []) if self.records is None else self.records,
+                   self.complete)}
         # axis: every terminal close result carries the agent's valid refusals, forfeit paths included.
         if self.refusals:
             out["refusals"] = self.refusals
@@ -635,6 +659,9 @@ class _Close(object):
         opened = self.opened
         self.refusals = _result_refusals(self.run_dir)
         if self.state["collecting"] is not None:
+            self.served_models = self.state["collecting"].get("servedModels")
+            # absent in a record from before the flag: nothing then said a line was unreadable
+            self.complete = self.state["collecting"].get("transcriptComplete") is not False
             return self._forfeit("native-collect-interrupted")
         deadline = _deadline_epoch(opened)
         if args.forfeit == "deadline" or deadline is None or _now() > deadline:
@@ -662,10 +689,12 @@ class _Close(object):
         base = opened.get("baseSha")
         if _git(target, "merge-base", "--is-ancestor", base, "HEAD")[0] != 0:
             return self._forfeit("native-base-mismatch")
-        models = _transcript_models(args.transcript)
-        if not models:
+        self.records, self.complete = _transcript_models(args.transcript)
+        models = self.records
+        self.served_models = list(dict.fromkeys(model for model in models if model))
+        if not self.served_models:
             return self._forfeit("native-model-unread")
-        if any(model != opened.get("expectedServedModel") for model in models):
+        if not _served_tier_matches(opened, models):
             return self._forfeit("native-model-mismatch")
         self.served = models[0]
         result = _read_result(self.run_dir)
@@ -717,7 +746,8 @@ class _Close(object):
         patch_sha = _sha256_file(patch_path)
         if not engine_dispatch._journal_append(
                 self.run_dir, {"kind": "native-collecting", "patchSha256": patch_sha,
-                               "at": _stamp(_now())}):
+                               "servedModels": self.served_models,
+                               "transcriptComplete": self.complete, "at": _stamp(_now())}):
             return self._result(ok=False, terminal=True, reason="journal-write-failed")
         if files and _git(into, "apply", "--index", "--whitespace=nowarn", patch_path)[0] != 0:
             return self._forfeit("native-collect-failed", **extra)

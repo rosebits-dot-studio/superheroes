@@ -544,7 +544,9 @@ def normalize_pins(pins):
     Any other value shape — null, number, bool, list — is named, never crashed on.
 
     Returns ``(normalized, errors)``; ``errors`` are refusal tokens: ``pins-invalid`` when the pin
-    map itself is not an object, ``pins-invalid:<seat>`` per unusable seat value. Never raises.
+    map itself is not an object, ``pins-invalid:<seat>`` per unusable seat value. A pin object whose
+    vendor and model name a retired model is unusable: it is dropped with
+    ``pins-invalid:<seat>: <the retired reason>``, which names the replacement. Never raises.
     """
     # bite-axis: pin-value shape — dict passes through, str becomes {"vendor": str}, every other
     # shape is refused by name (the axis is REFUSAL, not the resolved seat).
@@ -560,6 +562,10 @@ def normalize_pins(pins):
             continue  # explicit canonical key wins over the legacy alias
         seat = canonical
         if isinstance(pin, dict):
+            retired_reason = model_registry.retired_model_reason(pin.get("vendor"), pin.get("model"))
+            if retired_reason is not None:
+                errors.append("pins-invalid:%s: %s" % (seat, retired_reason))
+                continue
             normalized[seat] = dict(pin)
         elif isinstance(pin, str):
             normalized[seat] = {"vendor": pin}

@@ -789,6 +789,14 @@ def _open_native_channel_argv(
     return argv_out, None, schema_path
 
 
+def _engine_config_detail(seat, built):
+    """The dispatch detail for an adapter refusal. A retired model also names its replacement."""
+    retired = model_registry.retired_model_reason(seat.get("vendor"), seat.get("model"))
+    if retired is not None and built.get("detail") == retired:
+        return "engine-config:%s: %s" % (built["reason"], retired)
+    return "engine-config:%s" % built["reason"]
+
+
 def _canonical_spawn_argv(opened):
     """Derive argv from the journal seat snapshot and cwd — G2 coherence source of truth."""
     snapshot = opened.get("resolvedInputs")
@@ -817,7 +825,7 @@ def _canonical_spawn_argv(opened):
         opts["claudeWriteSandbox"] = opened["claudeWriteSandbox"]
     built = engine_adapter.build_argv_result(seat, role_kind, opts)
     if built.get("reason") is not None:
-        return None, "engine-config:%s" % built["reason"]
+        return None, _engine_config_detail(seat, built)
     argv = list(built["argv"])
     suffix = _native_channel_suffix(opened)
     if suffix:
@@ -1307,6 +1315,9 @@ def _continuation_seat_mismatch(opened, seat):
     if not isinstance(snapshot, dict):
         return None
     if _continuation_seat_tuple(snapshot) != _incoming_seat_tuple(seat):
+        retired = model_registry.retired_model_reason(snapshot.get("engine"), snapshot.get("model"))
+        if retired is not None:
+            return "%s: %s" % (SEAT_REFUSAL_RUN_DIR_MISMATCH, retired)
         return SEAT_REFUSAL_RUN_DIR_MISMATCH
     return None
 
@@ -3512,6 +3523,46 @@ def _fold_size_tripwire(state):
                 "reason": "count-raised"}
 
 
+def _fold_served_model_check(run_dir_real, state):
+    """The ``servedModelCheck`` of a claude run, read from every attempt's stdout. None for any
+    other engine. Never raises."""
+    label = None
+    try:
+        opened = state.get("opened") or {}
+        if opened.get("engine") != "claude":
+            return None
+        inputs = opened.get("resolvedInputs")
+        label = inputs.get("engineModel") if isinstance(inputs, dict) else None
+        models, named, complete = [], [], True
+        for att, slot in sorted((state.get("attempts") or {}).items()):
+            found = []
+            try:
+                with open(os.path.join(run_dir_real, "attempt-%d.stdout" % att), "rb") as fh:
+                    capped, truncated, _observed = _bounded_stdout_cap_from_file(
+                        fh, MAX_STDOUT_CAPTURE, CAP_STREAM_STDOUT)
+                if capped is None:
+                    complete = False
+                else:
+                    found, readable = engine_adapter.claude_served_models(capped)
+                    # axis: this read's own loss counts beside the producer's earlier byte count
+                    if truncated or not readable or _calibration_capture_truncated(
+                            slot.get("ended") or {}, capped.decode("utf-8", errors="replace")):
+                        complete = False
+            except FileNotFoundError:
+                # no output: this attempt named no model. A journaled byte count says there was some.
+                if (slot.get("ended") or {}).get("stdoutBytes"):
+                    complete = False
+            except (OSError, MemoryError):
+                complete = False
+            models += found
+            named.append(any(found))
+        if any(named) and not all(named):
+            complete = False
+        return model_registry.served_model_check(label, models, complete)
+    except Exception:
+        return model_registry.served_model_check(label, [], False)
+
+
 def _fold_run(run_dir_real, state, result):
     sibling = _fold_sibling_worktrees(state)
     if sibling is not None:
@@ -3534,6 +3585,10 @@ def _fold_run(run_dir_real, state, result):
           and not isinstance(opened.get("sizeTripwireInputs"), dict)):
         result = dict(result)
         result["sizeTripwireAbsent"] = SIZE_TRIPWIRE_ABSENT_NOT_SUPPLIED
+    served_check = _fold_served_model_check(run_dir_real, state)
+    if served_check is not None:
+        result = dict(result)
+        result["servedModelCheck"] = served_check
     return _terminate_run(run_dir_real, state, record_kind="run-folded", result=result)
 
 
@@ -6670,7 +6725,7 @@ def _dispatch_review_impl(seat, *, prompt_path,
             if built["reason"] is not None:
                 err = _attach_sanitized_view(_with_run_fields(
                     {"ok": False, "reason": dispatch_outcome.REASON_UNRUNNABLE,
-                     "detail": "engine-config:%s" % built["reason"],
+                     "detail": _engine_config_detail(seat, built),
                      "attempts": 0, "forfeited": False, "terminal": True},
                     run_dir=run_dir_real or "", argv=[],
                 ), view)
@@ -6784,16 +6839,18 @@ def _dispatch_review_impl(seat, *, prompt_path,
                      "attempts": 0, "forfeited": False, "terminal": True},
                     run_dir=run_dir_real, argv=argv,
                 ), view)
+                unopened = {"opened": {
+                    "viewPath": view_path,
+                    "viewMeta": view,
+                    "repoRoot": repo_detail,
+                    "engine": engine,
+                    "runKind": RUN_KIND_REVIEW,
+                }}
+                served_check = _fold_served_model_check(run_dir_real, unopened)
+                if served_check is not None:
+                    err = dict(err, servedModelCheck=served_check)
                 return _terminate_run(
-                    run_dir_real,
-                    {"opened": {
-                        "viewPath": view_path,
-                        "viewMeta": view,
-                        "repoRoot": repo_detail,
-                        "engine": engine,
-                        "runKind": RUN_KIND_REVIEW,
-                    }},
-                    record_kind="run-folded", result=err,
+                    run_dir_real, unopened, record_kind="run-folded", result=err,
                 )
 
         # Validated at entry (#862) — honored as asked, never clamped.
@@ -7225,7 +7282,7 @@ def _dispatch_write_impl(seat, *, prompt_path, cwd,
         if built["reason"] is not None:
             return _write_preflight_terminal(
                 {"ok": False, "reason": dispatch_outcome.REASON_UNRUNNABLE,
-                 "detail": "engine-config:%s" % built["reason"],
+                 "detail": _engine_config_detail(seat, built),
                  "attempts": 0, "forfeited": False, "terminal": True},
                 run_dir=run_dir_real, argv=[],
             )
@@ -7968,6 +8025,9 @@ def run_execution_record(run_dir):
         # graded: the run's persisted fold is a success (not a forfeit such as a vacuous review).
         record["graded"] = (isinstance(folded, dict) and folded.get("ok") is True
                             and not folded.get("forfeited") and not folded.get("forfeit"))
+        # a fold written before the check existed has none, and its record carries no key
+        if isinstance(folded, dict) and isinstance(folded.get("servedModelCheck"), dict):
+            record["servedModelCheck"] = folded["servedModelCheck"]
         if isinstance(result_digest, str) and result_digest and isinstance(result_kind, str) and result_kind:
             record["resultDigest"] = result_digest
             record["resultKind"] = result_kind

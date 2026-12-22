@@ -436,6 +436,14 @@ def _resolve_engine_model_pin(vendor, model_id, claude_tier):
 
     Returns (engine_model, source, refusal_reason, refusal_detail). On success the refusal
     fields are None."""
+    retired_reason = model_registry.retired_model_reason(vendor, model_id)
+    if retired_reason is not None:
+        return (
+            None,
+            resolved_inputs_vocab.DECLARED_NONE,
+            "unregistered-engine-model",
+            retired_reason,
+        )
     if vendor == "codex":
         engine_model = model_id
         if isinstance(engine_model, str) and engine_model:
@@ -1042,6 +1050,49 @@ def claude_tool_calls(stdout):
         return len(tool_ids)
     except Exception:
         return None
+
+
+def json_line_records(lines):
+    """Yield ``(record, whole)`` for each of ``lines`` (text or bytes) that is not blank: its JSON
+    object, or ``None`` when it holds none, and whether all of it could be read. The caller splits
+    on ``"\\n"`` alone: JSON allows U+2028, U+2029 and U+0085 raw in a string."""
+    for line in lines:
+        whole = True
+        if isinstance(line, bytes):
+            try:
+                line = line.decode("utf-8")
+            except UnicodeDecodeError:
+                # "replace", never "ignore": a dropped byte could turn another id into a match
+                line, whole = line.decode("utf-8", errors="replace"), False
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except (ValueError, RecursionError):
+            record = None
+        yield (record, whole) if isinstance(record, dict) else (None, False)
+
+
+def claude_served_models(stdout):
+    """``(models, complete)`` for claude stream-json stdout, text or bytes. ``models`` is the served
+    model of each top-level assistant event, in order: its ``message.model``, or ``None`` when that
+    is missing or not a non-empty string. A helper's event (``parent_tool_use_id`` set) and the
+    CLI's own ``<synthetic>`` message are skipped. ``modelUsage`` is never read: it also counts the
+    CLI's own helper models. ``complete`` is False when a line could not be read. Never raises."""
+    models, complete = [], True
+    if not isinstance(stdout, (str, bytes)):
+        return models, False
+    for obj, whole in json_line_records(stdout.split(b"\n" if isinstance(stdout, bytes) else "\n")):
+        complete = complete and whole
+        if obj is None or obj.get("type") != "assistant":
+            continue
+        if obj.get("parent_tool_use_id") is not None:
+            continue
+        message = obj.get("message")
+        model = message.get("model") if isinstance(message, dict) else None
+        if model != "<synthetic>":
+            models.append(model if isinstance(model, str) and model else None)
+    return models, complete
 
 
 def claude_result_envelope(stdout):

@@ -2355,7 +2355,7 @@ def test_dod_ab3_arm_g_pinned_codex_sol_honored():
 def test_census_seated_cells_appear_in_live_cells():
     # bite-axis: a seated cell absent from the probed live set is caught
     live_cells = [
-        ["claude", "opus-5.5", "xhigh"],
+        ["claude", "opus-5.6", "xhigh"],
         ["codex", "gpt-5.6-sol", "xhigh"],
         ["cursor", "cursor-grok-4.6", "xhigh"],
     ]

@@ -195,8 +195,8 @@ def normalize_seat_pin_map(raw):
         if bad_opt is not None:
             invalid[seat] = "invalid %s (must be a non-empty string)" % bad_opt
             continue
-        if cleaned["vendor"] == "codex" and "model" in cleaned:
-            retired_reason = model_registry.retired_model_reason("codex", cleaned["model"])
+        if "model" in cleaned:
+            retired_reason = model_registry.retired_model_reason(cleaned["vendor"], cleaned["model"])
             if retired_reason is not None:
                 invalid[seat] = retired_reason
                 continue

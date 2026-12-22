@@ -91,6 +91,11 @@ def _hit(line, file="src/a.py", what="retries with no cap"):
     return {"file": file, "line": line, "what": what}
 
 
+def _searcher_cell():
+    model, effort = model_registry.matrix_config("mechanical", "claude")
+    return {"vendor": "claude", "model": model, "effort": effort}
+
+
 def _seat(sweep_id="S-1", part=1):
     return RA.sweep_seat_key(sweep_id, part)
 
@@ -203,7 +208,7 @@ def test_s1_a_confirmed_important_finding_is_swept_once_with_the_reviewers_descr
     payload = RD._sweep_payload(state)
     (sweep,) = payload["sweeps"]
     assert sweep["searchDescription"] == _description()  # the reviewer's, with no `author`
-    assert payload["searcher"] == {"vendor": "claude", "model": "haiku-4.5", "effort": "medium"}
+    assert payload["searcher"] == _searcher_cell()
     assert state["_swept"] == [row["findingKey"]] and state["_sweepSeq"] == 1
     assert any(d["kind"] == "sweep-dispatched" for d in state["decisions"])
 
@@ -358,7 +363,7 @@ def test_s2_an_unknown_host_has_no_searcher_cell(world):
     world.state["config"]["seatMap"].pop("hostFamily")
     assert RD._sweep_searcher(world.state) is None
     world.state["config"]["seatMap"]["hostFamily"] = "anthropic"
-    assert RD._sweep_searcher(world.state) == {"vendor": "claude", "model": "haiku-4.5", "effort": "medium"}
+    assert RD._sweep_searcher(world.state) == _searcher_cell()
 
 
 def test_s2_a_registry_that_raises_leaves_the_sweep_without_a_cell(world, monkeypatch):

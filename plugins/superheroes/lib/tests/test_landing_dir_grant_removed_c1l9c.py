@@ -81,7 +81,7 @@ def test_no_is_landing_dir_helper():
 
 def _write_argv(sandbox):
     return EA.build_argv_result(
-        {"vendor": "claude", "model": "sonnet-5.5", "effort": "high", "role": "implementer"},
+        {"vendor": "claude", "model": "sonnet-5.6", "effort": "high", "role": "implementer"},
         "build", {"claudeWriteSandbox": sandbox})["argv"]
 
 

@@ -35,6 +35,7 @@ import pytest
 
 import core_md
 import engine_dispatch as ED
+import model_registry
 import native_engine as NE
 
 _NO_KEY = object()
@@ -60,6 +61,14 @@ def _pin_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SUPERHEROES_DISPATCH_JOURNAL_ROOT", str(tmp_path / "journals"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+def _seat_for(tier):
+    return json.dumps(dict(json.loads(_SEAT), model=tier))
+
+
+def _label(tier):
+    return model_registry.parse_dispatch_token("claude", tier)[0]
 
 
 def _host(monkeypatch, remote, platform):
@@ -180,7 +189,7 @@ def _re_enroll(r, worktree):
 
 
 def _transcript(r, models=(_SONNET, _SONNET), name=None):
-    lines = ['{"type": "user", "message": {"content": "go"}}', "not json at all"]
+    lines = ['{"type": "user", "message": {"content": "go"}}']
     for model in models:
         message = {} if model is None else {"model": model}
         lines.append(json.dumps({"type": "assistant", "message": message}))
@@ -201,10 +210,10 @@ def _close(capsys, r, worktree=None, transcript=None, into=None, forfeit=False):
     return _cli(capsys, *argv)
 
 
-def _ready(capsys, monkeypatch, r, items=(), edit=True, base=None, items_base=None):
+def _ready(capsys, monkeypatch, r, items=(), edit=True, base=None, items_base=None, seat=_SEAT):
     """Opened, enrolled, edited, result done, a sonnet transcript: close would succeed."""
     _routed(monkeypatch)
-    code, opened = _open(capsys, r, items=items, base=base, items_base=items_base)
+    code, opened = _open(capsys, r, items=items, base=base, items_base=items_base, seat=seat)
     assert code == 0, opened
     _enrolled(r)
     if edit:
@@ -426,6 +435,22 @@ def test_open_refuses_a_seat_that_is_not_claude(tmp_path, monkeypatch, capsys):
 # --- E3 the record -------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("tier", ["sonnet", "opus"])
+def test_open_records_the_alias_and_label_of_the_ordered_tier(tmp_path, monkeypatch, capsys, tier):
+    # axis: mapping — the journal holds the registry's alias for the tier the seat names, no other's
+    r = _make_repo(tmp_path)
+    _routed(monkeypatch)
+    for each in ("haiku", "sonnet", "opus", "fable"):
+        monkeypatch.setitem(
+            model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"], each, "served-" + each)
+    code, out = _open(capsys, r, seat=_seat_for(tier))
+    assert code == 0, out
+    (rec,) = _records(r)
+    assert rec["expectedServedModel"] == "served-" + tier
+    assert rec["resolvedSeat"] == {
+        "model_id": _label(tier), "effort": "high", "dispatchToken": tier}
+
+
 def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsys):
     # axis: preservation — the run-opened record, the printed agent block and the prompt file
     r = _make_repo(tmp_path)
@@ -456,8 +481,7 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     assert rec["effectiveEffort"] is None
     assert rec["effortNote"] == (
         "the Agent tool takes no effort; the subagent runs at its default effort")
-    assert rec["expectedServedModel"] == "claude-sonnet-5-5"
-    assert rec["resolvedSeat"] == {"model_id": "sonnet-5.5", "effort": "high",
+    assert rec["resolvedSeat"] == {"model_id": _label("sonnet"), "effort": "high",
                                    "dispatchToken": "sonnet"}
     assert "claudeWriteSandbox" not in rec
     opened_at = calendar.timegm(time.strptime(rec["openedAt"], "%Y-%m-%dT%H:%M:%SZ"))
@@ -795,6 +819,7 @@ def test_close_forfeits_a_transcript_with_no_model(tmp_path, monkeypatch, capsys
     code, out = _close(capsys, r)
     _forfeited(code, out, "native-model-unread")
     assert out["servedModel"] is None
+    assert out["servedModels"] == []
     _assert_untouched(r)
 
 
@@ -805,7 +830,418 @@ def test_close_forfeits_a_transcript_with_a_different_model(tmp_path, monkeypatc
     _transcript(r, models=(_SONNET, "claude-opus-5-5", _SONNET))
     code, out = _close(capsys, r)
     _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModels"] == ["claude-sonnet-5-5", "claude-opus-5-5"]
     _assert_untouched(r)
+
+
+@pytest.mark.parametrize("models, listed", [
+    pytest.param(("claude-opus-5-6",), ["claude-opus-5-6"], id="e1-other-tier"),
+    pytest.param((_SONNET, _SONNET, "claude-opus-5-6"), [_SONNET, "claude-opus-5-6"],
+                 id="e2-one-differing"),
+    pytest.param(("gpt-6.2-sol",), ["gpt-6.2-sol"], id="e3-other-vendor"),
+    pytest.param(("<synthetic>",), ["<synthetic>"], id="e4-synthetic"),
+    pytest.param(("sonnet",), ["sonnet"], id="e5-bare-tier"),
+    pytest.param(("my-claude-sonnet-5-6",), ["my-claude-sonnet-5-6"], id="e5-prefixed"),
+    pytest.param(("claude-sonnet-latest",), ["claude-sonnet-latest"], id="e5-latest"),
+    pytest.param(("claude-sonnet-5-6-preview",), ["claude-sonnet-5-6-preview"], id="e5-preview"),
+    pytest.param(("claude-sonnet-5-6[1m]",), ["claude-sonnet-5-6[1m]"], id="e5-bracket"),
+    pytest.param(("claude-3-5-sonnet-20241022",), ["claude-3-5-sonnet-20241022"],
+                 id="e5-old-order"),
+    pytest.param(("claude-sonnet-5-6\n",), ["claude-sonnet-5-6\n"], id="e6-newline"),
+    pytest.param(("claude-sonnet-5-6 ",), ["claude-sonnet-5-6 "], id="e6-trailing-space"),
+    pytest.param((" claude-sonnet-5-6",), [" claude-sonnet-5-6"], id="e6-leading-space"),
+    pytest.param(("claude-nova-5-6",), ["claude-nova-5-6"], id="e7-unknown-tier"),
+    pytest.param((_SONNET, None), [_SONNET], id="e8-no-model"),
+    pytest.param((_SONNET, 5), [_SONNET], id="e9-number"),
+    pytest.param((_SONNET, ["claude-sonnet-5-6"]), [_SONNET], id="e9-list"),
+    pytest.param((_SONNET, ""), [_SONNET], id="e9-empty"),
+])
+def test_close_forfeits_a_record_not_readably_of_the_ordered_tier(
+        tmp_path, monkeypatch, capsys, models, listed):
+    # axis: refusal — every assistant record names a served model readably of the ordered tier
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=models)
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModel"] is None
+    assert out["servedModels"] == listed
+    assert _records(r)[-1]["servedModels"] == listed
+    _assert_untouched(r)
+
+
+@pytest.mark.parametrize("separator", [
+    pytest.param("\u2028", id="u2028"),
+    pytest.param("\u2029", id="u2029"),
+    pytest.param("\u0085", id="u0085"),
+])
+def test_close_checks_a_record_holding_a_raw_line_separator(tmp_path, monkeypatch, capsys, separator):
+    # axis: refusal — a separator JSON allows raw inside a string never splits a record out of the model check
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    records = [
+        {"type": "assistant", "message": {"model": "claude-opus-5-6", "content": "a%sb" % separator}},
+        {"type": "assistant", "message": {"model": "claude-sonnet-5-6"}},
+    ]
+    text = "".join(json.dumps(rec, ensure_ascii=False) + "\n" for rec in records)
+    assert separator in text
+    _write(r.transcript, text)
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModels"] == ["claude-opus-5-6", "claude-sonnet-5-6"]
+    _assert_untouched(r)
+
+
+def _rewrite_opened(r, record):
+    """Replace the journal's ``run-opened`` record with ``record``."""
+    run = os.path.realpath(r.run)
+    records = [record if rec["kind"] == "run-opened" else rec for rec in _records(r)]
+    with open(ED._journal_path(run), "w", encoding="utf-8") as fh:
+        for rec in records:
+            fh.write(json.dumps(rec) + "\n")
+
+
+_BAD_SEATS = [
+    pytest.param(_NO_KEY, id="no-seat"),
+    pytest.param("sonnet", id="seat-not-object"),
+    pytest.param({"model_id": "sonnet-5.5", "effort": "high"}, id="no-token"),
+    pytest.param({"dispatchToken": "nova"}, id="unknown-token"),
+    pytest.param({"dispatchToken": ["sonnet"]}, id="token-not-string"),
+]
+
+
+@pytest.mark.parametrize("served", [
+    pytest.param(_SONNET, id="e10-good-transcript"),
+    pytest.param("<synthetic>", id="e11-unreadable-id"),
+])
+@pytest.mark.parametrize("seat", _BAD_SEATS)
+def test_close_forfeits_a_run_whose_ordered_tier_is_unknown(
+        tmp_path, monkeypatch, capsys, seat, served):
+    # axis: refusal — a missing or unknown ordered tier matches nothing, an unreadable id included
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    record = dict(_records(r)[0], resolvedSeat=seat)
+    if seat is _NO_KEY:
+        del record["resolvedSeat"]
+    _rewrite_opened(r, record)
+    _transcript(r, models=(served,))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModels"] == [served]
+    _assert_untouched(r)
+
+
+def test_close_forfeits_a_transcript_with_no_readable_model(tmp_path, monkeypatch, capsys):
+    # axis: refusal — models that are all unreadable values are unread, never a match
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=(5, ""))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-unread")
+    assert out["servedModels"] == []
+    _assert_untouched(r)
+
+
+@pytest.mark.parametrize("served", [
+    pytest.param("claude-sonnet-4-5-20250929", id="older"),
+    pytest.param("claude-sonnet-5-5", id="recorded"),
+    pytest.param("claude-sonnet-9-9", id="newer"),
+])
+def test_close_collects_a_sonnet_order_on_any_sonnet_version(
+        tmp_path, monkeypatch, capsys, served):
+    # axis: version independence — the tier decides, the version never does
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=(served, served))
+    code, out = _close(capsys, r)
+    assert code == 0, out
+    assert out["servedModel"] == served and out["servedModels"] == [served]
+    assert out["collected"]["files"] == ["a.txt"]
+
+
+def test_close_collects_an_opus_order_on_a_newer_opus_version(tmp_path, monkeypatch, capsys):
+    # axis: version independence — the second native tier closes on a version the registry never saw
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r, seat=_seat_for("opus"))
+    _transcript(r, models=("claude-opus-99-9",))
+    code, out = _close(capsys, r)
+    assert code == 0, out
+    assert out["servedModels"] == ["claude-opus-99-9"]
+    assert out["servedModelCheck"] == _served_check("differs", "claude-opus-99-9", tier="opus")
+    assert out["collected"]["files"] == ["a.txt"]
+
+
+def test_close_forfeits_an_opus_order_served_by_sonnet(tmp_path, monkeypatch, capsys):
+    # axis: refusal — the ordered tier is the run's own, never sonnet by assumption
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r, seat=_seat_for("opus"))
+    _transcript(r, models=(_SONNET,))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModels"] == [_SONNET]
+    _assert_untouched(r)
+
+
+def test_native_seats_are_exactly_sonnet_and_opus():
+    # axis: coverage — a new native tier fails here until it brings its own close case
+    tokens = {model_registry.dispatch_token("claude", model_id, effort)
+              for model_id, effort in model_registry.allowlist("implementer", "claude")}
+    assert tokens == {"sonnet", "opus"}
+
+
+def test_close_lists_every_version_of_the_ordered_tier(tmp_path, monkeypatch, capsys):
+    # axis: preservation — two versions close, and both ids are listed once in first-seen order
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6"))
+    code, out = _close(capsys, r)
+    assert code == 0, out
+    assert out["servedModel"] == "claude-sonnet-5-6"
+    assert out["servedModels"] == ["claude-sonnet-5-6", "claude-sonnet-5-5"]
+    closed = _records(r)[-1]
+    assert closed["kind"] == "run-closed"
+    assert closed["servedModels"] == ["claude-sonnet-5-6", "claude-sonnet-5-5"]
+
+
+def _opened_by_0_54_0(capsys, monkeypatch, r):
+    """A ready run whose ``run-opened`` record is the literal shape 0.54.0 journaled."""
+    _ready(capsys, monkeypatch, r)
+    now = _records(r)[0]
+    _rewrite_opened(r, {
+        "kind": "run-opened",
+        "engine": "native",
+        "runKind": "write",
+        "cwd": now["cwd"],
+        "baseSha": now["baseSha"],
+        "expectedItems": None,
+        "orderSha256": now["orderSha256"],
+        "openedAt": now["openedAt"],
+        "deadlineAt": now["deadlineAt"],
+        "deadlineSeconds": 600,
+        "resolvedSeat": {"model_id": "sonnet-5.5", "effort": "high", "dispatchToken": "sonnet"},
+        "effectiveEffort": None,
+        "effortNote": "the Agent tool takes no effort; the subagent runs at its default effort",
+        "expectedServedModel": "claude-sonnet-5-5",
+        "bounds": "no plugin sandbox: the implementer runs as a native subagent in its own "
+                  "isolated worktree, bounded by the platform's auto mode and the plugin's install "
+                  "and network fence (a command-prefix fence, not a sandbox), because a cloud "
+                  "session on Linux whose calibration turns on localSockets, which the Linux "
+                  "sandbox cannot serve",
+        "routeReason": "cloud-local-sockets",
+    })
+
+
+def test_close_collects_a_run_opened_by_0_54_0_on_a_newer_sonnet(tmp_path, monkeypatch, capsys):
+    # axis: compatibility — an open 0.54.0 run closes by its journaled tier
+    r = _make_repo(tmp_path)
+    _opened_by_0_54_0(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-sonnet-5-6",))
+    code, out = _close(capsys, r)
+    assert code == 0, out
+    assert out["servedModels"] == ["claude-sonnet-5-6"]
+    assert out["servedModelCheck"] == {
+        "status": "differs", "label": "sonnet-5.5", "servedModels": ["claude-sonnet-5-6"]}
+
+
+def test_close_forfeits_a_run_opened_by_0_54_0_on_another_tier(tmp_path, monkeypatch, capsys):
+    # axis: compatibility — an open 0.54.0 run still refuses another tier
+    r = _make_repo(tmp_path)
+    _opened_by_0_54_0(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-opus-5-6",))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    _assert_untouched(r)
+
+
+def test_close_lists_the_served_models_on_an_exit_after_the_model_check(
+        tmp_path, monkeypatch, capsys):
+    # axis: preservation — a later forfeit still says what served the run
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    os.unlink(os.path.join(r.run, "result.json"))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-result-invalid")
+    assert out["servedModels"] == ["claude-sonnet-5-5"]
+    assert _records(r)[-1]["servedModels"] == ["claude-sonnet-5-5"]
+
+
+def test_close_reports_null_served_models_before_the_transcript_is_read(
+        tmp_path, monkeypatch, capsys):
+    # axis: mapping — an exit ahead of the read is null, not an empty list
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    code, out = _close(capsys, r, forfeit=True)
+    _forfeited(code, out, "native-deadline")
+    assert "servedModels" in out and out["servedModels"] is None
+    assert _records(r)[-1]["servedModels"] is None
+
+
+_SERVED_SONNET = model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"]
+
+
+@pytest.mark.parametrize("served, tail, status", [
+    pytest.param(("claude-sonnet-99-9", _SONNET), "", "differs", id="two-versions"),
+    pytest.param((_SERVED_SONNET,), "", "match", id="matching"),
+    pytest.param((_SERVED_SONNET,), '{"type":"assistant","message":', "incomplete",
+                 id="unreadable-line"),
+])
+def test_close_interrupted_reports_the_served_models_the_collection_journaled(
+        tmp_path, monkeypatch, capsys, served, tail, status):
+    # axis: preservation — the list, and a lost line, survive a collection cut off before run-closed
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=served)
+    with open(r.transcript, "a", encoding="utf-8") as fh:
+        fh.write(tail)
+    real_append = ED._journal_append
+
+    def failing(run_dir, record):
+        if record.get("kind") == "run-closed":
+            return False
+        return real_append(run_dir, record)
+
+    monkeypatch.setattr(ED, "_journal_append", failing)
+    _close(capsys, r)
+    monkeypatch.setattr(ED, "_journal_append", real_append)
+    assert _kinds(r)[-1] == "native-collecting"
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-collect-interrupted")
+    assert out["servedModels"] == list(served)
+    assert out["servedModelCheck"] == _served_check(status, *served)
+
+
+def test_close_interrupted_reports_null_for_a_0_54_0_collecting_record(
+        tmp_path, monkeypatch, capsys):
+    # axis: compatibility — a native-collecting record without the key reports null
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    assert ED._journal_append(os.path.realpath(r.run), {
+        "kind": "native-collecting", "patchSha256": "0" * 64, "at": "2026-10-18T00:00:00Z"})
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-collect-interrupted")
+    assert "servedModels" in out and out["servedModels"] is None
+    assert out["servedModelCheck"] == _served_check("not-reported")
+
+
+def _served_check(status, *served, tier="sonnet"):
+    return {"status": status, "label": _label(tier), "servedModels": list(served)}
+
+
+def test_close_on_the_labels_own_version_is_a_match(tmp_path, monkeypatch, capsys):
+    # axis: mapping — a close served by the label's version reports match, returned and journaled
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    served = model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"]
+    _transcript(r, models=(served,))
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["servedModelCheck"] == _served_check("match", served)
+    assert _records(r)[-1]["servedModelCheck"] == out["servedModelCheck"]
+
+
+def test_close_on_a_newer_version_differs_and_still_succeeds(tmp_path, monkeypatch, capsys):
+    # axis: preservation — a difference is reported and never changes the close's outcome
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-sonnet-99-9",))
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["servedModelCheck"] == _served_check("differs", "claude-sonnet-99-9")
+
+
+def test_close_mismatch_forfeit_carries_differs(tmp_path, monkeypatch, capsys):
+    # axis: mapping — a forfeit on another tier carries the check too
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=("claude-opus-5-6",))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModelCheck"] == _served_check("differs", "claude-opus-5-6")
+
+
+def test_close_exit_before_the_transcript_is_read_is_not_reported(tmp_path, monkeypatch, capsys):
+    # axis: mapping — an exit ahead of the read claims nothing about the served model
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    code, out = _close(capsys, r, forfeit=True)
+    _forfeited(code, out, "native-deadline")
+    assert out["servedModelCheck"] == _served_check("not-reported")
+
+
+def test_close_with_an_unreadable_transcript_is_incomplete(tmp_path, monkeypatch, capsys):
+    # axis: refusal — a transcript that exists and cannot be read is lost output, never absent output
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    blocked = os.path.join(os.path.dirname(r.transcript), "blocked", os.path.basename(r.transcript))
+    os.makedirs(blocked)  # a directory at the path: tests may run as root, so a mode bit is no bar
+    code, out = _close(capsys, r, transcript=blocked)
+    _forfeited(code, out, "native-model-unread")
+    assert out["servedModelCheck"] == _served_check("incomplete")
+
+
+@pytest.mark.parametrize("served, status", [
+    pytest.param(model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"], "incomplete",
+                 id="beside-a-match"),
+    pytest.param("claude-sonnet-99-9", "differs", id="beside-a-difference"),
+])
+def test_close_over_an_unreadable_transcript_line_succeeds_and_never_matches(
+        tmp_path, monkeypatch, capsys, served, status):
+    # axis: refusal — a line that cannot be read changes no outcome and is never part of a match
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=(served,))
+    with open(r.transcript, "a", encoding="utf-8") as fh:
+        fh.write('{"type":"assistant","message":')
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["collected"]["files"] == ["a.txt"]
+    assert out["servedModelCheck"] == _served_check(status, served)
+
+
+def test_close_over_an_invalid_byte_in_the_transcript_never_matches(tmp_path, monkeypatch, capsys):
+    # axis: refusal — a line that parses only because its bad byte was replaced is not read whole
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=(_SERVED_SONNET,))
+    with open(r.transcript, "ab") as fh:
+        fh.write(b'{"type":"assist\xffant","message":{"model":"claude-opus-5-6"}}\n')
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["servedModelCheck"] == _served_check("incomplete", _SERVED_SONNET)
+
+
+def test_close_over_a_transcript_whose_read_fails_part_way_collects_nothing(
+        tmp_path, monkeypatch, capsys):
+    # axis: refusal — a half-read transcript names no model; the unread half could be another tier
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    real_lines = NE.engine_adapter.json_line_records
+
+    def failing(lines):
+        yield from real_lines(lines)  # a matching record is read before the failure
+        raise OSError("read failed")
+
+    monkeypatch.setattr(NE.engine_adapter, "json_line_records", failing)
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-unread")
+    assert out["servedModelCheck"] == _served_check("incomplete")
+    _assert_untouched(r)
+
+
+def test_close_replays_a_run_closed_before_the_check_without_it(tmp_path, monkeypatch, capsys):
+    # axis: compatibility — an earlier closed record is returned as it is, with no key added
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    code, first = _close(capsys, r)
+    assert code == 0 and "servedModelCheck" in first, first
+    records = _records(r)
+    del records[-1]["servedModelCheck"]
+    with open(ED._journal_path(os.path.realpath(r.run)), "w", encoding="utf-8") as fh:
+        for rec in records:
+            fh.write(json.dumps(rec) + "\n")
+    code, second = _close(capsys, r)
+    assert code == 0 and second["ok"] is True, second
+    assert "servedModelCheck" not in second
 
 
 def test_close_forfeits_a_missing_result(tmp_path, monkeypatch, capsys):
