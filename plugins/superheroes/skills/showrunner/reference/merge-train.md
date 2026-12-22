@@ -141,12 +141,13 @@ hold. Otherwise the whole PR goes back to its builder.
 - **The project's Canon holds an owner ruling** that names each such file and the full list of
   commands that rebuild them, in order, any package install included. Read it as
   `rubric/canon-contract.md` § Reading Canon says: a ruling a later entry replaced or took back
-  doesn't count. When Canon's `home` is `"repo"`, the ruling must also be there at the base commit.
-- **Every conflicting file is one the ruling names.** `git merge-tree --write-tree --name-only
-  <PR head> <base>` exits 1 on a conflict and prints a tree, the conflicting files, then messages.
-  Each file must exist at that same path in both commits, and every message that starts with
-  `CONFLICT` must start with `CONFLICT (content)`, so a file one side renamed, added or deleted never
-  qualifies. Keep the printed tree for step 3.
+  doesn't count. When Canon's `home` is `"repo"`, the ruling must also be in force in the base
+  commit's own copy of Canon: there, with no entry in that copy replacing it.
+- **Every conflicting file is one the ruling names.** `LC_ALL=C git merge-tree --write-tree
+  --name-only <PR head> <base>` exits 1 on a conflict and prints a tree, the conflicting files, then
+  messages (`LC_ALL=C` keeps them in English). Each file must exist at that same path in both commits
+  and have a `CONFLICT (content)` message, and no other kind of `CONFLICT` message may appear, so a
+  file one side renamed, added or deleted never qualifies. Keep the printed tree for step 3.
 - **For a stack layer, the layer below was not rewritten since this layer's review.** Here `<base>`
   is the layer below's head, and the head it had at the review is its ancestor
   (`git merge-base --is-ancestor`). Otherwise the merge can bring back code the layer below dropped.
@@ -157,14 +158,17 @@ hold. Otherwise the whole PR goes back to its builder.
    hand. Add only the conflicting files and commit the merge.
 2. Do step 1 again in a second new worktree, this time starting from the PR's copy:
    `git restore --source=<PR head> -- <conflicting files>`. Never reuse the first worktree, because
-   files git ignores, such as a build cache, would carry the first result over.
+   files git ignores, such as a build cache, would carry the first result over. For the same reason,
+   turn off any cache of build results the commands keep outside the worktree, for both builds. If
+   you can't, the PR goes back.
 3. Prove that the commands made the files. The proof in step 4 looks for none of these mistakes.
    - `git rev-parse HEAD^{tree}` prints the same tree in both worktrees, and `git status --porcelain`
      is empty in both. Otherwise a file depended on the side it started from, or the commands change
      another file.
    - `git diff --name-only <the printed tree> HEAD` names only conflicting files.
-   - `git grep -nE '^(<{7}|={7}|>{7})( |$)' HEAD -- <conflicting files>` finds nothing (it exits 1),
-     so no conflict text is left.
+   - `git grep -nE '^(<{7,}|={7,}|>{7,})( |$)' HEAD -- <conflicting files>` finds nothing (it exits
+     1), so no conflict text is left in them. The check above covers every other file: each is
+     exactly what git merged without a conflict.
 4. Run the project's tests on the first worktree's merge commit and record it as a tested-union proof
    (`vet-receipt.md` § The review record checks, **A tested-union proof**): this merge commit is the
    probe. **Before pushing**, run both head-coverage checks on it with that `--union-proof`: from the
