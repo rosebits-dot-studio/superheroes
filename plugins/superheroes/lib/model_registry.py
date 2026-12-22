@@ -8,6 +8,8 @@ Fail-OPEN for selection resolvers (wrong/absent config is a cost concern, never 
 """
 from __future__ import annotations
 
+import re
+
 VENDORS = ("claude", "codex", "cursor")
 
 _MODELS: dict[str, dict[str, dict]] = {
@@ -303,6 +305,24 @@ CLAUDE_ALIAS_RESOLUTION = {
         "fable": "claude-fable-5-1",
     },
 }
+
+# A served claude id: tier, major, optional minor, optional YYYYMMDD date.
+_CLAUDE_SERVED_ID = re.compile(r"claude-([a-z]+)-([0-9]{1,3})(?:-([0-9]{1,3}))?(?:-[0-9]{8})?")
+
+
+def claude_served_model(served_id: object) -> tuple[str, str] | None:
+    """(tier, label) of a served claude model id, or None when it cannot be read. Never raises."""
+    if not _is_str(served_id):
+        return None
+    match = _CLAUDE_SERVED_ID.fullmatch(served_id)
+    if match is None:
+        return None
+    tier, major, minor = match.groups()
+    if tier not in {rec["dispatch"] for rec in _MODELS["claude"].values()}:
+        return None
+    version = major if minor is None else "%s.%s" % (major, minor)
+    return tier, "%s-%s" % (tier, version)
+
 
 FABLE_NEVER_DEFAULT = True
 

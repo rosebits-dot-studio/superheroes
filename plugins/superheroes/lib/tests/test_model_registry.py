@@ -491,6 +491,44 @@ def test_claude_alias_resolution_record_matches_registry_ids():
     assert MR.CLAUDE_ALIAS_RESOLUTION["harness"].startswith("claude-code/")
 
 
+# axis: every accepted served-id shape reads as its tier and the registry's label spelling
+@pytest.mark.parametrize("served, reading", [
+    pytest.param("claude-opus-5", ("opus", "opus-5"), id="major"),
+    pytest.param("claude-sonnet-5-20261222", ("sonnet", "sonnet-5"), id="major-dated"),
+    pytest.param("claude-sonnet-5-6", ("sonnet", "sonnet-5.6"), id="major-minor"),
+    pytest.param("claude-haiku-4-5-20251001", ("haiku", "haiku-4.5"), id="major-minor-dated"),
+    pytest.param("claude-fable-100-200", ("fable", "fable-100.200"), id="three-digits"),
+])
+def test_claude_served_model_reads_an_accepted_shape(served, reading):
+    assert MR.claude_served_model(served) == reading
+
+
+# axis: anything but a full, known-tier served id reads as None and never raises
+@pytest.mark.parametrize("served", [
+    pytest.param("gpt-6.2-sol", id="e3-other-vendor"),
+    pytest.param("<synthetic>", id="e4-synthetic"),
+    pytest.param("sonnet", id="e5-bare-tier"),
+    pytest.param("my-claude-sonnet-5-6", id="e5-prefixed"),
+    pytest.param("claude-sonnet-latest", id="e5-latest"),
+    pytest.param("claude-sonnet-5-6-preview", id="e5-preview"),
+    pytest.param("claude-sonnet-5-6[1m]", id="e5-bracket"),
+    pytest.param("claude-3-5-sonnet-20241022", id="e5-old-order"),
+    pytest.param("claude-sonnet-5-6\n", id="e6-newline"),
+    pytest.param("claude-sonnet-5-6 ", id="e6-trailing-space"),
+    pytest.param(" claude-sonnet-5-6", id="e6-leading-space"),
+    pytest.param("claude-nova-5-6", id="e7-unknown-tier"),
+    pytest.param("claude-sonnet-1000", id="long-major"),
+    pytest.param("claude-sonnet-5-1000", id="long-minor"),
+    pytest.param("claude-sonnet-5-6-2026122", id="short-date"),
+    pytest.param("claude-sonnet-\u0665-6", id="non-ascii-digit"),
+    pytest.param(None, id="none"),
+    pytest.param(5, id="number"),
+    pytest.param("", id="empty"),
+])
+def test_claude_served_model_refuses_anything_else(served):
+    assert MR.claude_served_model(served) is None
+
+
 # axis: auditor matrix row is derived from verifier, not an independent literal copy
 def test_auditor_cells_track_verifier_cells():
     for vendor in MR.vendors():
