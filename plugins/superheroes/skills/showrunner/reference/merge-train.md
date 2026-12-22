@@ -103,7 +103,8 @@ layer of a stack, conflicts with its base, or bringing it current meets a confli
 its builder, who makes the merge commit, pushes it and hands back. The vet judges the builder's
 conflict fix first; a scoped returning review of the merge runs only when the vet calls the fix
 material, or when the head-coverage check answers `needs-review` for another reason. The advisor
-never commits a conflict resolution itself, and no subagent commits one under its recipe.
+never commits a conflict resolution itself, and no subagent commits one under its recipe. The one
+exception is [Files a project ruling says to rebuild](#files-a-project-ruling-says-to-rebuild).
 
 **Why.** The vet must be independent of whoever made the fix, and it must not judge a fix it made.
 A resolution the advisor commits is a fix by the seat that vets, so it has no independent judge,
@@ -130,6 +131,58 @@ fresh vet of its new head, which judges the conflict fix first. The builder runs
 review of the merge, as its charter's post-handback loop grades it, only when the vet calls the fix
 material or the head-coverage check answers `needs-review` for another reason. This rule leaves unchanged the red train's craft fix and a union fix riding the
 last open PR (§ Union fixes ride the last *open* PR, disclosed).
+
+### Files a project ruling says to rebuild
+
+Some conflicts need no judgment: a command builds the file, and builds the same file whichever side
+it starts from. The advisor may make that merge itself, never through a subagent, when all three
+hold. Otherwise the whole PR goes back to its builder.
+
+- **The project's Canon holds an owner ruling** that names each such file and the full list of
+  commands that rebuild them, in order, any package install included. Read it as
+  `rubric/canon-contract.md` § Reading Canon says: a ruling a later entry replaced or took back
+  doesn't count. When Canon's `home` is `"repo"`, the ruling must also be in force in the base
+  commit's own copy of Canon: there, with no entry in that copy replacing it.
+- **Every conflicting file is one the ruling names.** `LC_ALL=C git merge-tree --write-tree
+  --name-only <PR head> <base>` exits 1 on a conflict and prints a tree, the conflicting files, then
+  messages (`LC_ALL=C` keeps them in English). Each file must exist at that same path in both commits
+  and have a `CONFLICT (content)` message, and no other kind of `CONFLICT` message may appear, so a
+  file one side renamed, added or deleted never qualifies. Keep the printed tree for step 3.
+- **For a stack layer, the layer below was not rewritten since this layer's review.** Here `<base>`
+  is the layer below's head, and the head it had at the review is its ancestor
+  (`git merge-base --is-ancestor`). Otherwise the merge can bring back code the layer below dropped.
+
+1. In a new detached worktree of the PR's head, run `git merge --no-ff --no-commit <base>`. It
+   exits 1 because of the conflict. Start from the base's copy: `git restore --source=<base> --
+   <conflicting files>`. Run all of the ruling's commands in order; each must exit 0. Edit nothing by
+   hand. Add only the conflicting files and commit the merge.
+2. Do step 1 again in a second new worktree, this time starting from the PR's copy:
+   `git restore --source=<PR head> -- <conflicting files>`. Never reuse the first worktree, because
+   files git ignores, such as a build cache, would carry the first result over. For the same reason,
+   turn off any cache of build results the commands keep outside the worktree, for both builds. If
+   you can't, the PR goes back.
+3. Prove that the commands made the files. The proof in step 4 looks for none of these mistakes.
+   - `git rev-parse HEAD^{tree}` prints the same tree in both worktrees, and `git status --porcelain`
+     is empty in both. Otherwise a file depended on the side it started from, or the commands change
+     another file.
+   - `git diff --name-only <the printed tree> HEAD` names only conflicting files.
+   - `git grep -nE '^(<{7,}|={7,}|>{7,})( |$)' HEAD -- <conflicting files>` finds nothing (it exits
+     1), so no conflict text is left in them. The check above covers every other file: each is
+     exactly what git merged without a conflict.
+4. Run the project's tests on the first worktree's merge commit and record it as a tested-union proof
+   (`vet-receipt.md` § The review record checks, **A tested-union proof**): this merge commit is the
+   probe. **Before pushing**, run both head-coverage checks on it with that `--union-proof`: from the
+   review record, and from the commit the published sheet describes (`owner-decisions.md`, **When a
+   PR's head moves after its sheet was published**). With no published sheet, only the first runs.
+5. Only when every check answers `proven`, push the merge commit plainly to the PR's branch and wait
+   for CI on it. Then do what `outcome` says for the sheet. The receipt names the ruling, the files,
+   the commands and the proof.
+
+Anything else that goes wrong before the push ends the exception: push nothing, and send the PR back
+to its builder. After the push, the PR is like any other whose head moved: red CI takes its sheet
+down and sends it back at the pushed head. The merge owes no further review, because no line in it
+was written by hand: git merged the rest, the commands built the listed files, and the tests ran on
+that exact tree.
 
 ## Merging a stack
 
@@ -405,8 +458,8 @@ against a stack **number** can act on a pull request the owner never saw. Nothin
    (2) **Coverage check, for every removed layer.** Run the head-coverage check and `outcome` on its
    new head, with its new base's tip as `--base`, as item 6 says. A layer GitHub left conflicting goes
    back to its builder for a bring-current merge (item 6; [A PR that conflicts with its base goes back
-   to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder)) and then takes this
-   check.
+   to its builder](#a-pr-that-conflicts-with-its-base-goes-back-to-its-builder), with that section's one
+   exception) and then takes this check.
    That merge puts a merge commit back into the layer, and the base still has its queue, so the
    remaining layers go through item 4 (a) to (f) again, as a whole, before step 3;
    the heads that straightening proves are the ones steps 3 to 7 use.
