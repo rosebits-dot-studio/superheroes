@@ -29,6 +29,36 @@ switches: it moves to a new version only when the advisor relaunches it after ad
 before-switching step therefore binds the advisor's seat and every lane it launches after
 switching, never a lane already running.
 
+## 0.55.0
+
+### Before you upgrade
+
+Check these in a consuming project when it adopts 0.55.0. Each step names the note it comes from.
+
+- **After switching.** **An advisor may now merge the base into a PR itself when every conflicting file is one a project ruling says to rebuild by command.** See [Rebuilding conflicting files by ruling](#rebuilding-conflicting-files-by-ruling).
+- **After switching.** **Four Claude labels are renamed, and a project that pins an old one edits that pin; a project with none does nothing.** See [Claude labels: the names follow the served models](#claude-labels-the-names-follow-the-served-models).
+- **After switching.** **Nothing is owed by a caller that ignores unknown keys: Claude dispatch results gain fields about the served model, and some refusal texts can now end with the replacement label.** See [Claude dispatches report the served model](#claude-dispatches-report-the-served-model).
+
+### Rebuilding conflicting files by ruling
+
+- **The change.** A PR that conflicts with its base still goes back to its builder. The one exception is a conflict where the project's Canon names every conflicting file and the command that rebuilds it. The advisor then makes the merge and tests it. Before pushing, it proves that both the review and the owner's merge word still cover the result. The steps are in `skills/showrunner/reference/merge-train.md` § Files a project ruling says to rebuild.
+- Replacement. Nothing to do, and nothing changes, until the project's Canon holds such a ruling. To use it, ask the owner for a ruling that lists the files and every command that rebuilds them, in the order to run them. A file whose command gives a different result depending on which side's copy it starts from, as some lockfile installs do, still goes back to the builder.
+
+### Claude labels: the names follow the served models
+
+- **The change.** `haiku-4.5` is now `haiku-5.5`, `sonnet-5.5` is `sonnet-5.6`, `opus-5.5` is `opus-5.6`, and `fable-5.1` is `fable-5.2`. Same tiers, same efforts, same roles.
+- **A seat pin** (`enginePreferences.seatPins` or a `--pins` value): replace the old label, or leave `model` and `effort` out, which takes the registry's current model for that seat and never goes stale. Leaving them out can be done at any time; the old version refuses the new labels, so write those once the seat runs this one. The tier word (`sonnet`) is not a usable `model` in a seat pin.
+- **A `--seat` value a script passes:** replace the label, or use the tier word, which `--seat` accepts.
+- **Until then.** A stored seat pin is not applied: the seat is filled as if it had no pin, or stays unfilled when no available engine may take it, and the seat map's degradations carry `model-retired: sonnet-5.5 is retired; use sonnet-5.6`. A `--pins` value with an old label makes `compose` exit 1 with that text. A `--seat` with an old label is refused with it.
+- **A run left open across the upgrade under an old label.** A `dispatch-review` or `dispatch-write` run is refused when it is continued, naming the replacement, so dispatch it again in a new run directory. A native helper run is not continued, only closed, and one opened before the upgrade closes as normal.
+
+### Claude dispatches report the served model
+
+- **No more hand recovery.** A finished native helper run is no longer refused only because its tier's version moved, so a builder no longer recovers that work by hand. `native-model-mismatch` now means another tier, or a model whose tier cannot be read.
+- **New result fields.** New native closes gain a top-level `servedModels`: a list, or `null` when the close ended before it read the transcript. New Claude dispatch results and their execution records gain `servedModelCheck`, and so do new native close results and their journal records; its `status` is `match`, `differs`, `incomplete` or `not-reported`. A run that ended before the upgrade reads back without them. A reader that ignores unknown keys changes nothing.
+- **Changed refusal texts.** `run-dir-seat-mismatch`, `engine-config:unregistered-engine-model` and `pins-invalid:<seat>` can now be followed by `: model-retired: …`. A caller that compares them for equality compares the start instead.
+- **Records already written** under old labels read as before.
+
 ## 0.54.0
 
 ### Before you upgrade
