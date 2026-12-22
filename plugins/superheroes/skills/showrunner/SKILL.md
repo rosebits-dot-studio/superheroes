@@ -573,7 +573,10 @@ above).
    builder's conflict fix first; a scoped returning review of the merge runs only when the vet calls
    the fix material, or when the head-coverage check answers `needs-review` for another reason. The
    advisor never commits a conflict resolution itself, and no subagent commits one under its
-   recipe. How it goes back on each kind of lane, and why:
+   recipe. One exception, the advisor's alone: when the project's Canon names every conflicting file
+   and the command that rebuilds it, you may make that merge by the steps in
+   [merge-train.md](${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/merge-train.md) § Files a
+   project ruling says to rebuild. How a conflict goes back on each kind of lane, and why:
    [merge-train.md](${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/merge-train.md) § A PR that
    conflicts with its base goes back to its builder.
    **Issuing the merge command is yours alone.** No subagent issues it. The mechanical duties
