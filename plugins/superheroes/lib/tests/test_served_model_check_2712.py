@@ -331,6 +331,22 @@ def test_missing_and_unreadable_stdout(tmp_path, outputs, expected):
     assert _planted_fold(tmp_path, built) == expected
 
 
+# axis: a missing stdout file whose bytes were journaled is lost output, never absent output.
+@pytest.mark.parametrize("counted, status", [
+    pytest.param(12, "incomplete", id="bytes-counted"),
+    pytest.param(0, "not-reported", id="none-counted"),
+])
+def test_missing_stdout_with_a_byte_count(tmp_path, counted, status):
+    ended = {"stdoutBytes": counted, "stdoutBytesPreCap": True}
+    assert _planted_fold(tmp_path, [_NO_OUTPUT], ended=ended) == _check(status)
+
+
+# axis: a read error after the file opened is lost output.
+def test_a_read_error_part_way_is_incomplete(tmp_path, monkeypatch):
+    monkeypatch.setattr(ED, "_bounded_stdout_cap_from_file", lambda *a: (None, False, 0))
+    assert _planted_fold(tmp_path, [_stream(_event(_SONNET))]) == _check("incomplete")
+
+
 # axis: E12 the run is checked against the label it opened under, not the tier's current one.
 @pytest.mark.parametrize("served, status", [
     pytest.param(_SONNET, "differs", id="served-the-new-version"),
@@ -379,10 +395,13 @@ def test_review_open_failure_fold_on_codex_carries_no_key(tmp_path, monkeypatch)
 # --- the execution record --------------------------------------------------------------------
 
 
-# axis: the execution record copies the folded check.
+# axis: the execution record copies the folded check and never reads the capture again.
 def test_execution_record_carries_the_check(tmp_path, monkeypatch):
     res = _write_run(tmp_path / "w", monkeypatch, _OPUS)
     assert res["ok"] is True, res
+    capture = tmp_path / "w" / "run" / "attempt-1.stdout"
+    assert _OPUS in capture.read_text(encoding="utf-8")
+    capture.write_text(_stream(_event(_SONNET)), encoding="utf-8")
     record, error = ED.run_execution_record(str(tmp_path / "w" / "run"))
     assert error is None
     assert record["servedModelCheck"] == _check("differs", _OPUS)

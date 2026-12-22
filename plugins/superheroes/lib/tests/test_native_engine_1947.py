@@ -971,6 +971,17 @@ def test_close_collects_an_opus_order_on_a_newer_opus_version(tmp_path, monkeypa
     assert out["collected"]["files"] == ["a.txt"]
 
 
+def test_close_forfeits_an_opus_order_served_by_sonnet(tmp_path, monkeypatch, capsys):
+    # axis: refusal — the ordered tier is the run's own, never sonnet by assumption
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r, seat=_seat_for("opus"))
+    _transcript(r, models=(_SONNET,))
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-mismatch")
+    assert out["servedModels"] == [_SONNET]
+    _assert_untouched(r)
+
+
 def test_native_seats_are_exactly_sonnet_and_opus():
     # axis: coverage — a new native tier fails here until it brings its own close case
     tokens = {model_registry.dispatch_token("claude", model_id, effort)
@@ -1028,6 +1039,8 @@ def test_close_collects_a_run_opened_by_0_54_0_on_a_newer_sonnet(tmp_path, monke
     code, out = _close(capsys, r)
     assert code == 0, out
     assert out["servedModels"] == ["claude-sonnet-5-6"]
+    assert out["servedModelCheck"] == {
+        "status": "differs", "label": "sonnet-5.5", "servedModels": ["claude-sonnet-5-6"]}
 
 
 def test_close_forfeits_a_run_opened_by_0_54_0_on_another_tier(tmp_path, monkeypatch, capsys):
@@ -1068,6 +1081,8 @@ def test_close_interrupted_reports_the_served_models_the_collection_journaled(
     # axis: preservation — the list survives a collection cut off before run-closed
     r = _make_repo(tmp_path)
     _ready(capsys, monkeypatch, r)
+    served = ("claude-sonnet-99-9", _SONNET)
+    _transcript(r, models=served)
     real_append = ED._journal_append
 
     def failing(run_dir, record):
@@ -1081,7 +1096,8 @@ def test_close_interrupted_reports_the_served_models_the_collection_journaled(
     assert _kinds(r)[-1] == "native-collecting"
     code, out = _close(capsys, r)
     _forfeited(code, out, "native-collect-interrupted")
-    assert out["servedModels"] == ["claude-sonnet-5-5"]
+    assert out["servedModels"] == list(served)
+    assert out["servedModelCheck"] == _served_check("differs", *served)
 
 
 def test_close_interrupted_reports_null_for_a_0_54_0_collecting_record(

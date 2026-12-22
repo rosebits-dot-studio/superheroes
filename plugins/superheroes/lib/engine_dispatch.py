@@ -3551,7 +3551,9 @@ def _fold_served_model_check(run_dir_real, state):
                             slot.get("ended") or {}, stdout):
                         complete = False
             except FileNotFoundError:
-                pass  # no output: this attempt named no model
+                # no output: this attempt named no model. A journaled byte count says there was some.
+                if (slot.get("ended") or {}).get("stdoutBytes"):
+                    complete = False
             except (OSError, MemoryError):
                 complete = False
             models += found

@@ -56,7 +56,7 @@ def _snapshot(vendor, model, effort="high", role="reviewer"):
     return {"engine": vendor, "engineModel": model, "model": model, "effort": effort, "role": role}
 
 
-def _journal(tmp_path, vendor, model, *extra, **opened_over):
+def _journal(tmp_path, vendor, model, *extra):
     """A run directory whose run-opened record journals `model`, plus any `extra` records."""
     run_dir = str(tmp_path / "run")
     os.makedirs(run_dir, exist_ok=True)
@@ -70,7 +70,6 @@ def _journal(tmp_path, vendor, model, *extra, **opened_over):
         "retryTimeout": ED.RETRY_MIN_TIMEOUT, "promptPath": prompt, "echoNonce": _NONCE,
         "resolvedInputs": _snapshot(vendor, model), "at": 1.0,
     }
-    opened.update(opened_over)
     for record in (opened,) + extra:
         assert ED._journal_append(run_dir, record)
     return run_dir
