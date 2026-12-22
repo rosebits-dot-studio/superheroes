@@ -3543,12 +3543,10 @@ def _fold_served_model_check(run_dir_real, state):
                 if capped is None:
                     complete = False
                 else:
-                    # "replace", never "ignore": a dropped byte could turn another id into a match
-                    stdout = capped.decode("utf-8", errors="replace")
-                    found, readable = engine_adapter.claude_served_models(stdout)
+                    found, readable = engine_adapter.claude_served_models(capped)
                     # axis: this read's own loss counts beside the producer's earlier byte count
                     if truncated or not readable or _calibration_capture_truncated(
-                            slot.get("ended") or {}, stdout):
+                            slot.get("ended") or {}, capped.decode("utf-8", errors="replace")):
                         complete = False
             except FileNotFoundError:
                 # no output: this attempt named no model. A journaled byte count says there was some.

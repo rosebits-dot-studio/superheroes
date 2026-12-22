@@ -1076,13 +1076,23 @@ def test_close_reports_null_served_models_before_the_transcript_is_read(
     assert _records(r)[-1]["servedModels"] is None
 
 
+_SERVED_SONNET = model_registry.CLAUDE_ALIAS_RESOLUTION["resolved"]["sonnet"]
+
+
+@pytest.mark.parametrize("served, tail, status", [
+    pytest.param(("claude-sonnet-99-9", _SONNET), "", "differs", id="two-versions"),
+    pytest.param((_SERVED_SONNET,), "", "match", id="matching"),
+    pytest.param((_SERVED_SONNET,), '{"type":"assistant","message":', "incomplete",
+                 id="unreadable-line"),
+])
 def test_close_interrupted_reports_the_served_models_the_collection_journaled(
-        tmp_path, monkeypatch, capsys):
-    # axis: preservation — the list survives a collection cut off before run-closed
+        tmp_path, monkeypatch, capsys, served, tail, status):
+    # axis: preservation — the list, and a lost line, survive a collection cut off before run-closed
     r = _make_repo(tmp_path)
     _ready(capsys, monkeypatch, r)
-    served = ("claude-sonnet-99-9", _SONNET)
     _transcript(r, models=served)
+    with open(r.transcript, "a", encoding="utf-8") as fh:
+        fh.write(tail)
     real_append = ED._journal_append
 
     def failing(run_dir, record):
@@ -1097,7 +1107,7 @@ def test_close_interrupted_reports_the_served_models_the_collection_journaled(
     code, out = _close(capsys, r)
     _forfeited(code, out, "native-collect-interrupted")
     assert out["servedModels"] == list(served)
-    assert out["servedModelCheck"] == _served_check("differs", *served)
+    assert out["servedModelCheck"] == _served_check(status, *served)
 
 
 def test_close_interrupted_reports_null_for_a_0_54_0_collecting_record(
@@ -1110,6 +1120,7 @@ def test_close_interrupted_reports_null_for_a_0_54_0_collecting_record(
     code, out = _close(capsys, r)
     _forfeited(code, out, "native-collect-interrupted")
     assert "servedModels" in out and out["servedModels"] is None
+    assert out["servedModelCheck"] == _served_check("not-reported")
 
 
 def _served_check(status, *served, tier="sonnet"):
@@ -1185,6 +1196,36 @@ def test_close_over_an_unreadable_transcript_line_succeeds_and_never_matches(
     assert code == 0 and out["ok"] is True, out
     assert out["collected"]["files"] == ["a.txt"]
     assert out["servedModelCheck"] == _served_check(status, served)
+
+
+def test_close_over_an_invalid_byte_in_the_transcript_never_matches(tmp_path, monkeypatch, capsys):
+    # axis: refusal — a line that parses only because its bad byte was replaced is not read whole
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    _transcript(r, models=(_SERVED_SONNET,))
+    with open(r.transcript, "ab") as fh:
+        fh.write(b'{"type":"assist\xffant","message":{"model":"claude-opus-5-6"}}\n')
+    code, out = _close(capsys, r)
+    assert code == 0 and out["ok"] is True, out
+    assert out["servedModelCheck"] == _served_check("incomplete", _SERVED_SONNET)
+
+
+def test_close_over_a_transcript_whose_read_fails_part_way_collects_nothing(
+        tmp_path, monkeypatch, capsys):
+    # axis: refusal — a half-read transcript names no model; the unread half could be another tier
+    r = _make_repo(tmp_path)
+    _ready(capsys, monkeypatch, r)
+    real_lines = NE.engine_adapter.json_line_records
+
+    def failing(lines):
+        yield next(real_lines(lines))
+        raise OSError("read failed")
+
+    monkeypatch.setattr(NE.engine_adapter, "json_line_records", failing)
+    code, out = _close(capsys, r)
+    _forfeited(code, out, "native-model-unread")
+    assert out["servedModelCheck"] == _served_check("incomplete")
+    _assert_untouched(r)
 
 
 def test_close_replays_a_run_closed_before_the_check_without_it(tmp_path, monkeypatch, capsys):

@@ -319,6 +319,13 @@ def test_an_invalid_byte_in_a_served_id_is_not_a_match(tmp_path):
         "differs", _SONNET.replace("claude-", "claude-\ufffd", 1))
 
 
+# axis: an event hidden by an invalid byte is lost output, though its line still parses.
+def test_an_invalid_byte_that_hides_an_event_is_incomplete(tmp_path):
+    hidden = _event(_OPUS).encode("utf-8").replace(b'"assistant"', b'"assist\xffant"')
+    raw = hidden + b"\n" + _stream(_event(_SONNET)).encode("utf-8")
+    assert _planted_fold(tmp_path, [raw]) == _check("incomplete", _SONNET)
+
+
 # axis: E11 a missing stdout file names no model; one that cannot be read is lost output.
 @pytest.mark.parametrize("outputs, expected", [
     pytest.param((_NO_OUTPUT,), _check("not-reported"), id="missing"),

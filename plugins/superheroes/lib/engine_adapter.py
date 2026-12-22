@@ -1052,37 +1052,39 @@ def claude_tool_calls(stdout):
         return None
 
 
-def json_line_records(text):
-    """``(records, complete)``: the JSON object on each line of ``text``, in order, and whether every
-    line that is not blank held one. A line that does not parse is skipped, never raised."""
-    records, complete = [], True
-    # JSON allows U+2028, U+2029 and U+0085 raw in a string; only "\n" ends a record.
-    for line in text.split("\n"):
+def json_line_records(lines):
+    """Yield ``(record, whole)`` for each of ``lines`` (text or bytes) that is not blank: its JSON
+    object, or ``None`` when it holds none, and whether all of it could be read. The caller splits
+    on ``"\\n"`` alone: JSON allows U+2028, U+2029 and U+0085 raw in a string."""
+    for line in lines:
+        whole = True
+        if isinstance(line, bytes):
+            try:
+                line = line.decode("utf-8")
+            except UnicodeDecodeError:
+                # "replace", never "ignore": a dropped byte could turn another id into a match
+                line, whole = line.decode("utf-8", errors="replace"), False
         if not line.strip():
             continue
         try:
             record = json.loads(line)
         except (ValueError, RecursionError):
             record = None
-        if isinstance(record, dict):
-            records.append(record)
-        else:
-            complete = False
-    return records, complete
+        yield (record, whole) if isinstance(record, dict) else (None, False)
 
 
 def claude_served_models(stdout):
-    """``(models, complete)`` for claude stream-json stdout. ``models`` is the served model of each
-    top-level assistant event, in order: its ``message.model``, or ``None`` when that is missing or
-    not a non-empty string. A helper's event (``parent_tool_use_id`` set) and the CLI's own
-    ``<synthetic>`` message are skipped. ``modelUsage`` is never read: it also counts the CLI's own
-    helper models. ``complete`` is False when a line could not be read. Never raises."""
-    models = []
-    if not isinstance(stdout, str):
+    """``(models, complete)`` for claude stream-json stdout, text or bytes. ``models`` is the served
+    model of each top-level assistant event, in order: its ``message.model``, or ``None`` when that
+    is missing or not a non-empty string. A helper's event (``parent_tool_use_id`` set) and the
+    CLI's own ``<synthetic>`` message are skipped. ``modelUsage`` is never read: it also counts the
+    CLI's own helper models. ``complete`` is False when a line could not be read. Never raises."""
+    models, complete = [], True
+    if not isinstance(stdout, (str, bytes)):
         return models, False
-    records, complete = json_line_records(stdout)
-    for obj in records:
-        if obj.get("type") != "assistant":
+    for obj, whole in json_line_records(stdout.split(b"\n" if isinstance(stdout, bytes) else "\n")):
+        complete = complete and whole
+        if obj is None or obj.get("type") != "assistant":
             continue
         if obj.get("parent_tool_use_id") is not None:
             continue

@@ -519,20 +519,20 @@ def _transcript_models(path):
     """``(models, complete)``: one entry per assistant record, in order, its ``message.model`` or
     ``None`` when that is missing or not a non-empty string. ``complete`` is False when the file
     exists and cannot be read, or a line of it could not be read. Other records are skipped."""
-    models = []
+    models, complete = [], True
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            records, complete = engine_adapter.json_line_records(fh.read())
+        with open(path, "rb") as fh:
+            for rec, whole in engine_adapter.json_line_records(fh):
+                complete = complete and whole
+                if rec is None or rec.get("type") != "assistant":
+                    continue
+                message = rec.get("message")
+                model = message.get("model") if isinstance(message, dict) else None
+                models.append(model if isinstance(model, str) and model else None)
     except FileNotFoundError:
-        return models, True
+        return [], True
     except OSError:
-        return models, False
-    for rec in records:
-        if rec.get("type") != "assistant":
-            continue
-        message = rec.get("message")
-        model = message.get("model") if isinstance(message, dict) else None
-        models.append(model if isinstance(model, str) and model else None)
+        return [], False
     return models, complete
 
 
@@ -660,6 +660,8 @@ class _Close(object):
         self.refusals = _result_refusals(self.run_dir)
         if self.state["collecting"] is not None:
             self.served_models = self.state["collecting"].get("servedModels")
+            # absent in a record from before the flag: nothing then said a line was unreadable
+            self.complete = self.state["collecting"].get("transcriptComplete") is not False
             return self._forfeit("native-collect-interrupted")
         deadline = _deadline_epoch(opened)
         if args.forfeit == "deadline" or deadline is None or _now() > deadline:
@@ -744,7 +746,8 @@ class _Close(object):
         patch_sha = _sha256_file(patch_path)
         if not engine_dispatch._journal_append(
                 self.run_dir, {"kind": "native-collecting", "patchSha256": patch_sha,
-                               "servedModels": self.served_models, "at": _stamp(_now())}):
+                               "servedModels": self.served_models,
+                               "transcriptComplete": self.complete, "at": _stamp(_now())}):
             return self._result(ok=False, terminal=True, reason="journal-write-failed")
         if files and _git(into, "apply", "--index", "--whitespace=nowarn", patch_path)[0] != 0:
             return self._forfeit("native-collect-failed", **extra)

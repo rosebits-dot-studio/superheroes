@@ -3,6 +3,8 @@ from pathlib import Path
 
 from test_served_model_check_2712 import (  # noqa: F401 - import the autouse dispatch-isolation fixture
     ED,
+    _OPUS,
+    _check,
     _pin_temp_base_to_tmp_path,
     _review_run,
 )
@@ -19,7 +21,7 @@ def test_fold_reports_loss_when_capture_grows_after_the_byte_stamp(tmp_path, mon
         state["attempts"][1]["ended"].update(
             stdoutBytes=len(retained), stdoutBytesPreCap=True
         )
-        earlier = {"type": "assistant", "message": {"model": "claude-opus-5-6"}}
+        earlier = {"type": "assistant", "message": {"model": _OPUS}}
         padding = {"type": "system", "pad": "x" * (2 * cap)}
         added = "\n".join(json.dumps(event) for event in (earlier, padding)) + "\n"
         path.write_bytes(added.encode("utf-8") + retained)
@@ -28,10 +30,6 @@ def test_fold_reports_loss_when_capture_grows_after_the_byte_stamp(tmp_path, mon
             return fold(run_dir, state, result)
 
     monkeypatch.setattr(ED, "_fold_run", fold_after_capture_grew)
-    result, _, _ = _review_run(tmp_path, monkeypatch, served="claude-sonnet-5-6")
+    result, label, served = _review_run(tmp_path, monkeypatch)
     assert result["ok"] is True, result
-    assert result["servedModelCheck"] == {
-        "status": "incomplete",
-        "label": "sonnet-5.6",
-        "servedModels": ["claude-sonnet-5-6"],
-    }
+    assert result["servedModelCheck"] == _check("incomplete", served, label=label)

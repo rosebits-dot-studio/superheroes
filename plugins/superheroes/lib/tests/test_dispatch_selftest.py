@@ -134,7 +134,9 @@ def test_cursor_build_argv_refuses_third_party_model_ids():
     import engine_adapter as ea
     import model_registry as mr
 
-    for model_id in (mr.matrix_config("reviewer-deep", "claude")[0], mr.pin_only_models("codex")[0]):
+    # a name no vendor registers, then every claude label and a codex pin: registered, not for cursor
+    claude = sorted({mid for role in mr.roles() for mid, _ in mr.allowlist(role, "claude")})
+    for model_id in ("opus-0.0", *claude, mr.pin_only_models("codex")[0]):
         seat = {"vendor": "cursor", "model": model_id, "effort": "high"}
         res = ea.build_argv_result(seat, "build", {})
         assert res["reason"] == "unregistered-engine-model", model_id
