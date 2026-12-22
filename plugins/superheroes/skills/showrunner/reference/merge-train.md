@@ -103,7 +103,8 @@ layer of a stack, conflicts with its base, or bringing it current meets a confli
 its builder, who makes the merge commit, pushes it and hands back. The vet judges the builder's
 conflict fix first; a scoped returning review of the merge runs only when the vet calls the fix
 material, or when the head-coverage check answers `needs-review` for another reason. The advisor
-never commits a conflict resolution itself, and no subagent commits one under its recipe.
+never commits a conflict resolution itself, and no subagent commits one under its recipe. The one
+exception is [Files a project ruling says to rebuild](#files-a-project-ruling-says-to-rebuild).
 
 **Why.** The vet must be independent of whoever made the fix, and it must not judge a fix it made.
 A resolution the advisor commits is a fix by the seat that vets, so it has no independent judge,
@@ -130,6 +131,39 @@ fresh vet of its new head, which judges the conflict fix first. The builder runs
 review of the merge, as its charter's post-handback loop grades it, only when the vet calls the fix
 material or the head-coverage check answers `needs-review` for another reason. This rule leaves unchanged the red train's craft fix and a union fix riding the
 last open PR (§ Union fixes ride the last *open* PR, disclosed).
+
+### Files a project ruling says to rebuild
+
+Some conflicts need no judgment: the file is built by a command, so running the command on the merged
+tree gives the right file whichever side is kept. The advisor may make that merge itself, never
+through a subagent, when **the project's Canon, read at the base, holds an owner ruling that names
+each such file and the command that rebuilds it**, every file in conflict is on that list, and each
+is a text file both sides changed (`UU` or `AA` in `git status --porcelain`). A conflicting file off
+the list, a binary file, a file one side deleted or renamed, or no such ruling sends the whole PR
+back to its builder.
+
+1. In a clean detached worktree of the PR's head, with the project's packages installed, run
+   `git merge --no-ff --no-commit <base>` (for a stack layer, the head of the layer below).
+2. Run the ruling's commands for the conflicting files, in the ruling's order. Edit nothing by hand.
+   Add only those files, then commit the merge.
+3. Check the result. The proof in step 4 does not look for any of these mistakes, so nothing later
+   catches one missed here:
+   - Run the same commands again, in the same order: each exits 0 and `git status --porcelain` stays
+     empty.
+   - No conflicting file holds conflict text (`<<<<<<<`, `|||||||`, `=======`, `>>>>>>>` at a line's
+     start).
+   - `git merge-tree --write-tree <PR head> <base>` prints a tree on its first line, and
+     `git diff --name-only <that tree> HEAD` names only files that were in conflict.
+4. Run the project's tests on the merge commit and record it as a tested-union proof
+   (`vet-receipt.md` § The review record checks, **A tested-union proof**): this merge commit is the
+   probe. **Before pushing**, run the head-coverage check on it with that `--union-proof`.
+5. Only on `proven`, push the merge commit plainly to the PR's branch, wait for CI green on it, and
+   republish the sheet carrying the word (duty 6). The receipt names the ruling, the files, the
+   commands and the proof.
+
+Any step that fails or cannot be run ends the exception: push nothing, and send the PR back to its
+builder. It owes no further review because no line in it was written by hand: git merged the rest, the
+commands built the listed files, and the tests ran on that exact tree.
 
 ## Merging a stack
 
