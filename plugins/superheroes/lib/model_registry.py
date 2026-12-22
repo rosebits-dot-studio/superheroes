@@ -332,6 +332,31 @@ def claude_served_model(served_id: object) -> tuple[str, str] | None:
     return tier, "%s-%s" % (tier, version)
 
 
+def served_model_check(label: object, models: object, complete: object) -> dict:
+    """A dispatch record's ``servedModelCheck``: whether every served model carries ``label``.
+
+    ``models`` lists the served ids, ``None`` for a record that named no model; ``complete`` is
+    False when part of the output was lost or unreadable, or an attempt named nothing while another
+    did. Never raises."""
+    label = label if _is_str(label) and label else None
+    served: list = []
+    try:
+        named = [model if _is_str(model) and model else None for model in models]
+        served = list(dict.fromkeys(model for model in named if model))
+        readings = [claude_served_model(model) for model in served]
+        if any(r is None or (label is not None and r[1] != label) for r in readings):
+            status = "differs"
+        elif not served and complete is True:
+            status = "not-reported"
+        elif complete is not True or None in named or label is None:
+            status = "incomplete"
+        else:
+            status = "match"
+    except Exception:
+        status = "incomplete"
+    return {"status": status, "label": label, "servedModels": served}
+
+
 FABLE_NEVER_DEFAULT = True
 
 _MODEL_TIER_ROLES = (

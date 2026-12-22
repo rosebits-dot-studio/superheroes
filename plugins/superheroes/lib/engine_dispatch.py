@@ -3523,6 +3523,43 @@ def _fold_size_tripwire(state):
                 "reason": "count-raised"}
 
 
+def _fold_served_model_check(run_dir_real, state):
+    """The ``servedModelCheck`` of a claude run, read from every attempt's stdout. None for any
+    other engine. Never raises."""
+    label = None
+    try:
+        opened = state.get("opened") or {}
+        if opened.get("engine") != "claude":
+            return None
+        inputs = opened.get("resolvedInputs")
+        label = inputs.get("engineModel") if isinstance(inputs, dict) else None
+        models, named, complete = [], [], True
+        for att, slot in sorted((state.get("attempts") or {}).items()):
+            found = []
+            try:
+                with open(os.path.join(run_dir_real, "attempt-%d.stdout" % att), "rb") as fh:
+                    capped = _bounded_stdout_cap_from_file(
+                        fh, MAX_STDOUT_CAPTURE, CAP_STREAM_STDOUT)[0]
+                if capped is None:
+                    complete = False
+                else:
+                    stdout = capped.decode("utf-8", errors="ignore")
+                    if _calibration_capture_truncated(slot.get("ended") or {}, stdout):
+                        complete = False
+                    found = engine_adapter.claude_served_models(stdout)
+            except FileNotFoundError:
+                pass  # no output: this attempt named no model
+            except (OSError, MemoryError):
+                complete = False
+            models += found
+            named.append(any(found))
+        if any(named) and not all(named):
+            complete = False
+        return model_registry.served_model_check(label, models, complete)
+    except Exception:
+        return model_registry.served_model_check(label, [], False)
+
+
 def _fold_run(run_dir_real, state, result):
     sibling = _fold_sibling_worktrees(state)
     if sibling is not None:
@@ -3545,6 +3582,10 @@ def _fold_run(run_dir_real, state, result):
           and not isinstance(opened.get("sizeTripwireInputs"), dict)):
         result = dict(result)
         result["sizeTripwireAbsent"] = SIZE_TRIPWIRE_ABSENT_NOT_SUPPLIED
+    served_check = _fold_served_model_check(run_dir_real, state)
+    if served_check is not None:
+        result = dict(result)
+        result["servedModelCheck"] = served_check
     return _terminate_run(run_dir_real, state, record_kind="run-folded", result=result)
 
 
@@ -6795,16 +6836,18 @@ def _dispatch_review_impl(seat, *, prompt_path,
                      "attempts": 0, "forfeited": False, "terminal": True},
                     run_dir=run_dir_real, argv=argv,
                 ), view)
+                unopened = {"opened": {
+                    "viewPath": view_path,
+                    "viewMeta": view,
+                    "repoRoot": repo_detail,
+                    "engine": engine,
+                    "runKind": RUN_KIND_REVIEW,
+                }}
+                served_check = _fold_served_model_check(run_dir_real, unopened)
+                if served_check is not None:
+                    err = dict(err, servedModelCheck=served_check)
                 return _terminate_run(
-                    run_dir_real,
-                    {"opened": {
-                        "viewPath": view_path,
-                        "viewMeta": view,
-                        "repoRoot": repo_detail,
-                        "engine": engine,
-                        "runKind": RUN_KIND_REVIEW,
-                    }},
-                    record_kind="run-folded", result=err,
+                    run_dir_real, unopened, record_kind="run-folded", result=err,
                 )
 
         # Validated at entry (#862) — honored as asked, never clamped.
@@ -7979,6 +8022,9 @@ def run_execution_record(run_dir):
         # graded: the run's persisted fold is a success (not a forfeit such as a vacuous review).
         record["graded"] = (isinstance(folded, dict) and folded.get("ok") is True
                             and not folded.get("forfeited") and not folded.get("forfeit"))
+        # a fold written before the check existed has none, and its record carries no key
+        if isinstance(folded, dict) and isinstance(folded.get("servedModelCheck"), dict):
+            record["servedModelCheck"] = folded["servedModelCheck"]
         if isinstance(result_digest, str) and result_digest and isinstance(result_kind, str) and result_kind:
             record["resultDigest"] = result_digest
             record["resultKind"] = result_kind

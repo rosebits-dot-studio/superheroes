@@ -517,14 +517,17 @@ def _cmd_wait(args):
 
 def _transcript_models(path):
     """One entry per assistant record, in order: its ``message.model``, or ``None`` when that is
-    missing or not a non-empty string. Unparseable lines and other records are skipped."""
+    missing or not a non-empty string. Unparseable lines and other records are skipped. ``None``
+    in place of the list when the file exists and cannot be read."""
     models = []
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             # JSON allows U+2028, U+2029 and U+0085 raw in a string; only "\n" ends a record.
             lines = fh.read().split("\n")
-    except OSError:
+    except FileNotFoundError:
         return models
+    except OSError:
+        return None
     for line in lines:
         try:
             rec = json.loads(line)
@@ -627,11 +630,19 @@ class _Close(object):
         self.state = state
         self.served = None
         self.served_models = None  # None until the transcript is read
+        self.records = None  # the model of each transcript record, once read
+        self.complete = True
         self.refusals = None
 
     def _result(self, **fields):
+        seat = self.opened.get("resolvedSeat")
         out = {"engine": "native", "bounds": NATIVE_BOUNDS, "servedModel": self.served,
-               "servedModels": self.served_models}
+               "servedModels": self.served_models,
+               # unread: an interrupted collection's journaled ids, else nothing (not-reported)
+               "servedModelCheck": model_registry.served_model_check(
+                   seat.get("model_id") if isinstance(seat, dict) else None,
+                   (self.served_models or []) if self.records is None else self.records,
+                   self.complete)}
         # axis: every terminal close result carries the agent's valid refusals, forfeit paths included.
         if self.refusals:
             out["refusals"] = self.refusals
@@ -681,7 +692,9 @@ class _Close(object):
         base = opened.get("baseSha")
         if _git(target, "merge-base", "--is-ancestor", base, "HEAD")[0] != 0:
             return self._forfeit("native-base-mismatch")
-        models = _transcript_models(args.transcript)
+        read = _transcript_models(args.transcript)
+        self.complete = read is not None
+        models = self.records = read or []
         self.served_models = list(dict.fromkeys(model for model in models if model))
         if not self.served_models:
             return self._forfeit("native-model-unread")
