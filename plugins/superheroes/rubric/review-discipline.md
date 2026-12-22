@@ -16,12 +16,12 @@ not listed in the table below is the same as the **full** lane.
 |---|---|---|---|
 | Who builds | a build session | a build session | the advisor, in-session |
 | Starts from | a routed issue | a routed issue | a diagnosis; no issue |
-| Brief + pre-code check | yes | no | no |
-| Implementation | delegated work orders | typed by the orchestrator | typed by the advisor |
+| Brief + pre-code check | a short plan on the issue, checked by one outside reviewer | a short plan, no outside check | no |
+| Implementation | typed by the build session or handed to helpers | typed by the build session | typed by the advisor |
 | Review before handback | full panel, fix loop | one independent reviewer outside every maker's family, plus the test reviewer (`test-role`) when the change touches a test file | one independent reviewer outside every maker's family, in-session |
 | Test-pilot | where there is an app | where there is an app | no — *if you think you need it, it isn't micro* |
 | Preflight | yes | yes | no |
-| Order lint before dispatch | every implementer order: the deterministic half always, the semantic half (the read-only `order-linter` seat) where the host vendor has a mechanical cell (else dispatched with semantic-lint-unavailable:<vendor> disclosed) | — (no orders) | — |
+| Order lint before dispatch | optional, for a builder who writes a work order | none | none |
 | Definition-of-done table | yes | yes | no — nothing to disposition against |
 | Authorized by | the route | the route | the owner, per change |
 | Size (non-test lines — see below) | — | ~100–400 | ~100 or fewer |
@@ -59,12 +59,8 @@ tripwire's and the vet's to catch, not the lane line's. Estimates carry both num
 **Whole deleted files are reported, not counted.** A non-test file the diff deletes outright — numstat shows no additions and the file is gone at the head — is left out of the tripwire's count and listed in the build record with its line count. A deletion inside a file that stays still counts, so unplanned scope still shows. The common package-manager lockfiles (`lib/size_count.py` holds the list, its one home) are likewise left out of both counts and listed with their line counts, while the manifest beside one still counts. A project can list path globs in its calibration (`sizeExclude`, set through configure) that are left out of both counts and listed the same way; a project setting nothing counts as before. The two bars below are unchanged; they already leave pure deletions out. `size_count.py count --base <sha>` (in the plugin's `lib` directory) returns the tripwire count, the bar count and the deleted-file list. Each regenerated artifact in the diff is passed with `--bar-exclude <path>` so it stays out of the bar count (it still counts toward the tripwire).
 
 **The estimate is fixed when the build starts.** The tripwire compares against the non-test estimate
-on record at the start: the brief's for a full build, the order's for a light build. A light build
-that escalates to the full lane keeps its starting estimate; the late brief does not replace it. A
-light order with no estimate is an order gap: before any code, the builder asks the advisor session
-its order names for one, by the same message and the same 15-minute wait as the tripwire below, and
-with no reply it posts on the issue and stops, as a park. A build the owner drives asks the owner in
-the session. The builder never sets its own estimate.
+in the builder's plan on the issue, in both lanes. An order that carries a size estimate may guide the
+plan. A light build that escalates to the full lane keeps its starting estimate.
 
 **The tripwire resolves by message.** The builder counts at every commit, in the full and light
 lanes. **Crossing twice the estimate is the tripwire**; for a range estimate, twice its upper end is the
@@ -111,10 +107,9 @@ by size, never by folder, each slice with its own reviewers, plus one
 *autonomous*, and micro never does — it runs inside a long-lived advisor session with
 the owner present.
 
-**The light lane keeps preflight and needs it more than the full lane**: the full lane's
-first write to the issue tracker is the brief post, so a blocked permission costs almost
-nothing; the light lane has no brief, so its first such write may be creating the PR —
-and the failure then surfaces *after all the work is done*.
+**The light lane keeps preflight**: its first write to the issue tracker is the plan, and
+the session then goes on without the owner present, so nobody is there to clear a blocked
+tool or permission.
 
 ### What never changes in any lane
 
@@ -125,7 +120,7 @@ and the failure then surfaces *after all the work is done*.
 - **Receipts before claims**, **disclosed degradations**, **CI**, **owner-only merges**.
 - **The round cap and the only-what-changed rule.** A review session runs at most 4 rounds in every lane. Three rounds run past the cap, and no others: [the bounded pass](../skills/review-code/reference/round-driver.md#the-bounded-pass)'s audit of the cap round's fixes (round `cap + 1`), its audit of its one fix (round `cap + 2`), and an ordered extra audit round a saved state holds (round `cap + 1`). A session stops at the cap in four ways: `round-cap`, `extra-audit-open`, a `bounded-pass-open` of a pass whose trigger is `round-cap`, and a converged `bounded-pass` whose trigger is `round-cap`. A pass begun by a fix that kept failing below the cap is not a stop at the cap. A PR that comes back is reviewed for what changed since the last reviewed commit, and gets a full review only when the returning-review decider answers `full`. The record writer refuses a light or micro record over the cap with `review-record-round-cap-exceeded`.
 
-**Single-reviewer lanes (light and micro), and the light lane's test seat.** The one reviewer, and on a light change that touches a test the test reviewer beside it, come from a different model family than every [maker](glossary.md#maker) of the change. Once the orchestrator (light) or the advisor (micro) types the change, that session is a maker, so a reviewer from its family is not independent. A review record that names no maker cannot show independence, so it reads not reviewed.
+**Single-reviewer lanes (light and micro), and the light lane's test seat.** The one reviewer, and on a light change that touches a test the test reviewer beside it, come from a different model family than every [maker](glossary.md#maker) of the change. Once the orchestrator (light) or the advisor (micro) types the change, that session is a maker, so a reviewer from its family is not independent. In the full lane a build session that typed any of the code is a maker too, so no reviewer of its family is independent. A review record that names no maker cannot show independence, so it reads not reviewed.
 
 **The light lane's test seat.** A light-lane review also seats `test-role` when the pull request touches a test file. `python3 -B <plugin root>/lib/seat_map.py light-seats --repo-root <worktree> --base-ref <pinned base> --head-sha <head under review> [--last-reviewed <last reviewed commit>]` is the one home of that rule. It reads the whole PR against its base, and the PR as it stood at every commit it holds, merges included, so once the PR touches a test at any commit it still holds, the seat stays for every later round, even after a later commit restores the test, while a test a catch-up merge brings in from the base does not seat it when the pinned base already holds that change; on a returning round it also reads what the earlier round reviewed and the change since. A change it cannot read, or a revision that is empty or not a revision, seats it. The test seat answers to every rule the one reviewer does: outside every maker's family (the owner's word the only exception), no host-model stand-in, and the reading rule. The reading rule runs per seat, one `review_record.py reading-next` call per seat with only that seat's run directories, so one seat's reading never stands in for the other's. The test seat is dispatched through `dispatch-review --mode review` with seat role `reviewer` and the plugin's `agents/test-role.md` instructions in its order, and it gets the same change to review that the one reviewer gets: `--diff-base <pinned base>` for a whole-PR round, and on a returning round whose decider answers `changed`, the same scoped delta in its order. The review record lists it as its own reviewer row named `test-role`. The micro lane keeps its one reviewer.
 
@@ -368,11 +363,11 @@ keeps meaning: you name what you are shipping with, not pretend the bar was met 
 
 ### The third-rework tripwire
 
-After two reworks of the same surface in one build, **a third rework of the same surface is the tripwire**: that third rework is not dispatched, so the fourth patch on that surface never happens.
-The count is of reworks the orchestrator dispatches against a surface. A mechanical fix the
+After two reworks of the same surface in one build, **a third rework of the same surface is the tripwire**: that third rework is neither typed nor dispatched, so the fourth patch on that surface never happens.
+The count is of reworks the builder types or dispatches against a surface. A mechanical fix the
 review loop applies inside its own rounds is not a rework for this count — the loop's round cap
 bounds those — so a loop re-dispatching a mechanical fix adds nothing to the count, and a rework
-the orchestrator dispatches against the surface adds one.
+the builder types or dispatches against the surface adds one.
 What the tripwire demands is that the design signal is named, not that the build goes idle. On a
 lane the builder can affirmatively call converged, **stopping and handing the design signal up satisfies it** — refuse the fourth patch, name what the seam problem looks like in the handback, and
 ship the remaining minors as disclosed follow-ups; the handback must **state that the third-rework
@@ -470,7 +465,7 @@ This section holds the standing rules about what machinery this band builds, whe
 lives, and what a review may ask a build to add. Read it before you propose new standing
 machinery or answer a finding that does. Order lint's homes: the deterministic half
 `lib/order_lint.py`, the semantic half's seat `agents/order-linter.md` and its prompt `rubric/orders/order-lint-semantic.md`, the
-dispatch step in the workhorse charter §7.
+dispatch step in `skills/workhorse/reference/orders.md` § Linting an order.
 
 ### Guards do not get guards
 

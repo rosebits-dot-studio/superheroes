@@ -24,8 +24,19 @@ the branch below, which is what makes each layer reviewable on its own.
 
 A [layer](glossary.md#layer) is one pull request in a stack: one position, one head branch, with its
 base set to the branch of the layer below (or the stack base, at the bottom). Each layer also has
-its own sub-issue; see [Each layer is a sub-issue](#each-layer-is-a-sub-issue). The lane lifecycle —
-how a builder branches, links, and hands one back — lives in the workhorse charter §2.
+its own sub-issue; see [Each layer is a sub-issue](#each-layer-is-a-sub-issue).
+
+A layer's lane runs like any other build, with these steps of its own:
+
+1. **Branch.** Start from the pushed head of the layer below, or from the stack base for the bottom
+   layer.
+2. **Link.** Link the pull requests as [Each layer is a sub-issue](#each-layer-is-a-sub-issue), item 4
+   says.
+3. **Catch up.** Before handback, bring the layer current with the layer below as
+   [How a stack stays current](#how-a-stack-stays-current) says.
+4. **Hand back.** On any lane, open the pull request as a draft, and mark it ready only after the
+   PR-mode handback check passes (`skills/workhorse/reference/handback.md` § Follow-ups for the
+   advisor).
 
 ## Each layer is a sub-issue
 

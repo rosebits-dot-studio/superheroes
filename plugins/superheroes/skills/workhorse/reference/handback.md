@@ -9,15 +9,14 @@
   - [The size tripwire row](#the-size-tripwire-row)
   - [The DoD disposition table](#the-dod-disposition-table)
   - [Disclosed degradations](#disclosed-degradations)
+  - [Changes after handback](#changes-after-handback)
   - [Issue linking](#issue-linking)
   - [Verifying the remote head](#verifying-the-remote-head)
 
 # Handback: the ready PR's body
 
-This page is reference for the builder composing or rewriting a ready PR's body. The charter's §11
-states the handback rule and keeps the parts a pin guards: the close-link line, the owner half's
-omission floor, the `## Advisor vet` slot's exact emission with its reminder comment, and the two
-build-record markers. This page carries the rest.
+This page is reference for the builder composing or rewriting a ready PR's body. The whole rule for
+the PR body lives here. The charter's `## Handing back` shows the skeleton.
 
 The body has two addressees and one home per fact. The owner half states consequences. The build
 record carries mechanism.
@@ -25,8 +24,16 @@ record carries mechanism.
 ## The owner half
 
 The owner half is the close line, then three fixed headings in this order, then `## Advisor vet`.
+The first line of the body is the close link, `Closes #<issue>.`, on its own. When the pull request
+must leave the issue open, the first line still links it with a non-closing verb (§ Issue linking).
+
+The omission floor is what `## What we're accepting` can never leave out:
+(1) every **deferred** DoD row; (2) every **blocking or important** review finding that was
+**not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation**
+(sorted in skills/workhorse/reference/handback.md § Disclosed degradations).
 
 - **`## What's changing, and why`.** Present on every PR, whether or not the change is perceivable.
+  It is never N/A and never None.
 - **`## What we're accepting`.** The risks and trades merging commits the owner to: parked residual
   risks, costly disclosed degradations (§ Disclosed degradations sorts them), deferred DoD rows, and
   any direct question the builder has for the owner. The omission floor's three rows are keyed on
@@ -75,10 +82,12 @@ is not read.
 
 ## The advisor-vet slot
 
-You stamp the `<!-- superheroes:advisor-vet -->` marker so the advisor does not have to on the
-normal first write. The advisor still re-stamps it when a body rewrite dropped it, and stamps it
-itself on a body that predates this contract. The advisor's write replaces the reminder comment,
-which makes the slot's state readable from the body alone:
+You create the slot and stamp the `<!-- superheroes:advisor-vet -->` marker on its own line, so the
+advisor does not have to on the normal first write. Below the marker goes the reminder, as a separate
+comment on its own line. Copy both from the skeleton in the charter's `## Handing back`. The advisor
+still re-stamps the marker when a body rewrite dropped it, and stamps it itself on a body that
+predates this contract. The advisor's write replaces the reminder comment, which makes the slot's
+state readable from the body alone:
 
 **The slot span is the advisor's alone.** Nothing of yours goes between the `advisor-vet` marker and
 the `<!-- superheroes:build-record -->` marker except the reminder comment. The advisor's write
@@ -116,7 +125,8 @@ owner has already given by a ruling, of something you could not finish (an uncer
 waived check, a park lifted by the owner's word), the advisor writes the body lines that record it
 and marks the PR ready for review (out of draft). An order asking you to write them or mark it ready
 for review gets that answer on the issue, not the edit. In that case, post any other body correction
-you owe as text on the issue; the advisor applies it word for word. This does not change §11: you
+you owe as text on the issue; the advisor applies it word for word. This does not change your own
+handback: you
 still name each finding the review left for the owner under `## What we're accepting`, and you mark
 your own PR ready when the handback check passes
 (`skills/showrunner/reference/vet-receipt.md` § Recording an owner acceptance — the advisor writes it).
@@ -129,8 +139,8 @@ agent: `gh pr view --json body` returns identical raw markdown.
 
 The build record holds, below the marker:
 
-- **In the full lane**, the build brief, the review dispositions table, and the receipts.
-- **In the light lane**, the review dispositions table and the receipts. There is no brief.
+- **In both lanes**, a link to the plan comment on the issue and, in the full lane, to the answers
+  to the outside check; the review dispositions table; and the receipts.
 - **In both lanes**, bite-proof records for every detector the build added or changed, or the line
   `None — this build added or changed no detector` when there are none, plus disclosures.
 - **In both lanes, when the build started at a head another lane produced** (a resumption after a
@@ -141,13 +151,13 @@ The build record holds, below the marker:
   writes `Inherited bite-proofs: none`.
 - **In both lanes, on the superheroes source repository**, when the change edited plugin Markdown,
   the whole-tree text tests' run among the receipts: the command, the head, the pass count and the
-  run time (the charter's §8).
-- **In both lanes**, a dispatch provenance section: each dispatch with the engine and model it ran
-  on, validated against the registry allowlist, so the advisor can vet what ran without your
-  context. Per order it also records whether the order was a rework, and for any blocking review
-  finding, whether it is attributed to order quality, implementer execution, or your own
-  integration and assembly (external or unknown where none fits). The advisor tracks that
-  attribution as a standing accounting duty. Each dispatch row also carries a **refusals** column.
+  run time (the charter's `## Pages for particular situations`).
+- **In both lanes**, a dispatch provenance section: each helper, engine run and review seat with its
+  engine and model, validated against the registry allowlist, so the advisor can vet what ran
+  without your context. It also names the build session itself as a maker, with what it typed. If
+  you wrote work orders, you may also record, per order, the lint result, whether the order was a
+  rework, and what a blocking review finding is attributed to (order quality, implementer execution,
+  or your own integration and assembly). Each dispatch row also carries a **refusals** column.
   It lists the refused or denied commands that dispatch reported, taken from the terminal result's
   `refusals` (a `dispatch-write` or native `close` result) or from an implementer's or seat's
   returned refusals list, and a route taken under either of the stop rule's exceptions is listed
@@ -207,7 +217,9 @@ cloud builds alike.
 
 A stacked light-lane layer has no draft stage of its own, so it takes one for this check: push, open
 the PR as a draft, run `vet_slot.py handback --pr <n> --repo <owner/name>` on it, fix and re-run until
-it prints `"ok": true`, then mark it ready.
+it prints `"ok": true`, then mark it ready. Two kinds of pull request open as drafts and are marked
+ready only after that PR-mode check passes: a stacked layer on any lane, and a light-lane pull request
+whose review left a finding for the owner.
 
 When a PR closes or is superseded before its vet, carry its follow-ups into the superseding build
 record, each under the next unused FU number (in the marker too), with its origin as text:
@@ -215,7 +227,7 @@ record, each under the next unused FU number (in the marker too), with its origi
 
 ## The size tripwire row
 
-§4's size step fills this row. Its count `N` is the size result's `tripwireCount`, the count
+The size count fills this row. Its count `N` is the size result's `tripwireCount`, the count
 `crossed` is read against (the folded `sizeTripwire`, `dispatch-mechanics.md` § Size tripwire at
 fold, or your own `lib/size_count.py count` run), and never its `barCount`, the count the two
 absolute bars read (`rubric/review-discipline.md` § Size). After a mid-build merge of the base branch, `N` counts from the merge
@@ -258,8 +270,8 @@ bullet opens with `[costly]` or `[harmless]`. A bullet with no label reads costl
 this rule, in this order:
 
 1. A deviation is **costly** when a promised check did not run, or work bypassed its owner
-   engine (work the builder typed instead of an implementer is one), whatever caused it, a named
-   harmless cause below included.
+   engine, whatever caused it, a named harmless cause below included. Code the builder typed itself
+   is not a deviation.
 2. Otherwise it is **harmless**. The named harmless causes are the prompt-file pointer, the cloud
    fixer route, an unreadable host model, a classifier stop, and cloud platform limits; each sorts
    harmless only when step 1 does not apply. Cloud platform limits are the cloud session's own
@@ -286,6 +298,15 @@ For example, one bullet:
 ```
 
 The row name is the review record's row name exactly, byte for byte, and `*` names every seat that ran. The files are one or more of `core.md`, `review-crew.md` and `CLAUDE.md`, each spelled exactly, separated by a comma and one space, with no duplicate. Name only a seat the record grades `not-read` or `unknown` for those files, or does not measure (a seat whose order named no calibration, or that has no `calibrationRead`); the check refuses a marker when the record grades any file it names `read` for a seat it covers. Outside the marker, a clause in a degradation bullet that names calibration or a calibration file together with a negation or removal word (not, never, no, without, missing, unavailable, stripped, excluded) is refused, whatever the word is about, so put an unrelated lack (a browser, a tool, a runner) in its own bullet or sentence. The two exceptions are the show-it surface declaration the doctrine requires and "calibrated" before verify, model or command, or in "the calibrated <model identifier>". `vet_slot.py handback --pr` refuses `calibration-disclosure-contradicted` when the record grades a file the marker names `read` for a seat it covers, `calibration-disclosure-unknown-seat` when the marker's row name matches no row of the record, and `calibration-disclosure-unmarked` when a degradation bullet mentions calibration outside the marker; `lib/calibration_disclosure.py` is the rule's one home.
+
+## Changes after handback
+
+A change that alters meaning gets reviewed again. Pure wording does not.
+
+- A scoped review pass after handback writes its own review record on the head it reviewed.
+- A conflict fix goes to the vet first. A scoped returning review of the merge runs only when the vet
+  calls the fix material or the head-coverage check answers `needs-review` for another reason
+  (`rubric/review-discipline.md` § The rule — no unreviewed PRs).
 
 ## Issue linking
 

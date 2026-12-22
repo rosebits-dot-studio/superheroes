@@ -6,8 +6,8 @@ session-wide refusal rule and its sanctioned retry exceptions (#2431), and the p
 
 Every order the plugin writes for a fixer or an implementer carries `ORDER_TEXT`,
 `FILE_WRITE_RULE`, `DELETE_RULE`, `STOP_AND_DELETE_RULE` (#2412) and `PLAIN_COMMAND_RULE` (#2458);
-no order surface keeps a hand copy of any, except that `agents/implementer.md` keeps a
-census-tested copy of the stop rule (`STOP_RULE`, `REFUSAL_MEANING`, `ENTRY_SHAPE`).
+no order surface keeps a hand copy of any. The helper agent `agents/implementer.md` points at
+`SESSION_RULE` and carries no tested copy of the stop rule.
 `refusals_fault` is the one check of a result's `refusals` list. Leaf module: stdlib only, imports
 nothing from `lib/`.
 """

@@ -11,11 +11,8 @@
 
 # Work orders: authoring, linting, gating, and escalation
 
-This page is reference for the orchestrator writing and dispatching work orders. The charter's §6
-and §7 state the duties and point here. The six validity rules an order must satisfy live in
-`agents/implementer.md`, and the implementer is the backstop that flags an order that breaks them.
-Nothing on this page adds a seventh validity rule. It is how you satisfy the six, especially rule 3,
-complete target enumeration.
+This page is optional reference for a builder who writes a long work order. Nothing requires a
+written work order, order lint, or the model gate's order-linter leg. Use what helps.
 
 ## Name the invariant and its census, not a list of sites
 
@@ -34,8 +31,8 @@ The shape that converges has three parts:
 
 ## A removal census owes two sweeps
 
-A census for a removal runs two sweeps, whether you author it into an order or run it yourself in a
-lane where you type the change:
+A census for a removal runs two sweeps, whether you author it into an order or run it yourself when
+you type the change:
 
 1. **The identifier sweep.** A grep for the symbol being removed.
 2. **The vocabulary sweep.** A grep for the values the symbol never spells: enum members, artifact
@@ -58,21 +55,21 @@ These obligations attach to the order on your side, when you write it.
   mid-review.
 - **A detector-adding order names the recorded red-to-green proof it expects.** An order that adds
   or changes a detector (anything whose job is to fail when something is wrong) names the recorded
-  proof. What the record must contain is whatever the bite-proof rubric the charter's §8 cites
-  defines, so cite that home instead of listing its contents. A green run alone is equally
+  proof. What the record must contain is whatever the bite-proof rubric the charter's `## Done means`
+  cites defines, so cite that home instead of listing its contents. A green run alone is equally
   consistent with a detector that cannot fail, which is why the proof must be recorded.
 - **An implementer order names a per-order test-command budget.** The order states how many command
   invocations the implementer may spend and what they are, scoped to the order's own surface. The
-  budget counts the commands the order names, run under the implementer's command-precedence
-  ladder. The bite-proof red and green runs are named separately and sit inside the budget, so a
+  budget counts the commands the order names. The bite-proof red and green runs are named separately
+  and sit inside the budget, so a
   long verification list cannot squeeze them out. The budget names a scoped command, never a
-  project-wide suite. An order whose named commands cannot fit its own budget is under-specified, and
-  the implementer stops and reports it under the per-order test-command budget rule in
-  `agents/implementer.md`. An order that names a long suite tends to forfeit after it has already
+  project-wide suite. An order whose named commands cannot fit its own budget is under-specified.
+  An order that names a long suite tends to forfeit after it has already
   landed good work.
 - **The orders that carry the stop rule for refused or denied commands never restate it.** The
-  `dispatch-write` runner, the native preamble and the implementer template carry
-  it, and its home is `lib/command_refusals.py`. An order never asks for what that rule forbids.
+  `dispatch-write` runner and the native preamble carry
+  it, and its home is `lib/command_refusals.py`, which the helper agent `agents/implementer.md`
+  points at. An order never asks for what that rule forbids.
   The rule has two exceptions: a route the refusing guard's or hook's own message names, and a
   re-issue in plain form after a refusal only about the command's form; each is taken once and
   recorded as the entry's `route`. Those same orders also carry the delete rule (`DELETE_RULE`,
@@ -129,8 +126,8 @@ line, and what it obliges (including an advisor ruling already recorded) is `rub
 
 ## Linting an order
 
-Lint every order before you dispatch it, with both halves. Run both before every implementer order
-you author, on both channels (native subagent and `dispatch-write`).
+To lint a work order before you dispatch it, run the two halves below. Lint is optional. It works on
+both channels (native subagent and `dispatch-write`).
 
 **The deterministic half** is `lib/order_lint.py`:
 
@@ -159,22 +156,20 @@ repo root. It returns findings-only JSON with an investigated list.
   dispatch-provenance row.
 - The check did not happen when the answer is unparseable, the investigated list is empty, the list
   omits the order's absolute path, or it lists paths that do not resolve under the repository root
-  or session scratch. Re-dispatch it once. If it still did not happen, the order is not dispatched:
-  fix it or park. "Lint skipped" is never a state.
+  or session scratch. Re-dispatch it once. If it still did not happen, do not report the order as
+  linted.
 - Where the registry lists no model for the `mechanical` role on the host vendor, or the host cannot
   enforce the seat's tool grant (Codex, whose `spawn_agent` takes no tool restriction), the semantic
-  half is unavailable on that host. The deterministic half still runs and still binds, the order is
-  dispatched, and the dispatch-provenance row records `semantic-lint-unavailable:<vendor>` as a
-  disclosed degradation.
+  half is unavailable on that host. The deterministic half still runs.
 
-Record both halves' results in each order's dispatch-provenance row: the token list or `clean`, and
-the semantic seat's finding count with its wall time. The lint exists because an orchestrator writes
-orders faster than it re-reads them, and each order defect costs a full implementer dispatch plus a
-rework.
+You may record both halves' results in the order's dispatch-provenance row: the token list or
+`clean`, and the semantic seat's finding count with its wall time. The lint exists because a builder
+writes orders faster than it re-reads them, and each order defect costs a full implementer dispatch
+plus a rework.
 
 ## The model gate
 
-Run the gate before each dispatch kind the charter's §7 names, on the effective seat
+Run the gate before each dispatch, on the effective seat
 model you will pass (explicit in the seat JSON, or null for the seat default):
 
 `python3 -B <plugin root>/lib/dispatch_guard.py check --seat '{"vendor":"<vendor>","model":"<id>","effort":<str-or-null>,"role":"<role>"}'`
@@ -209,8 +204,8 @@ defect to park on, not a fall-open to route around.
 
 ## Escalation and maker family
 
-**Escalation needs demonstrated fragility.** Implementation starts on the calibrated implementation
-engine. Leaving it needs receipts from a failed round on the work at hand. A hunch, a precedent from
+**Escalation needs demonstrated fragility.** Work you hand to an engine starts on the calibrated
+implementation engine. Leaving it needs receipts from a failed round on the work at hand. A hunch, a precedent from
 a previous build, or a class of work booked in advance does not count.
 
 **Attribute the trigger before you act on it.** Ask whether a different engine, given the same work
@@ -232,4 +227,5 @@ section holds escalation fail-closed, and the two events are recorded differentl
 implemented it. Independence keys on family, not on the dispatch CLI (CONVENTIONS `§7.5`), so read
 the family off the registry, never off the CLI. A rung-up inside one engine's ladder can stay in the
 same family. A surface's deep and adversarial review seats exclude the maker families of the orders
-that built it. Your dispatch-provenance record is that accounting.
+that built it, and your own family when you typed any of the code. Your dispatch-provenance record
+is that accounting.

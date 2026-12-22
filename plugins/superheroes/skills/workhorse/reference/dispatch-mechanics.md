@@ -234,7 +234,7 @@ holding it, since a sibling can rebind it the moment yours exits, and a port que
 the **listener** also returns every client connected to it — so corroborate a port candidate against
 the run's own cwd or launch record before killing anything. **Zero verified candidates,
 or more than one, means you have no kill target** — stop there and say so rather than widening the
-match (charter §7).
+match (the charter's `## Limits that hold whatever the plan`).
 
 ## Mutation probes — own detached worktree
 
@@ -245,8 +245,8 @@ prohibition: a reader that sees the tree mid-probe grades a state that never shi
 — a seat reporting an inexplicable revert, or a file that disagrees with the diff — does not name its
 cause.
 
-**This composes with, and does not replace, the charter's two standing rules:** commit the landed
-implementer work before probing (charter §8), and neutralize/restore by **targeted, reversible
+**This composes with, and does not replace, two standing rules:** commit the landed
+work before probing, and neutralize/restore by **targeted, reversible
 edits through the host's edit action** — never `git checkout --`, `git restore`, `git reset`, or
 `git stash`. A separate worktree is **where** the probe runs, not licence to revert by discarding.
 
@@ -612,8 +612,20 @@ and `unrunnable`.
 
 ### Brief-check dispatch (`--mode brief-check`)
 
-The workhorse charter §5 names *who* reviews the brief; this subsection carries the standing lens the
-check always applies, and the mechanics for *how* it is dispatched. The sanctioned channel is
+The charter's `## Building` names *who* reviews the brief; this subsection carries the standing lens the
+check always applies, and the mechanics for *how* it is dispatched.
+
+**The brief is the plan comment on the issue.** The prompt carries its text word for word, so the
+outside check and the vet read the same plan. If a finding changes the plan, edit the comment.
+
+**Check the reviewer's family before you dispatch.** Compare the resolved reviewer's family with your
+own. If they are the same, pick a configured reviewer from another family. If none is live, use a
+fresh reviewer on the host model and disclose that the check was not independent. This allowance is
+for the plan check only. The review before handback has no such allowance: you never seat a maker's
+family there on your own. In a cloud session a lapsed or rejected reviewer pass parks instead, as
+`skills/workhorse/reference/cloud.md` § Review says.
+
+The sanctioned channel is
 `dispatch-review --mode brief-check` — not a hand-rolled `codex exec`, which is permitted **only when
 the runner itself is unavailable** (disclosed degradation in the PR body, never the normal path). The
 sanctioned call is `engine_dispatch.py dispatch-review`, and a hand-rolled engine call must redirect
@@ -708,6 +720,13 @@ panel. The same class returns whenever a hand-rolled schema meets a vendor's rul
 foreign contract's rules at brief time would have cost minutes.
 
 ## Supervised write dispatch
+
+To pick a route for a helper, run `native_engine.py route` first and follow what it names. A plain
+`superheroes:implementer` subagent started outside a native run is allowed. It has no fence, no
+declared-item check and no size count at the end, so give it its own worktree and check its diff
+yourself. Whatever the brief to a helper allows, a native run and the claude write sandbox still
+refuse installs and network. Only the project's `sandboxAccess` calibration opens hosts to the
+sandbox (§ The claude write sandbox).
 
 The sanctioned way to dispatch an implementer order, on every engine `native_engine.py route` names except `native`, `claude` included, is the supervised runner; `native` follows § The native implementer engine. For
 the full CLI argument surface, read `skills/workhorse/reference/dispatch-entry.md`.
@@ -1038,9 +1057,8 @@ is present and that its tests exist and run — before you re-order; the forfeit
 decision rule:
 
 - **What the tree inspection establishes.** Before dispatching, the build worktree must be **clean** —
-  `git status --porcelain` empty, with landed work already committed. This reference makes that
-  baseline explicit and strengthens it; related charter obligations are §6 (commit before the next
-  order against a worktree) and §8 (commit before a mutation probe). Capture the baseline with the
+  `git status --porcelain` empty, with landed work already committed. Commit before the next
+  order against a worktree, and before a mutation probe. Capture the baseline with the
   probe in § Check-runner — a plain shell task: `git rev-parse HEAD`, that empty `git status --porcelain`, and
   `git reflog --date=iso HEAD | wc -l`, each run as `git -C <build worktree> …` when the session's
   own folder is not the build worktree (a cloud build). If the
@@ -1057,8 +1075,8 @@ decision rule:
 - **What it does not establish.** A delta on every named target proves each was **touched**, not that
   the order was **finished** — a partial edit to every target passes it. **Completeness and correctness
   are established only by the orchestrator's own verification against the order's acceptance items**,
-  plus standing in for the three evidence channels the forfeit destroyed: the **per-edge fail-closed
-  dispositions** (validity rule 2), the **order-validity findings** the implementer would have raised,
+  plus standing in for the three things the forfeit destroyed: how each **fail-closed edge** your
+  order listed was handled, what the implementer **assumed, could not run, or left undone**,
   and any **test change** (was it order-authorized, and does it match the named assertion?). Gate-green
   does not re-derive any of the three. **All three are the orchestrator's to reconstruct**, not just the
   fail-closed edges.
@@ -1087,9 +1105,9 @@ decision rule:
   Re-dispatching without looking re-does correct work and re-runs the very report that forfeited.
 
 Author orders so the forfeit does not fire: keep in-dispatch verification targeted and returns short
-and structured. The implementer template `agents/implementer.md` states this to the implementer
-directly, so an order that additionally demands a full-suite run, a pasted diff, or a long verbatim
-report is **overriding the template against its own purpose**.
+and structured. The helper agent `agents/implementer.md` tells the implementer to run the covering
+tests, not the whole suite, and not to paste the diff, so an order that demands a full-suite run or a
+pasted diff **works against it**.
 
 An external engine's shell availability is set **outside your build** — **never assume the
 implementer can run anything**; the engine CLI consults its own permission surface, not your order. It is

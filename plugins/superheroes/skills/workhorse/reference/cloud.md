@@ -22,10 +22,10 @@
 
 # Building in a cloud session
 
-This page is reference for the builder running in a cloud session. The charter's §1, §2, §3, §10,
-§11 and §12 each point here. Every step below names a `cloud_builder.py` verb the CLI accepts, or a
-plain `git` or `gh api` command. In a cloud session, `<plugin root>` is the plugin directory the
-session loaded.
+This page is reference for the builder running in a cloud session. It governs every phase of a cloud
+build, start to end, because the charter points here only once. Every step below names a
+`cloud_builder.py` verb the CLI accepts, or a plain `git` or `gh api` command. In a cloud session,
+`<plugin root>` is the plugin directory the session loaded.
 
 ## When this file applies
 
@@ -256,7 +256,7 @@ Its first line is the fixed header `Builder progress (cloud build).` The lines a
 expected time is your own estimate for what is running now, from 1 to 240 minutes
 (`PROGRESS_EXPECTED_MAX_MINUTES`). Take `Started:` from `date -u +%Y-%m-%dT%H:%M:%SZ`, never from memory.
 
-**When to update it.** At each phase change: intake, brief, each order, verify, each review round,
+**When to update it.** At each phase change: intake, brief, each helper or engine run, verify, each review round,
 handback. Also before any step you expect to run past ten minutes (a full check, a review round, an
 integration run), stating that step's expected time. Edit it **before** you post a park, never after
 it while still parked. On resume, edit it first with a phase that says you resumed (for example
@@ -314,8 +314,8 @@ Then end your turn. Do not push, comment further, or remind anyone about the pro
 ## Review
 
 Every independent review seat runs through the reviewer pass. The runner removes the pass from what
-its children can see; there is nothing to do by hand. Run the review exactly as the charter's §10
-says.
+its children can see; there is nothing to do by hand. Run the review exactly as the charter's
+`## Review` says.
 
 If the pass has lapsed before the review runs, do not substitute a reviewer. Post the `comment` from
 `python3 -B <plugin root>/lib/cloud_builder.py review-lapsed` on the PR, leave the PR not ready, and
@@ -329,13 +329,13 @@ advisor recovers the review by adopting the pushed branch in a fresh session. An
 whose PR carries such a park (lapsed or rejected) runs the review only: the build is done, so
 re-verify, review and hand back.
 
-A cloud build hands back only with its review record written, as the charter's §11 and
+A cloud build hands back only with its review record written, as the charter's `## Review` and
 `rubric/review-discipline.md` (the driver mandate) say; there is no cloud exception. In a cloud session
 the record writer reads the repository, the PR and its issue through REST, and takes the issues the
 PR closes from the closing keywords on the body's plain prose lines (a line near code, a quote,
 markup or an indent is skipped, so a close link there is missed; in rare HTML or whitespace shapes it
 can take an extra issue, which never supplies the lane call (that is read only from the issues the description's first line closes) and only takes part in the build-lane marker match; a link to another
-repository's issue never counts). Write the close link on the first line, on its own (charter §11). The record is not written when the writer refuses with `review-record-gh-failed`, or when it returns `ok` but its
+repository's issue never counts). Write the close link on the first line, on its own (`skills/workhorse/reference/handback.md` § The owner half). The record is not written when the writer refuses with `review-record-gh-failed`, or when it returns `ok` but its
 final commit was reported by the session rather than read from the PR (`whatIsMissing` names an
 unreadable PR). In either case the builder does not hand back. It posts the review receipt on the PR
 as a comment naming the head it reviewed, leaves the PR not ready, and parks, naming the review
@@ -422,9 +422,9 @@ A cloud builder posts its handback, every stop and every park **on the build's i
 comment whose first line is one fixed header. The headers are defined once, in `lib/cloud_builder.py`
 (`TERMINAL_HEADERS`). They are:
 
-- `Builder handback (cloud build).` The PR is ready and handed back (charter §11).
+- `Builder handback (cloud build).` The PR is ready and handed back (the charter's `## Handing back`).
 - `Builder stop (cloud build).` The build stopped before any spend and built nothing: a route-back,
-  an Anchor stop report, any intake stop report (charter §1).
+  an Anchor stop report, any intake stop report (the charter's `## Starting`).
 - `Builder park (cloud build).` A park with work pushed: a builder note with no answer in the reply
   window, a review that did not run, a missing review record, any other park.
 
