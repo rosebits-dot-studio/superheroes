@@ -132,7 +132,7 @@ def start(repo_root, session_dir, pr=None, run=run):
         root = store_core.repo_root(repo_root)
     except store_core.RepoRootUnavailable as exc:
         raise Refused("not-a-repository", "%s is not a readable git repository: %s" % (repo_root, exc))
-    if _git(root, run, "rev-parse", "--show-toplevel") is None:
+    if store_core.git_dot_entry_ancestor(root) is None:
         raise Refused("not-a-repository", "%s is not inside a git repository." % repo_root)
     ref = _git(root, run, "symbolic-ref", "--quiet", "HEAD") or ""
     branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
