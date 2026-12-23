@@ -197,7 +197,7 @@ def test_invalid_named_commits_refuse(tmp_path):
         with pytest.raises(sv.SanitizedViewError) as exc:
             view = sv.build_sanitized_view(repo, named_commits=named)
             sv.destroy_sanitized_view(view["path"])
-        assert exc.value.detail == "sanitized-view-named-commit-invalid", named
+        assert exc.value.detail == sv.NAMED_COMMIT_INVALID_DETAIL, named
 
 
 def test_invalid_extra_files_refuse(tmp_path):
@@ -226,7 +226,7 @@ def test_invalid_extra_files_refuse(tmp_path):
     for extra in bad:
         with pytest.raises(sv.SanitizedViewError) as exc:
             sv.build_sanitized_view(repo, extra_files=extra)
-        assert exc.value.detail == "sanitized-view-extra-file-invalid", extra
+        assert exc.value.detail == sv.EXTRA_FILE_INVALID_DETAIL, extra
     assert os.listdir(sv.tempfile.gettempdir()) == []
 
 
@@ -350,5 +350,5 @@ def test_named_commit_build_failure_refuses_and_removes_the_copy(tmp_path, monke
     monkeypatch.setattr(sv.time, "monotonic", lambda: clock[0])
     with pytest.raises(sv.SanitizedViewError) as exc:
         sv.build_sanitized_view(repo, named_commits=ids)
-    assert exc.value.detail == "sanitized-view-named-commit-failed"
+    assert exc.value.detail == sv.NAMED_COMMIT_FAILED_DETAIL
     assert os.listdir(sv.tempfile.gettempdir()) == []
