@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Every check on what a reviewer or a builder answered (#2720).
+
+Pure: dicts in, new dicts out. A finding a look raised leaves the check of the findings only kept,
+dropped with a file and line that proves it wrong, or still open.
+"""
+import re
+
+# A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
+FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:\d+(?:-\d+)?")
+
+NOT_REVIEWED = "not reviewed"
+WAITING = "waiting for the owner"
+OPEN_PROBLEMS = "reviewed, with these open problems"
+REVIEWED = "reviewed"
+ENDINGS = (NOT_REVIEWED, WAITING, OPEN_PROBLEMS, REVIEWED)
+
+_NOTHING = ("none", "nothing", "n/a")
+_INHERITABLE = ("shown-wrong", "ruling", "craft")
+_PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
+           "tried", "why")
+
+
+def _sift(findings, prefix):
+    """Number the findings, and set apart each with no line or no consequence."""
+    fit, refused = [], []
+    for n, finding in enumerate(findings, 1):
+        row = dict(finding, id="%s-%d" % (prefix, n))
+        if row["line"] is None or row["line"] < 1:
+            refused.append(dict(row, refusedWhy="no line"))
+        elif not row["effect"].strip():
+            refused.append(dict(row, refusedWhy="no consequence"))
+        else:
+            fit.append(row)
+    return fit, refused
+
+
+def _unmarked(finding, sure, sources, **extra):
+    """A finding no check of the findings marked, in a problem's shape."""
+    return dict(finding, sure=sure, places=[], choice=False, kind="", search="", repeats=None,
+                **{"from": sources}, **extra)
+
+
+def raise_findings(label, payload):
+    """A look's findings, with ids, split into raised and refused."""
+    raised, refused = _sift(payload["findings"], "L%s" % label)
+    return {"raised": raised, "refused": refused}
+
+
+def _names(text, path):
+    """Whether `path` stands in `text` as a whole path, not inside a longer one."""
+    pattern = r"(?<![\w./-])(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)"
+    return re.search(pattern, text) is not None
+
+
+def unread(payload, files, test_files=()):
+    """The files a look left unread, and what else it said it did not read."""
+    missed, other = set(), set()
+    for entry in payload["notRead"]:
+        named = [path for path in files if _names(entry, path)]
+        missed.update(named)
+        if not named and entry.strip() and entry.strip().lower() not in _NOTHING:
+            other.add(entry)
+    for path in test_files:
+        rows = [row for row in payload.get("tests") or [] if _names(row["file"], path)]
+        if not rows or any(not row["catches"].strip() for row in rows):
+            missed.add(path)
+    return {"files": sorted(missed), "other": sorted(other)}
+
+
+def _inherits(problem, entry):
+    """Whether an earlier outcome settles this repeat of it."""
+    if not entry or entry.get("outcome") not in _INHERITABLE or not str(entry.get("link") or "").strip():
+        return False
+    return entry["outcome"] != "craft" or (problem["severity"] == "Minor" and problem["security"] != "yes")
+
+
+def check_findings(raised, payload, earlier=(), final=False):
+    """Account for every raised finding: a problem, a drop with its proof, or still to ask."""
+    by_id = {row["id"]: row for row in raised}
+    past = {entry["id"]: entry for entry in earlier}
+    problems, used, own = [], set(), 0
+    for entry in payload["findings"]:
+        sources = [i for i in entry["from"] if i in by_id]
+        ident = next((i for i in sources if i not in used), None)
+        if ident is None:
+            own += 1
+            ident = "C-%d" % own
+        used.add(ident)
+        problem = dict(entry, id=ident, unanswered=False, **{"from": sources})
+        before = past.get(entry["repeats"])
+        if _inherits(problem, before):
+            problem["inherited"] = dict(before)
+        problems.append(problem)
+    kept = {i for problem in problems for i in problem["from"]}
+    dropped = {}
+    for drop in payload["dropped"]:
+        ident = drop["id"]
+        if ident in by_id and ident not in kept and ident not in dropped and FILE_LINE.search(drop["why"]):
+            dropped[ident] = dict(by_id[ident], why=drop["why"], security=drop["security"])
+    ask = [i for i in by_id if i not in kept and i not in dropped]
+    if final:
+        problems += [_unmarked(by_id[i], False, [i], security="no", unanswered=True) for i in ask]
+        ask = []
+    return {"problems": problems, "dropped": list(dropped.values()), "ask": ask}
+
+
+def must_fix(problem):
+    """Whether a problem may not be left open."""
+    return (problem["severity"] in ("Critical", "Important") or problem.get("security") == "yes"
+            or problem.get("unanswered") is True)
+
+
+def sort_problems(problems, rulings=()):
+    """Each problem into exactly one of fix, held, leftover, ruled or inherited."""
+    latest = {}
+    for ruling in rulings:
+        if ruling["ruling"] not in ("out-of-scope", "guidance"):
+            raise ValueError("unknown ruling %r" % ruling["ruling"])
+        latest[ruling["id"]] = ruling
+    out = {key: [] for key in ("fix", "held", "leftover", "ruled", "inherited")}
+    for problem in problems:
+        row, ruling = dict(problem), latest.get(problem["id"])
+        kind = ruling["ruling"] if ruling else None
+        if kind == "out-of-scope":
+            row["ruling"] = dict(ruling)
+            bucket = "ruled"
+        elif "inherited" in row:
+            bucket = "inherited"
+        elif row.get("choice") and kind != "guidance":
+            bucket = "held"
+        elif must_fix(row) or row.get("choice"):
+            bucket = "fix"
+            if kind == "guidance":
+                row["guidance"] = ruling["note"]
+        else:
+            bucket = "leftover"
+        out[bucket].append(row)
+    return out
+
+
+def builder_answers(payload, ids):
+    """One answer for each id, or a fault naming the ids that have none."""
+    rows = payload.get("answers") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return {"answers": {}, "fault": "no answers list for: %s" % ", ".join(ids)}
+    answers, bad = {}, []
+    for ident in ids:
+        found = [row for row in rows if row.get("id") == ident]
+        row = found[0] if len(found) == 1 else {}
+        how = row.get("how")
+        if row.get("done") in ("fixed", "not a problem") and isinstance(how, str) and how.strip():
+            answers[ident] = {"done": row["done"], "how": how}
+        else:
+            bad.append(ident)
+    if bad:
+        return {"answers": {}, "fault": "no usable answer for: %s" % ", ".join(bad)}
+    return {"answers": answers, "fault": None}
+
+
+def pair(problems, answers):
+    """Each problem beside the builder's answer to it."""
+    return [{"problem": {key: p[key] for key in _PAIRED if key in p}, "answer": dict(answers[p["id"]])}
+            for p in problems]
+
+
+def check_fixes(problems, payload, turn):
+    """What the check of the fixes settled, left open and newly found."""
+    settled, still = [], []
+    for problem in problems:
+        rows = [row for row in payload["settled"] if row["id"] == problem["id"]]
+        if rows and all(row["settled"] is True and row["why"].strip() for row in rows):
+            settled.append(dict(problem, settledWhy=rows[0]["why"], wouldFail=rows[0]["wouldFail"]))
+            continue
+        failed = next((row for row in rows if row["settled"] is False), None)
+        if failed:
+            still.append(dict(problem, severity=failed["severityNow"] or problem["severity"],
+                              tried=failed["tried"], why=failed["why"]))
+        else:
+            still.append(dict(problem, why="the check gave no answer"))
+    fit, refused = _sift(payload["findings"], "F%s" % turn)
+    new = [_unmarked(row, True, [], unanswered=False) for row in fit]
+    return {"settled": settled, "open": still, "new": new, "refused": refused,
+            "unasked": list(payload["unasked"])}
+
+
+def take_hits(problem, payload, changed_files, number):
+    """The search's hits: raised findings inside the change, one line for those outside it."""
+    seen = {"%s:%s" % (problem["file"], problem["line"]), *problem.get("places", ())}
+    raised, outside = [], []
+    for hit in payload["hits"]:
+        spot = "%s:%d" % (hit["file"], hit["line"])
+        if spot in seen:
+            continue
+        seen.add(spot)
+        if hit["file"] not in changed_files:
+            outside.append(spot)
+            continue
+        raised.append({
+            "id": "S%s-%d" % (number, len(raised) + 1), "severity": problem["severity"],
+            "title": "Same mistake: %s" % problem["kind"], "file": hit["file"], "line": hit["line"],
+            "situation": problem["situation"], "effect": problem["effect"], "proof": hit["what"],
+            "fix": problem["fix"]})
+    line = "%s: %s" % (problem["kind"], ", ".join(outside)) if outside else None
+    return {"raised": raised, "outside": line}
+
+
+def ending(not_run, held, still_open):
+    """The one of `ENDINGS` the review ends with."""
+    if not_run:
+        return NOT_REVIEWED
+    if held:
+        return WAITING
+    if any(must_fix(problem) for problem in still_open):
+        return OPEN_PROBLEMS
+    return REVIEWED
