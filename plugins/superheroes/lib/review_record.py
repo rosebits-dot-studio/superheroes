@@ -165,7 +165,15 @@ RERUN_DECISIONS = ("went-on", "head-moved", "tree-changed", "failed")
 SOURCE_KINDS = ("reviewer", "sweep")
 # The optional account keys the record carries whole, when the account has them.
 _ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare", "sliceRecoveries", "provenCopies",
-                "reviewSettings", "sweepCandidates")
+                "reviewSettings", "sweepCandidates", "ending")
+# The optional `ending` block: how a review ended. HELD_FIELD marks a record finding the block holds for the owner.
+ENDINGS = ("reviewed", "reviewed, with these open problems", "waiting for the owner", "not reviewed")
+SECURITY_WORDS = ("yes", "test or comment only", "no")
+HELD_FIELD = "heldForOwner"
+_ENDING_TEXT_LISTS = ("notRun", "leftovers", "unread", "unasked", "old", "needsProof")
+_ENDING_KEYS = {"ending", "codeRead", "open", "held", "dropped", "missingTest", "tests", *_ENDING_TEXT_LISTS}
+_ITEM_KEYS = {"id", "severity", "title", "file", "line", "situation", "effect", "proof", "fix", "security", "tried", "why"}
+_DROPPED_KEYS = {"id", "title", "file", "line", "why", "security"}
 # The review settings an account may name as on, each the JSON `true`; the heading over the findings a no-sweep session
 # recorded in place of a repository sweep, the one phrase the gardening read searches for.
 REVIEW_SETTING_NAMES = review_settings.RECORD_SETTING_NAMES
@@ -916,6 +924,73 @@ def _proven_copies_fault(v):
     return countable_lines.copies_fault(v)
 
 
+def _entry_fault(x, keys, texts, plain):
+    """Where one item of the `ending` block is malformed, else None: exactly `keys`, `texts` non-blank, `plain` text."""
+    if not isinstance(x, dict) or set(x) != keys:
+        return ""
+    bad = [k for k in texts if not _nb(x[k])] + [k for k in plain if not isinstance(x[k], str)]
+    bad += ([] if _int_or_none(x["line"]) else ["line"]) + ([] if x["security"] in SECURITY_WORDS else ["security"])
+    return f".{bad[0]}" if bad else None
+
+
+def _item_fault(x, held):
+    """An `open` or `held` item: only a held one may leave `tried` and `why` null; an open one says why."""
+    fault = _entry_fault(x, _ITEM_KEYS, ("id", "severity", "title"), ("file", "situation", "effect", "proof", "fix"))
+    if fault is not None:
+        return fault
+    if not (_str_or_none(x["tried"]) if held else isinstance(x["tried"], str)):
+        return ".tried"
+    return None if (_str_or_none(x["why"]) if held else _nb(x["why"])) else ".why"
+
+
+def _ending_shape_fault(e):
+    """Where the `ending` block's shape is wrong, as a path suffix, else None."""
+    if not isinstance(e, dict) or set(e) != _ENDING_KEYS:
+        return ""
+    if e["ending"] not in ENDINGS:
+        return ".ending"
+    for k in _ENDING_TEXT_LISTS:
+        if not (isinstance(e[k], list) and all(_nb(t) for t in e[k])):
+            return f".{k}"
+    if not isinstance(e["codeRead"], bool):
+        return ".codeRead"
+    if not _str_or_none(e["missingTest"]):
+        return ".missingTest"
+    if not isinstance(e["tests"], str):
+        return ".tests"
+    items = {"open": lambda x: _item_fault(x, False), "held": lambda x: _item_fault(x, True),
+             "dropped": lambda x: _entry_fault(x, _DROPPED_KEYS, ("id", "title", "why"), ("file",))}
+    for k, item_fault in items.items():
+        fault = _items_fault(e[k], item_fault)
+        if fault is not None:
+            return f".{k}{fault}"
+    return None
+
+
+def _ending_fault(e, findings):
+    """The `ending` block's shape, then what its ending word and its lists must agree on with the findings."""
+    fault = _ending_shape_fault(e)
+    if fault is not None:
+        return fault
+    opened, held, unrun = bool(e["open"]), bool(e["held"]), bool(e["notRun"])
+    reviewed, with_open, waiting, not_reviewed = ENDINGS
+    # axis: an ending word never contradicts its own lists, so `reviewed` never comes with anything left
+    if {reviewed: opened or held or unrun, with_open: not opened or held or unrun,
+            waiting: not held or unrun, not_reviewed: not unrun}[e["ending"]]:
+        return ".ending (does not agree with open, held and notRun)"
+    ids = [f["id"] for f in findings]
+    listed = [x["id"] for x in e["open"] + e["held"]]
+    if any(ids.count(i) != 1 for i in listed):
+        return ".open or .held (an id that does not name exactly one finding)"
+    if any(f["id"] in [x["id"] for x in e["held"]] and f.get("outcome") != _LEFT_FOR_OWNER for f in findings):
+        return ".held (its finding is not left-for-owner)"
+    # axis: an unsettled Critical or Important is never left out of the block
+    if any(f.get("outcome") is None and f.get("severity") in ("Critical", "Important") and f["id"] not in listed
+           for f in findings):
+        return ".open (leaves out a Critical or Important finding with no outcome)"
+    return None
+
+
 def _grade_fault(g):
     if not isinstance(g, dict):
         return ""
@@ -1235,6 +1310,9 @@ def _validate_rounds(a):
 
 def _validate_optional_blocks(a):
     chk = _chk
+    if "ending" in a:
+        fault = _ending_fault(a["ending"], a.get("findings", []))
+        chk(fault is None, f"ending{fault}")
     if "rerunChecks" in a:
         fault = _items_fault(a["rerunChecks"], _rerun_fault)
         # axis: a re-run check holds the first failure and the one re-run, two runs, each with a coherent status — see bite-proof record c1l1_wo_a_record_seam
@@ -1913,8 +1991,9 @@ def listed_for_merge(f):
     awaits-owner test, the carry rule and the leftover-accepting check."""
     # axis: only a Minor or Nit is listed; an Important, Critical or unknown severity left for the owner always waits — see bite-proof record i2493_wo1_record (E-sev)
     # axis: a finding is listed only when its risk reading is exactly False; an unknown reading or a risk area keeps the card — see bite-proof record i2493_wo1_record (E-risk, E-riskTrue)
+    # axis: a finding the ending block holds for the owner is never listed away, so it keeps its card
     return (isinstance(f, dict) and f.get("severity") in LISTED_SEVERITIES and f.get("inRiskArea") is False
-            and (f.get("outcome") == _LEFT_FOR_OWNER or f.get("outcome") not in rfs.OUTCOMES))
+            and not f.get(HELD_FIELD) and (f.get("outcome") == _LEFT_FOR_OWNER or f.get("outcome") not in rfs.OUTCOMES))
 
 
 def card_shaped(f):
@@ -1991,6 +2070,17 @@ def _finding_lines(findings):
         elif waits_for_owner(f, findings):
             lines.append(leftover_line(f))
     return lines
+
+
+def _ending_lines(ending):
+    """What an `ending` block still has open, as `whatIsMissing` lines; none without a block."""
+    if not ending:
+        return []
+    ids = [x["id"] for x in ending["open"]]
+    # axis: an open problem is named and reads not-reviewed, whatever its severity
+    lines = [f"open problems: {len(ids)} ({', '.join(ids)})"] if ids else []
+    # axis: a look or check that did not run reads not-reviewed
+    return lines + list(ending["notRun"])
 
 
 def _lane_lines(rec):
@@ -2505,6 +2595,47 @@ def _derive_raisers(findings, reviewers, earlier, earlier_unreadable):
     return out
 
 
+def decision_source_reader(a, rd, findings):
+    """The `sources` a cited decision is checked against, as a function that reads them once on first need. `a` names
+    the repository, review base, pull request, pinned residuals and round count; `findings()` gives the findings whose
+    cited comments are read. The record write and the ruling check before a fix both use it."""
+    held = {}
+
+    def owner_ruling_comments():
+        # One read per distinct cited link, and none for a link that is not a comment permalink in this repository.
+        docs = {}
+        for f in findings():
+            by, ref = f.get("decidedBy"), None
+            # axis: the cited comment of a scope ruling and an advisor's bound is read like an owner ruling's, one read per distinct link — see bite-proof record i2532_scope_bound (E-fetch)
+            if isinstance(by, dict) and by.get("kind") in finding_outcomes.LINKED_KINDS and f.get("outcome") in (_RULING, _LEFT_FOR_OWNER):
+                ref = by.get("ref")
+            url = ref.get("url") if isinstance(ref, dict) else None
+            parts = finding_outcomes.comment_permalink(url, a["repo"])[0] if isinstance(url, str) else None
+            if parts is not None and url not in docs:
+                try:
+                    docs[url] = rd["owner_ruling_comment"](a["repo"], parts[3])
+                except Exception:  # noqa: BLE001 — fail closed: a comment that cannot be read is not on record
+                    docs[url] = None
+        return docs
+
+    def sources():
+        # Read once, and only when a cited decision needs it: Canon as the repository holds it now, and residuals as
+        # the session pinned them at its start (as the repository holds them now when the account carries no pin).
+        if "sources" not in held:
+            try:
+                base = rd["decision_sources"](a.get("repoRoot"), a.get("baseRef"), a.get("sheetAnswers"), a["pr"])
+            except Exception:  # noqa: BLE001 — fail toward the owner: no sources means no cited decision is on record
+                base = {}
+            import calibration_pin
+            # axis: a session's record settles cited residuals on the read the session pinned, never the live store
+            base = calibration_pin.overlay_residuals(dict(base if isinstance(base, dict) else {}), a.get("pinnedResiduals"))
+            held["sources"] = dict(base, repo=a["repo"], ownerRulings=owner_ruling_comments(),
+                                   reviewPr=a["pr"], reviewRounds=a["rounds"]["count"])
+        return held["sources"]
+
+    return sources
+
+
 def build_record(account, readers, prior=None, history=(), session_uncertified=None, *, derive_raiser=False,
                  earlier=(), earlier_unreadable=False):
     a, rd, dis = _validate(account), _readers(readers), []
@@ -2540,44 +2671,14 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
                            _makers_for(a["makers"], r.get("step")) or (None if a["makers"] else frozenset()), carry,
                            fc["source"] == FINAL_COMMIT_CONFIRMED)
                  for r in a["reviewers"]]
-    notes, missing, held = [], [], {}
+    notes, missing = [], []
     # Identity is stamped on the unredacted account, so a later write compares the stored key.
     findings = [dict(f, **{session_contract.FINDING_KEY_FIELD: _key(f)}) for f in a["findings"]]
     findings = _apply_owner_rulings(findings, a["findings"], a["ownerRulings"])
     if derive_raiser:
         findings = _derive_raisers(findings, reviewers, earlier, earlier_unreadable)
 
-    def owner_ruling_comments():
-        # One read per distinct cited link, and none for a link that is not a comment permalink in this repository.
-        docs = {}
-        for f in findings:
-            by, ref = f.get("decidedBy"), None
-            # axis: the cited comment of a scope ruling and an advisor's bound is read like an owner ruling's, one read per distinct link — see bite-proof record i2532_scope_bound (E-fetch)
-            if isinstance(by, dict) and by.get("kind") in finding_outcomes.LINKED_KINDS and f.get("outcome") in (_RULING, _LEFT_FOR_OWNER):
-                ref = by.get("ref")
-            url = ref.get("url") if isinstance(ref, dict) else None
-            parts = finding_outcomes.comment_permalink(url, a["repo"])[0] if isinstance(url, str) else None
-            if parts is not None and url not in docs:
-                try:
-                    docs[url] = rd["owner_ruling_comment"](a["repo"], parts[3])
-                except Exception:  # noqa: BLE001 — fail closed: a comment that cannot be read is not on record
-                    docs[url] = None
-        return docs
-
-    def sources():
-        # Read once, and only when a cited decision needs it: Canon as the repository holds it now, and residuals as
-        # the session pinned them at its start (as the repository holds them now when the account carries no pin).
-        if "sources" not in held:
-            try:
-                base = rd["decision_sources"](a.get("repoRoot"), a.get("baseRef"), a.get("sheetAnswers"), a["pr"])
-            except Exception:  # noqa: BLE001 — fail toward the owner: no sources means no cited decision is on record
-                base = {}
-            import calibration_pin
-            # axis: a session's record settles cited residuals on the read the session pinned, never the live store
-            base = calibration_pin.overlay_residuals(dict(base if isinstance(base, dict) else {}), a.get("pinnedResiduals"))
-            held["sources"] = dict(base, repo=a["repo"], ownerRulings=owner_ruling_comments(),
-                                   reviewPr=a["pr"], reviewRounds=a["rounds"]["count"])
-        return held["sources"]
+    sources = decision_source_reader(a, rd, lambda: findings)
 
     def canon_on_record(g):
         return g.get("kind") != "standing-ruling" or finding_outcomes.on_record(
@@ -2606,9 +2707,11 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
     pinned_risk = a.get("pinnedRiskAreas")
     # axis: every finding is stamped with the writer's own reading of its file's risk; an account's inRiskArea is overwritten, never trusted — see bite-proof record i2493_wo1_record (E-stamp)
     # axis: a session's record reads each finding's risk from the risk areas the session pinned at its start, never the live core.md — see bite-proof record wo7_2502_finding_risk_pin
+    held_ids = {x["id"] for x in a["ending"]["held"]} if "ending" in a else set()
     findings = [dict(f, sheetPart=rfs.OUTCOME_SHEET_PART.get(f.get("outcome")),
                      inRiskArea=(rd["finding_risk"](a.get("repoRoot"), f.get("file"), pinned_risk) if isinstance(pinned_risk, dict)
-                                 else rd["finding_risk"](a.get("repoRoot"), f.get("file")))) for f in findings]
+                                 else rd["finding_risk"](a.get("repoRoot"), f.get("file"))),
+                     **({HELD_FIELD: True} if f["id"] in held_ids else {})) for f in findings]
     walls = [v["observation"].get("wallSeconds") for v in reviewers if v["ran"] == "engine-record"
              and isinstance(v.get("observation"), dict)]
     toks = [v["observation"].get("tokens") for v in reviewers if v["ran"] == "engine-record"
@@ -2671,7 +2774,8 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
         "writtenAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     rec["status"], rec["parked"], lines = _status(
-        rec, [f"the raw output file {n} could not be read" for n in unread], _finding_lines(findings),
+        rec, [f"the raw output file {n} could not be read" for n in unread],
+        _finding_lines(findings) + _ending_lines(a.get("ending")),
         settled=_owner_choices_settled(a["findings"], findings))
     rec["whatIsMissing"] = notes + lines
     if _owner_only(rec, rec["whatIsMissing"]):
@@ -3493,6 +3597,46 @@ def _test_lens_line(r):
             + ".")
 
 
+def _ending_section(e, compact):
+    """The `How this review ended` lines; none without the block. The open and held problems and the ending are
+    always listed; the compact form counts the dropped, left, unasked and old lists instead."""
+    if not isinstance(e, dict):
+        return []
+
+    def say(text):  # one line each, so no text starts a Markdown block of its own
+        return " ".join(str(_clip(text) if compact else text).split())
+
+    def place(x):
+        return f" ({say(_place_text(x))})" if x["file"] else ""
+
+    def problem(x):
+        line = f"- {say(x['id'])} · {say(x['severity'])} now · {say(x['title'])}{place(x)}"
+        line += " · security" if x["security"] == "yes" else ""
+        line += f". Tried: {say(x['tried'])}" if x["tried"] else ""
+        return line + (f". Why it is still here: {say(x['why'])}" if x["why"] else "")
+
+    def block(head, rows, shed=False, note=""):
+        if not rows:
+            return []
+        if shed and compact:
+            return [f"{head}: {len(rows)}{note} {LISTED}."]
+        return [f"{head}:", *rows]
+
+    # axis: a dropped finding is shown with its reason, and a security one is marked
+    dropped = [f"- {say(x['id'])} · {say(x['title'])}{place(x)}{' · security' if x['security'] == 'yes' else ''}: "
+               f"{say(x['why'])}" for x in e["dropped"]]
+    security = sum(1 for x in e["dropped"] if x["security"] == "yes")
+    return ["How this review ended", f"The review ended: {e['ending']}.",
+            *block("Still open", [problem(x) for x in e["open"]]),
+            *block("Waiting for your decision", [problem(x) for x in e["held"]]),
+            *block("Dropped", dropped, True, f" ({security} security)" if security else ""),
+            *block("Left as it is", [f"- {say(t)}" for t in e["leftovers"]], True),
+            *block("Still unread", [f"- {say(t)}" for t in e["unread"]]),
+            *block("Changed by the fixes without being asked", [f"- {say(t)}" for t in e["unasked"]], True),
+            *block("Old problems noticed", [f"- {say(t)}" for t in e["old"]], True),
+            *([f"Tests: {say(e['tests'])}"] if e["tests"].strip() else []), ""]
+
+
 def _summary(r, level):
     """The summary text. Level 0 lists everything; level 1 turns each unbounded list (what is left, who ran,
     which findings wait, which were not taken) into a count; level 2 also turns the per-seat reviewer bullets
@@ -3558,7 +3702,9 @@ def _summary(r, level):
     unread_line = _unread_line(r.get("unreadShare"))
     recovery_line = _recovery_line(r.get("sliceRecoveries"))
     # the lines that carry reviewer or session text, left out of the claim check by the line objects built here
-    quoted_lines = [*findings_lines, *outside_lines, *candidate_lines, *proven_lines, *([roles_line] if roles_line else [])]
+    ending_lines = _ending_section(r.get("ending"), compact)
+    quoted_lines = [*findings_lines, *outside_lines, *candidate_lines, *proven_lines, *([roles_line] if roles_line else []),
+                    *ending_lines]
     refused = r.get("refused") or []
     withheld_line = _withheld_line(r.get("withheldFromReviewers"), level)
     transit_line = _transit_line(r.get("transitDamage"), level)
@@ -3569,6 +3715,7 @@ def _summary(r, level):
     first_line = f"**Review record: {head}.** Checked: " + "; ".join(checked) + ". Left: " + left_text + "."
     lines = [
         first_line,
+        *ending_lines,
         waits_text,
         *([listed_line] if listed_line else []),
         f"Lane: {lane['value']} ({lane['source']})" + (f", because {reason}" if reason else "")
