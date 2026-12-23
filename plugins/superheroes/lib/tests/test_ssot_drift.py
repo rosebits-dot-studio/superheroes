@@ -1667,7 +1667,8 @@ def test_pr_body_skeleton_stamps_the_marker_and_seeds_the_advisor_reminder():
     assert "replace this comment" in reminder.group(0), (
         "the reminder no longer carries the replace-this-comment step"
     )
-    assert skeleton.index(body_marker) < skeleton.index(reminder.group(0)), (
+    # axis: the standalone marker line sits above the reminder, not an inline mention — see bite-proof record wo_2717_slim_builder
+    assert skeleton.index("\n%s\n" % body_marker) < skeleton.index(reminder.group(0)), (
         "the reminder must sit BELOW the marker, not above it"
     )
 

@@ -1,8 +1,8 @@
 # #2717 bite-proof — the tests re-pointed for the slim builder charter
 
-**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 18 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
+**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 23 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
-**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker; 18 the stamp command in the launcher's own check.
+**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker; 18 the stamp command in the launcher's own check; 19 no comma-delimited exception to the draft rule; 20 micro as the exception to never building; 21 no second lane on the boundary line; 22 the helper families reach compose; 23 the reminder below the standalone marker.
 
 **Every run below** is `scripts/pinned-python -B -X pycache_prefix=/tmp/t-pyc -m pytest <node> -q`, one node per run. Each neutralization was one targeted edit with the edit tool, undone by its inverse edit (no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. Long red captures are cut to the failing assertion and the summary, and each cut is marked. Nothing needed redaction.
 
@@ -444,4 +444,122 @@ FAILED plugins/superheroes/lib/tests/test_launcher_detective_1097.py::test_every
 ```
 .                                                                        [100%]
 1 passed in 1.67s
+```
+
+## 19 — no comma-delimited exception to the draft rule
+
+- **guarded element:** `plugins/superheroes/skills/workhorse/reference/handback.md` § Follow-ups for the advisor; **axis:** an exception written after a comma narrows the category too.
+- **node:** `plugins/superheroes/lib/tests/test_c1l11f_wo_f_light_ready.py::test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft`
+- **neutralization:** `any lane, and` → `any lane, except the full lane, and`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert not re.search(r"\b(except|excluding|unless|other than|but not)\b", category.group(2)), category
+E       AssertionError: <re.Match object; span=(2040, 2163), match='a stacked layer on any lane, except the full lane>
+FAILED plugins/superheroes/lib/tests/test_c1l11f_wo_f_light_ready.py::test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft
+1 failed in 83.04s (0:01:23)
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.18s
+```
+
+## 20 — micro is the exception to never building
+
+- **guarded element:** `plugins/superheroes/skills/showrunner/SKILL.md`, the boundary line; **axis:** the line forbids building and excepts micro, not the reverse.
+- **node:** `plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once`
+- **neutralization:** `never builds — except the **micro** lane` → `never builds in the **micro** lane`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       _check_boundary_lines()
+>           raise AssertionError(f"{rel}: the boundary line no longer excepts the micro lane: {labelled[0]!r}")
+E           AssertionError: skills/showrunner/SKILL.md: the boundary line no longer excepts the micro lane: '**The boundary:** Workhorse never merges, releases, bumps versions, wires the board, or re-
+FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once
+1 failed in 5.91s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.17s
+```
+
+## 21 — no second lane on the boundary line
+
+- **guarded element:** `plugins/superheroes/skills/showrunner/SKILL.md`, the boundary line; **axis:** no lane but micro is named as one the advisor may build in.
+- **node:** `plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once`
+- **neutralization:** `the **micro** lane,` → `the **micro** lane or the full lane,`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       _check_boundary_lines()
+>           raise AssertionError(f"{rel}: the boundary line names a second lane: {labelled[0]!r}")
+E           AssertionError: skills/showrunner/SKILL.md: the boundary line names a second lane: '**The boundary:** Workhorse never merges, releases, bumps versions, wires the board, or re-scopes silent
+FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once
+1 failed in 0.21s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.17s
+```
+
+## 22 — the helper families reach compose
+
+- **guarded element:** `plugins/superheroes/skills/review-code/reference/setup.md`, the compose command; **axis:** compose is run with the flags built from `MAKER_FAMILIES`.
+- **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_helpers_family_reaches_the_seat_map`
+- **neutralization:** `"${MAKER_ARGS[@]}"` removed from the compose command.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert compose and all("MAKER_ARGS[@]" in line for line in compose), compose
+E       AssertionError: ['SEAT_MAP=$(python3 -B "$ROOT_DIR/lib/seat_map.py" compose --configured-engines "$CONFIGURED" --implementation-engine...SE_HEAD" --repo-root "$REPO_ROOT") || { echo "seat map 
+FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_helpers_family_reaches_the_seat_map
+1 failed in 16.85s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.27s
+```
+
+## 23 — the reminder sits below the standalone marker
+
+- **guarded element:** `plugins/superheroes/skills/workhorse/SKILL.md`, the skeleton's advisor slot; **axis:** an inline mention of the marker does not stand in for its line.
+- **node:** `plugins/superheroes/lib/tests/test_ssot_drift.py::test_pr_body_skeleton_stamps_the_marker_and_seeds_the_advisor_reminder`
+- **neutralization:** an inline mention put above the reminder, and the marker line moved below it.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert skeleton.index("\n%s\n" % body_marker) < skeleton.index(reminder.group(0)), (
+E       AssertionError: the reminder must sit BELOW the marker, not above it
+E       assert 297 < 150
+FAILED plugins/superheroes/lib/tests/test_ssot_drift.py::test_pr_body_skeleton_stamps_the_marker_and_seeds_the_advisor_reminder
+1 failed in 0.40s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.34s
 ```

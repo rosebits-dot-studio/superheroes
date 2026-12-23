@@ -38,8 +38,10 @@ def test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft():
     paragraph = _before_ready_paragraph()
     assert "open as drafts and are marked ready only after that PR-mode check passes" in paragraph
     # the category ends at "any lane": an exception written after it would narrow the rule
-    category = re.search(r"a stacked layer on any lane([^,.;:]*)", paragraph)
+    category = re.search(r"a stacked layer on any lane([^,.;:]*)(.*?)\.(?= |$)", paragraph)
     assert category and not category.group(1).strip(), category
+    # an exception set off by a comma narrows it too — see bite-proof record wo_2717_slim_builder
+    assert not re.search(r"\b(except|excluding|unless|other than|but not)\b", category.group(2)), category
 
 
 def test_handback_before_ready_paragraph_names_the_stacked_light_lane_sequence():

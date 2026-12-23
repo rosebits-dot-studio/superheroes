@@ -61,9 +61,12 @@ def test_a_light_build_is_sent_to_the_move_up_rule_before_a_helper_or_the_full_r
 
 
 def test_a_helpers_family_reaches_the_seat_map():
-    # axis: the variable the dispatch page tells the builder to fill is the one compose turns into flags
+    # axis: the variable the dispatch page tells the builder to fill is the one compose is run with — see bite-proof record wo_2717_slim_builder
     assert "`MAKER_FAMILIES`" in _section(_MECHANICS, "Supervised write dispatch")
-    assert "for F in ${MAKER_FAMILIES:-}; do MAKER_ARGS+=(--maker-family" in _read(_SETUP)
+    setup = _read(_SETUP)
+    assert "for F in ${MAKER_FAMILIES:-}; do MAKER_ARGS+=(--maker-family" in setup
+    compose = [line for line in setup.splitlines() if "seat_map.py\" compose" in line]
+    assert compose and all("MAKER_ARGS[@]" in line for line in compose), compose
 
 
 def test_the_preflight_readout_sends_provenance_to_the_build_record():

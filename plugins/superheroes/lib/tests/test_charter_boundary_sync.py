@@ -486,8 +486,11 @@ def _check_boundary_lines(read_text=None):
     for role in ("Workhorse", "Showrunner"):
         if not re.search(rf"\b{role} never\b", labelled[0]):
             raise AssertionError(f"{rel}: the boundary line no longer limits {role}: {labelled[0]!r}")
-    if "**micro**" not in labelled[0]:
-        raise AssertionError(f"{rel}: the boundary line no longer names the micro lane: {labelled[0]!r}")
+    # axis: micro is the exception to "never builds", and no other lane is one — see bite-proof record wo_2717_slim_builder
+    if not re.search(r"\bnever builds\b[^.;]*\bexcept\b[^.;]*\*\*micro\*\*", labelled[0]):
+        raise AssertionError(f"{rel}: the boundary line no longer excepts the micro lane: {labelled[0]!r}")
+    if re.search(r"\b(full|light)\b", labelled[0]):
+        raise AssertionError(f"{rel}: the boundary line names a second lane: {labelled[0]!r}")
     rel = "skills/workhorse/SKILL.md"
     count = read_text(rel).count(_BUILDER_HARD_LINE)
     if count != 1:
