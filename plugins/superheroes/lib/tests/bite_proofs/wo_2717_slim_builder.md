@@ -1,8 +1,8 @@
 # #2717 bite-proof — the tests re-pointed for the slim builder charter
 
-**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 32 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. The edits for elements 24 to 32 were in place together, in seven files; the three in `handback.md` are in separate sentences, each read by its own node. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
+**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 40 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. The edits for elements 24 to 32 were in place together, in seven files; the three in `handback.md` are in separate sentences, each read by its own node. A later review round changed the checks of elements 9, 14, 19, 22 and 26 to 29, so their captures here are from a second run, made with elements 33 to 40 in the same worktree; edits in place together there were never read by the same node. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
-**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker; 18 the stamp command in the launcher's own check; 19 no comma-delimited exception to the draft rule; 20 micro as the exception to never building; 21 no second lane on the boundary line; 22 the helper families reach compose; 23 the reminder below the standalone marker; 24 the enroll command in the launch message; 25 a relative-diff setting; 26 a catch-up by merge mid-review; 27 each helper's own family; 28 the flag for the last reviewed commit; 29 the route of each decider answer; 30 the saved scoped patch; 31 the session read in the recovery launch; 32 the picked plan-check reviewer.
+**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker; 18 the stamp command in the launcher's own check; 19 no comma-delimited exception to the draft rule; 20 micro as the exception to never building; 21 no second lane on the boundary line; 22 the helper families reach compose; 23 the reminder below the standalone marker; 24 the enroll command in the launch message; 25 a relative-diff setting; 26 a catch-up by merge mid-review; 27 each helper's own family; 28 the flag for the last reviewed commit; 29 the route of each decider answer; 30 the saved scoped patch; 31 the session read in the recovery launch; 32 the picked plan-check reviewer; 33 a run folder spelled like a placeholder; 34 an exception to the mid-review ban; 35 a stacked layer outside the draft rule; 36 an act the boundary line no longer forbids; 37 every earlier session in the recovery launch; 38 the launcher's own refusal of a missing read; 39 the build session's refusals; 40 the family trailer read back at a takeover.
 
 **Every run below** is `scripts/pinned-python -B -X pycache_prefix=/tmp/t-pyc -m pytest <node> -q`, one node per run. Each neutralization was one targeted edit with the edit tool, undone by its inverse edit (no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. Long red captures are cut to the failing assertion and the summary, and each cut is marked. Nothing needed redaction.
 
@@ -209,10 +209,11 @@ FAILED plugins/superheroes/lib/tests/test_command_refusals.py::test_a_plain_help
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
->           assert '--implementation-engine "${AUTHOR_ENGINE:-$IMPL_ENGINE}"' in fh.read()
-E           assert '--implementation-engine "${AUTHOR_ENGINE:-$IMPL_ENGINE}"' in '<!-- setup — review-code -->...
+>           assert passed(compose_argv(IMPL_ENGINE="codex", **env), "--implementation-engine") == [engine]
+E           AssertionError: assert ['codex'] == ['claude']
+E             At index 0 diff: 'codex' != 'claude'
 FAILED plugins/superheroes/lib/tests/test_seat_map_c1l5.py::test_an_unused_implementation_engine_can_review_code_the_session_typed
-1 failed in 0.32s
+1 failed in 0.50s
 ```
 
 - **restore:** `--implementation-engine "${AUTHOR_ENGINE:-$IMPL_ENGINE}"` is back.
@@ -220,7 +221,7 @@ FAILED plugins/superheroes/lib/tests/test_seat_map_c1l5.py::test_an_unused_imple
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.36s
+1 passed in 0.62s
 ```
 
 ## 10 — an empty change found without flags
@@ -329,11 +330,10 @@ FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_negativ
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
->           assert token in entry, token
-E           AssertionError: `launcher.py launch --place cloud`
-E           assert '`launcher.py launch --place cloud`' in ' sits on the issue only.** A cloud build whose reviewer pass fails at the plan check parks before it has a PR (`skill..., adopt that branch 
+>       launch = shlex.split(re.search(r"`launcher\.py launch ([^`]+)`", entry).group(1))
+E       AttributeError: 'NoneType' object has no attribute 'group'
 FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_plan_check_park_has_an_advisor_side
-1 failed in 0.45s
+1 failed in 0.38s
 ```
 
 - **restore:** the launch command is back.
@@ -341,7 +341,7 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_pl
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.38s
+1 passed in 0.36s
 ```
 
 ## 15 — the decide command reads CI
@@ -455,10 +455,12 @@ FAILED plugins/superheroes/lib/tests/test_launcher_detective_1097.py::test_every
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
->       assert not re.search(r"\b(except|excluding|unless|other than|but not)\b", category.group(2)), category
-E       AssertionError: <re.Match object; span=(2040, 2163), match='a stacked layer on any lane, except the full lane>
+>       _assert_a_stacked_layer_waits_as_a_draft(_before_ready_paragraph())
+>       assert not re.search(r"\b(except|excluding|unless|other than|but not|ready)\b", listed), listed
+E       AssertionError:  a stacked layer on any lane, except the full lane, and a light-lane pull request whose review left a finding for the owner.
+E       assert not <re.Match object; span=(30, 36), match='except'>
 FAILED plugins/superheroes/lib/tests/test_c1l11f_wo_f_light_ready.py::test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft
-1 failed in 83.04s (0:01:23)
+1 failed in 0.22s
 ```
 
 - **restore:** the inverse edit; `git status` shows the file clean.
@@ -466,7 +468,7 @@ FAILED plugins/superheroes/lib/tests/test_c1l11f_wo_f_light_ready.py::test_handb
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.18s
+1 passed in 0.21s
 ```
 
 ## 20 — micro is the exception to never building
@@ -521,15 +523,16 @@ FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_ch
 
 - **guarded element:** `plugins/superheroes/skills/review-code/reference/setup.md`, the compose command; **axis:** compose is run with the flags built from `MAKER_FAMILIES`.
 - **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_helpers_family_reaches_the_seat_map`
-- **neutralization:** `"${MAKER_ARGS[@]}"` removed from the compose command.
+- **neutralization:** `"${MAKER_ARGS[@]}"` in the compose command → `"${MAKER_ARGS[@]:0:0}"`, which passes nothing.
 
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
->       assert compose and all("MAKER_ARGS[@]" in line for line in compose), compose
-E       AssertionError: ['SEAT_MAP=$(python3 -B "$ROOT_DIR/lib/seat_map.py" compose --configured-engines "$CONFIGURED" --implementation-engine...SE_HEAD" --repo-root "$REPO_ROOT") || { echo "seat map 
+>       assert passed(argv, "--maker-family") == ["openai", "cursor"]
+E       AssertionError: assert [] == ['openai', 'cursor']
+E         Right contains 2 more items, first extra item: 'openai'
 FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_helpers_family_reaches_the_seat_map
-1 failed in 16.85s
+1 failed in 0.38s
 ```
 
 - **restore:** the inverse edit; `git status` shows the file clean.
@@ -537,7 +540,7 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_he
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.27s
+1 passed in 0.35s
 ```
 
 ## 23 — the reminder sits below the standalone marker
@@ -623,11 +626,11 @@ FAILED plugins/superheroes/lib/tests/test_light_seats_subdirectory_2717.py::test
 ```
 F                                                                        [100%]
 >       _assert_mid_review_catch_up_is_refused(section)
->       assert re.search(r"\bis (not|never) brought current\b[^.:]*\bmerge or rebase\b", about[0]), about[0]
+>       assert not re.search(r"(?<!\bnot )(?<!\bnever )(?<!\bnot be )(?<!\bnever be )\bbrought current\b", rule), rule
 E       AssertionError: A layer is brought current by merge, but not by rebase, while its review loop is open:
-E       assert None
+E       assert not <re.Match object; span=(11, 26), match='brought current'>
 FAILED plugins/superheroes/lib/tests/test_c1l11e_doctrine.py::test_native_stacks_keeps_never_bring_current_mid_review
-1 failed in 84.05s (0:01:24)
+1 failed in 0.27s
 ```
 
 - **restore:** the inverse edit; `git status` shows the file clean.
@@ -635,7 +638,7 @@ FAILED plugins/superheroes/lib/tests/test_c1l11e_doctrine.py::test_native_stacks
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.29s
+1 passed in 0.24s
 ```
 
 ## 27 — compose gets each helper's own family
@@ -647,11 +650,11 @@ FAILED plugins/superheroes/lib/tests/test_c1l11e_doctrine.py::test_native_stacks
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
->       assert run.stdout.split() == ["--maker-family", "openai", "--maker-family", "cursor"]
-E       AssertionError: assert ['--maker-fam..., 'anthropic'] == ['--maker-fam...ly', 'cursor']
-E         At index 1 diff: 'anthropic' != 'openai'
+>       assert passed(argv, "--maker-family") == ["openai", "cursor"]
+E       AssertionError: assert ['anthropic', 'anthropic'] == ['openai', 'cursor']
+E         At index 0 diff: 'anthropic' != 'openai'
 FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_helpers_family_reaches_the_seat_map
-1 failed in 0.41s
+1 failed in 83.37s (0:01:23)
 ```
 
 - **restore:** the inverse edit; `git status` shows the file clean.
@@ -659,7 +662,7 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_he
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.42s
+1 passed in 0.35s
 ```
 
 ## 28 — the last reviewed commit goes to its own flag
@@ -671,10 +674,12 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_he
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
->       assert re.search(r"`--last-reviewed` with the decider's\s+`lastReviewed`", page)
-E       assert None
+>       assert [set(re.findall(r"`(--[\w-]+)`", s)) for s in carried] == [{"--last-reviewed"}], carried
+E       AssertionError: ["Pass `--head-sha` with the decider's `lastReviewed`."]
+E       assert [{'--head-sha'}] == [{'--last-reviewed'}]
+E         At index 0 diff: {'--head-sha'} != {'--last-reviewed'}
 FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_handback_page_asks_the_decider_with_a_command_it_accepts
-1 failed in 0.38s
+1 failed in 4.98s
 ```
 
 - **restore:** the inverse edit; `git status` shows the file clean.
@@ -682,7 +687,7 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.37s
+1 passed in 0.34s
 ```
 
 ## 29 — each decider answer has its own route
@@ -695,9 +700,9 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_
 ```
 F                                                                        [100%]
 >       assert _MOVES_UP in " ".join(routes["full"].split()) and "`review-code`" in routes["full"]
-E       AssertionError: assert ('A build that moves up a lane' in 'the build moves up a lane (`rubric/review-discipline.md` § A build that moves up a lane) and runs `light-seats`.' and '`review-code`'
+E       AssertionError: assert ('A build that moves up a lane' in 'the build moves up a lane (`rubric/review-discipline.md` § A build that moves up a lane) and runs `light-seats`.' and '`review-code`' in 'the build moves up a lane
 FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_each_decider_answer_has_its_own_route
-1 failed in 0.50s
+1 failed in 0.37s
 ```
 
 - **restore:** the inverse edit; `git status` shows the file clean.
@@ -705,7 +710,7 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_each
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.36s
+1 passed in 0.33s
 ```
 
 ## 30 — the scoped patch is saved for the seats
@@ -779,4 +784,198 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_
 ```
 .                                                                        [100%]
 1 passed in 3.49s
+```
+
+## 33 — each placeholder is filled once
+
+- **guarded element:** `plugins/superheroes/lib/native_engine.py`, the fill step of `open`; **axis:** a run folder whose name holds a placeholder reaches the helper unchanged.
+- **node:** `plugins/superheroes/lib/tests/test_native_engine_1947.py::test_a_run_folder_named_like_a_placeholder_reaches_the_helper_unchanged`
+- **neutralization:** the single pass replaced with three chained `replace` calls.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert shlex.split(command)[-1] == run
+E       AssertionError: assert '/tmp/pytest-...}/result.json' == '/tmp/pytest-...{RESULT_PATH}'
+E         - ike_a0/run{PROMPT_PATH}{RESULT_PATH}
+FAILED plugins/superheroes/lib/tests/test_native_engine_1947.py::test_a_run_folder_named_like_a_placeholder_reaches_the_helper_unchanged
+1 failed in 0.97s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.64s
+```
+
+## 34 — no exception to the mid-review ban
+
+- **guarded element:** `plugins/superheroes/rubric/native-stacks.md`, the sentence about an open review loop; **axis:** an exception written into the sentence permits the catch-up it bans.
+- **node:** `plugins/superheroes/lib/tests/test_c1l11e_doctrine.py::test_native_stacks_keeps_never_bring_current_mid_review`
+- **neutralization:** " unless the base moved" added after "while its review loop is open".
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       _assert_mid_review_catch_up_is_refused(section)
+>       assert not re.search(r"\b(but|except|unless|only)\b", rule), rule
+E       AssertionError: A layer is not brought current, by merge or rebase, while its review loop is open unless the base moved:
+E       assert not <re.Match object; span=(82, 88), match='unless'>
+FAILED plugins/superheroes/lib/tests/test_c1l11e_doctrine.py::test_native_stacks_keeps_never_bring_current_mid_review
+1 failed in 0.26s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.23s
+```
+
+## 35 — the draft rule governs the stacked layer
+
+- **guarded element:** `plugins/superheroes/skills/workhorse/reference/handback.md` § Follow-ups for the advisor; **axis:** the rule before the colon applies to the stacked layer in the list after it.
+- **node:** `plugins/superheroes/lib/tests/test_c1l11f_wo_f_light_ready.py::test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft`
+- **neutralization:** the list changed to "a light-lane pull request whose review left a finding for the owner, while a stacked layer on any lane opens ready".
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       _assert_a_stacked_layer_waits_as_a_draft(_before_ready_paragraph())
+>       assert category and not category.group(1).strip(" ."), about[0]
+E       AssertionError: Two kinds of pull request open as drafts and are marked ready only after that PR-mode check passes: a light-lane pull request whose review left a finding for the owner, while a stacked layer on any lane ope
+E       assert (<re.Match object; span=(76, 116), match='a stacked layer on any lane opens ready.'> and not 'opens ready')
+FAILED plugins/superheroes/lib/tests/test_c1l11f_wo_f_light_ready.py::test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft
+1 failed in 0.25s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.21s
+```
+
+## 36 — the boundary line forbids each role's own acts
+
+- **guarded element:** `plugins/superheroes/skills/showrunner/SKILL.md`, the boundary line; **axis:** "never" governs merging and releasing for the builder.
+- **node:** `plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once`
+- **neutralization:** "Workhorse never merges, releases," → "Workhorse never idles, merges, releases,".
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       _check_boundary_lines()
+>               raise AssertionError(f"{rel}: the boundary line no longer limits {role}: {labelled[0]!r}")
+E               AssertionError: skills/showrunner/SKILL.md: the boundary line no longer limits Workhorse: '**The boundary:** Workhorse never idles, merges, releases, bumps versions, wires the board, or re-scopes silently; Showrunn
+FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once
+1 failed in 0.26s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.24s
+```
+
+## 37 — the recovery launch carries every earlier session
+
+- **guarded element:** `plugins/superheroes/skills/showrunner/reference/orchestration.md`, step 4 of the plan-check park; **axis:** the file holds a read for each earlier session, not only the one just archived.
+- **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_plan_check_park_has_an_advisor_side`
+- **neutralization:** "every earlier cloud session on the issue, step 3's included" → "the session step 3 archived".
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert len(reads) == 1 and re.search(r"\b(every|each|all)\b", reads[0]), reads
+E       AssertionError: ["When the premise carries `adoptsBranch`, the file is one JSON array of the cloud helper's `get_session` reads, one for the session step 3 archived (§ Adoption mechanics, step 4); with no head pushed, leav
+E       assert (1 == 1 and None)
+FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_plan_check_park_has_an_advisor_side
+1 failed in 0.35s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.34s
+```
+
+## 38 — a missing session read refuses the adoption
+
+- **guarded element:** `plugins/superheroes/lib/launcher.py`, the last check of the earlier sessions; **axis:** two archived lanes need two reads.
+- **node:** `plugins/superheroes/lib/tests/test_adopt_original_session.py::test_every_earlier_session_the_launcher_counts_needs_its_own_read`
+- **neutralization:** `if unproven:` → `if False and unproven:`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert result["reason"] == TOKEN_UNREAD and calls == [], result
+E       AssertionError: {'ok': True, 'reason': None, 'launchId': 'launch-46b79285615c96cf', 'place': 'cloud', ...}
+E       assert (None == 'adopt-original-session-unread')
+FAILED plugins/superheroes/lib/tests/test_adopt_original_session.py::test_every_earlier_session_the_launcher_counts_needs_its_own_read
+1 failed in 2.22s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 1.87s
+```
+
+## 39 — the build session's refusals have a row
+
+- **guarded element:** `plugins/superheroes/skills/workhorse/reference/handback.md` § The build record; **axis:** the provenance section asks for the refusals the session met itself.
+- **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_builders_own_refusals_have_a_row`
+- **neutralization:** the sentence about the build session's row removed.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert [s for s in said if "build session" in s and re.search(r"\brow\b", s) and re.search(r"\brefus", s)], said
+E       AssertionError: [': each helper, engine run and review seat with its engine and model, validated against the registry allowlist, so th...hat wrote no order owes neither.', 'The lint result is optional.', 'Each row also car
+E       assert []
+FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_builders_own_refusals_have_a_row
+1 failed in 0.37s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.33s
+```
+
+## 40 — a takeover reads the family back
+
+- **guarded element:** `plugins/superheroes/skills/workhorse/reference/dispatch-mechanics.md` § Supervised write dispatch; **axis:** the documented command finds the trailer the page puts on a helper's commit.
+- **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_session_that_takes_over_a_branch_can_name_who_wrote_it`
+- **neutralization:** `key=Maker-Family` → `key=Maker` in the read-back command.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert found.split() == ["openai"]
+E       AssertionError: assert [] == ['openai']
+E         Right contains one more item: 'openai'
+FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_session_that_takes_over_a_branch_can_name_who_wrote_it
+1 failed in 0.39s
+```
+
+- **restore:** the inverse edit; `git status` shows the file clean.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.40s
 ```
