@@ -46,6 +46,7 @@ _spec.loader.exec_module(hook)
 _EIGHT_SCRIPTS = [
     "round_driver.py", "break_it.py", "review_store.py", "mode_reconcile.py",
     "calibration_resolve.py", "size_count.py", "order_lint.py", "dispatch_guard.py",
+    "review_loop.py",
 ]
 
 
@@ -115,7 +116,7 @@ def test_the_lists_are_pinned():
 @pytest.mark.parametrize("name", _EIGHT_SCRIPTS)
 def test_each_listed_script_at_the_plugin_root_is_allowed(name, fresh):
     # axis: each of the eight listed scripts at the plugin's own root is approved, `-B` and all
-    args = f"next --session-dir {fresh}" if name == "round_driver.py" else "check --x 1"
+    args = f"next --session-dir {fresh}" if name in ("round_driver.py", "review_loop.py") else "check --x 1"
     command = f"python3 -B {os.path.join(LIB, name)} {args}"
     got = _decide(_payload(command))
     assert got is True, _short(command)
@@ -683,3 +684,24 @@ def test_hook_never_prints_deny_or_ask():
         r = _run_hook(json.dumps(_payload(command)))
         assert r.returncode == 0
         assert "deny" not in r.stdout and "ask" not in r.stdout
+
+
+# --- the new review program: three verbs, and not `tests` (#2720) --------------
+
+_LOOP = f"python3 -B {os.path.join(LIB, 'review_loop.py')}"
+
+
+def test_the_review_loop_approves_its_three_verbs_and_not_tests(fresh):
+    # axis: `start`, `next` and `abandon` are approved; `tests` runs the project's own command line and is not
+    for verb in ("start", "next", "abandon"):
+        assert _decide(_payload(f"{_LOOP} {verb} --session-dir {fresh}")) is True, verb
+    assert _decide(_payload(f"{_LOOP} tests --session-dir {fresh}")) is False
+
+
+@pytest.mark.parametrize("tail", [
+    "", "--help", "--session-dir /tmp/s next", "check", "next --", "next -- --proof /tmp/p",
+    "start --result-file /tmp/r -- x",
+])
+def test_every_other_review_loop_call_gets_no_decision(tail):
+    # axis: no verb, an option first, an unknown verb or a bare `--` anywhere gets no decision
+    assert _decide(_payload(f"{_LOOP} {tail}")) is False, tail
