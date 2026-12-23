@@ -17,6 +17,7 @@ _MECHANICS = "skills/workhorse/reference/dispatch-mechanics.md"
 _ORCHESTRATION = "skills/showrunner/reference/orchestration.md"
 _HANDBACK = "skills/workhorse/reference/handback.md"
 _SETUP = "skills/review-code/reference/setup.md"
+_PREFLIGHT = "skills/configure/reference/preflight.md"
 _DISCIPLINE = "rubric/review-discipline.md"
 _PARKS = "Lapsed-pass parks and the send-back"
 _MOVES_UP = "A build that moves up a lane"
@@ -63,6 +64,13 @@ def test_a_helpers_family_reaches_the_seat_map():
     # axis: the variable the dispatch page tells the builder to fill is the one compose turns into flags
     assert "`MAKER_FAMILIES`" in _section(_MECHANICS, "Supervised write dispatch")
     assert "for F in ${MAKER_FAMILIES:-}; do MAKER_ARGS+=(--maker-family" in _read(_SETUP)
+
+
+def test_the_preflight_readout_sends_provenance_to_the_build_record():
+    # axis: the page that prints the configured roles names the section filled from the runs themselves
+    readout = _section(_PREFLIGHT, "B — Engine + model availability")
+    assert "`%s` § The build record" % _HANDBACK in readout
+    assert _section(_HANDBACK, "The build record")
 
 
 def test_the_handback_page_asks_the_decider_with_a_command_it_accepts():

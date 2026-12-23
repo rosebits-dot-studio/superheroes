@@ -283,7 +283,8 @@ def _host_model_per_family():
 @pytest.mark.parametrize("host_model", _host_model_per_family(), ids=lambda m: m or "unknown-host")
 @pytest.mark.parametrize("engine", [v for v in MR.VENDORS if MR.family_for("implementer", v) is not None])
 def test_a_session_that_typed_the_code_never_gets_a_reviewer_of_its_family(capsys, engine, host_model):
-    # axis: whatever engine is configured and whatever typed the code, the host's family sits on no seat
+    # axis: whatever engine compose is given as the author, the host's family sits on no seat. This is the
+    # safe reading with AUTHOR_ENGINE unset; the next test is the build whose configured engine wrote nothing.
     receipt = _compose(capsys, "--live-vendors", "claude,codex,cursor", "--implementation-engine", engine,
                        "--host-model", host_model, "--pr-number", "2717")
     host = MR.host_family(host_model) or "anthropic"
