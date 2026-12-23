@@ -1,0 +1,822 @@
+"""The program that runs a whole review (#2720): real throwaway repositories, a fake `gh`, a fake engine."""
+import json
+import os
+
+import pytest
+
+import model_registry
+import review_loop_state as rls
+import review_record as rr
+from review_loop_fakes import (CALM, FAILS, LINK, WORDS, World, entry, finding, kept, listed, look, settled)
+from test_review_loop_inputs import git, put
+
+SIXTY = {"m%02d.py" % i: "x = 1\n" for i in range(60)}
+SEARCHED = {"kind": "unchecked name", "search": "a name used before it is checked"}
+
+
+def with_finding(tmp_path, row=None, **kwargs):
+    """A project whose first look raises one finding."""
+    world = World(tmp_path, **kwargs)
+    world.engine.answers["look-A-1"] = look(row or finding())
+    return world
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def state_of(world):
+    return rls.load(world.session)
+
+
+def ruling(world, ident, **over):
+    world.write("rulings.json", [dict({"id": ident, "ruling": "out-of-scope", "link": LINK, "by": "advisor",
+                                       "note": WORDS}, **over)])
+
+
+def go_ahead(key, **over):
+    return dict({"goAhead": key, "kind": "owner-words", "words": WORDS, "where": LINK}, **over)
+
+
+def left_open(world, out, **kwargs):
+    """Both turns, with a fixes check that settles nothing."""
+    for key in ("fixes-1", "fixes-2"):
+        world.engine.answers[key] = settled(ok=False, **kwargs)
+    return world.fix(world.fix(out))
+
+
+def next_session(world, name="session2"):
+    world.session = os.path.join(os.path.dirname(world.session), name)
+    world.engine.answers = {}
+    world.engine.calls = []
+
+
+def test_a_whole_review_ends_reviewed(tmp_path):
+    # axis: the `reviewed` ending; a fixed and settled problem, or a clean review, not reading it
+    world = with_finding(tmp_path)
+    out = world.run()
+    assert (out["action"], out["step"], out["startedAgain"]) == ("fix", "fix", None), out
+    out = world.fix(out)
+    assert (out["action"], out["ending"], out["read"], out["why"]) == ("done", "reviewed", "full", []), out
+    assert out["testsPassed"] and out["tests"].startswith("Tests: passed") and out["recordUrl"]
+    assert world.records() == 1 and world.record()["status"] == "reviewed", world.record()["whatIsMissing"]
+    assert [f["outcome"] for f in world.record()["findings"]] == ["fixed"]
+    assert world.call("next") == out
+
+
+def test_a_problem_left_open_ends_with_open_problems(tmp_path):
+    # axis: the open ending; an unsettled Important reading `reviewed`
+    world = with_finding(tmp_path)
+    out = left_open(world, world.run())
+    assert out["ending"] == "reviewed, with these open problems", out
+    assert world.record()["ending"]["ending"] == out["ending"]
+
+
+def test_a_product_choice_waits_for_the_owner(tmp_path):
+    # axis: the waiting ending; a choice sent to the builder or read as reviewed
+    world = with_finding(tmp_path)
+    world.engine.answers["check-1"] = kept(choice=True)
+    out = world.run()
+    assert (out["action"], out["ending"]) == ("done", "waiting for the owner"), out
+    assert out["why"] == ["held for the owner: LA1-1 name unchecked"]
+    assert [x["id"] for x in world.record()["ending"]["held"]] == ["LA1-1"]
+
+
+def test_a_failed_look_ends_not_reviewed_and_runs_no_tests(tmp_path):
+    # axis: the not-reviewed ending; a look that did not run reading reviewed
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = FAILS
+    out = world.run()
+    assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
+    assert out["why"][0].startswith("look-A-1 did not run") and not world.tests_run
+    assert out["tests"] == "Tests: not run, because the review stopped."
+    assert world.record()["ending"]["codeRead"] is False
+
+
+def test_the_second_look_is_dispatched_and_sees_nothing_of_the_first(tmp_path):
+    # axis: independence of two looks; B not dispatched, or one look told what the other answered
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding("alpha-mistake"))
+    world.engine.answers["look-B-1"] = look(finding("beta-mistake", line=2))
+    world.run(replay="yes")
+    assert world.engine.keys()[:2] == ["look-A-1", "look-B-1"]
+    assert "beta-mistake" not in world.engine.call("look-A-1")["prompt"]
+    assert "alpha-mistake" not in world.engine.call("look-B-1")["prompt"]
+
+
+def test_every_group_is_read_by_both_looks_and_the_last_look_runs(tmp_path):
+    # axis: a large change; a group left to one look, a file in no group, or no look across the groups
+    world = World(tmp_path, change=SIXTY)
+    assert world.run()["ending"] == "reviewed"
+    keys = world.engine.keys()
+    assert keys == ["look-A-1", "look-B-1", "look-A-2", "look-B-2", "look-groups"]
+    for start in "AB":
+        parts = [world.engine.call("look-%s-%d" % (start, k))["prompt"] for k in (1, 2)]
+        assert all(any(name in part for part in parts) for name in ["users.py", *SIXTY])
+
+
+def test_an_unread_file_is_read_once_more_and_then_recorded(tmp_path):
+    # axis: unread files; a file left unread not sent again, or left out of the record
+    world = World(tmp_path)
+    for key in ("look-A-1", "look-A-1-again"):
+        world.engine.answers[key] = look(notRead=["users.py", "the generated table"])
+    world.run()
+    assert world.engine.keys() == ["look-A-1", "look-A-1-again"]
+    assert "Your part (1 of 1) is users.py" in world.engine.call("look-A-1-again")["prompt"]
+    block = world.record()["ending"]
+    assert "look-A-1: users.py was not read" in block["unread"] and block["codeRead"] is False
+    assert "look-A-1: the generated table" in block["unread"]
+
+
+def test_every_look_and_check_gets_the_note_and_the_hints(tmp_path):
+    # axis: the focus note and calibration.md; a look or check of any sort given neither
+    note = "watch the blank names"
+    large = with_finding(tmp_path / "large", change=SIXTY)
+    large.fix(large.run("--focus", note))
+    back = World(tmp_path / "back")
+    assert back.run("--focus", note)["ending"] == "reviewed"
+    first = list(back.engine.calls)
+    next_session(back)
+    back.commit("b = 1\n", "app.py")
+    back.engine.answers["look-A-1"] = look(finding(file="app.py"))
+    out = back.run("--focus", note)
+    assert out["action"] == "fix", out
+    back.answer(out, commits=[back.commit("c = 1\n", "pay.py")])
+    assert back.drive(back.call("next"))["ending"] == "reviewed"
+    calls = large.engine.calls + first + back.engine.calls
+    assert {"look-groups", "look-B-2", "check-1", "fixes-1"} <= set(large.engine.keys())
+    assert {"look-A-1", "look-B-1", "check-1", "fixes-1"} <= set(back.engine.keys())
+    assert "changed-since-review.patch" in back.engine.call("look-A-1")["extra_files"]
+    for call in calls:
+        assert note in call["prompt"] and "calibration.md" in call["prompt"], call["key"]
+        assert read(call["extra_files"]["calibration.md"]).startswith("Copied from"), call["key"]
+
+
+def test_looks_get_the_issue_and_no_job_gets_the_pull_requests_words(tmp_path):
+    # axis: what reviewers are told; the issue left out, or the pull request's title or body passed on
+    world = with_finding(tmp_path)
+    world.project.pr["body"] = "Closes #12\nBODY-SENTINEL"
+    world.project.issues[12] = {"title": "names", "body": "## What\nWHAT-SENTINEL\n## DoD\nDOD-SENTINEL\n"}
+    world.fix(world.run())
+    for call in world.engine.calls:
+        held = call["prompt"] + "".join(read(path) for path in call["extra_files"].values())
+        assert "TITLE-SENTINEL" not in held and "BODY-SENTINEL" not in held, call["key"]
+        if call["expected_result_kind"] == "look":
+            asked = read(call["extra_files"]["asked.md"])
+            assert "WHAT-SENTINEL" in asked and "DOD-SENTINEL" in asked
+    assert "asked.md" not in world.engine.call("fixes-1")["extra_files"]
+
+
+def faulted(world, out, **answers):
+    world.answer(out, **answers)
+    got = world.call("next")
+    assert (got["action"], got["turn"]) == ("fix", 1), got
+    return got["fault"]
+
+
+def test_an_empty_commit_fixes_nothing(tmp_path):
+    # axis: a fixed problem needs a commit that changes a file; an empty one accepted
+    world = with_finding(tmp_path)
+    out = world.run()
+    git(world.root, "commit", "--quiet", "--allow-empty", "-m", "nothing")
+    assert "changes no file" in faulted(world, out, commits=[world.head()])
+
+
+def test_a_commit_from_outside_the_fix_fixes_nothing(tmp_path):
+    # axis: the range of the fix; an unknown, older, short or other-branch commit accepted
+    world = with_finding(tmp_path)
+    out = world.run()
+    base = git(world.root, "rev-parse", "main")
+    git(world.root, "checkout", "--quiet", "-b", "side")
+    other = world.commit("a = 9\n")
+    git(world.root, "checkout", "--quiet", "feature")
+    made = world.commit()
+    for sha in (base, "f" * 40, other, made[:7], out["step"]):
+        assert "is not the full sha of a commit made since" in faulted(world, out, commits=[sha])
+    assert "names" not in out["prompt"] and "no commit is named" in faulted(world, out, commits=[])
+
+
+def test_unusable_answers_cost_no_turn(tmp_path):
+    # axis: the answers' own faults; wrong ids, bad text, moved HEAD or uncommitted work taken as a turn
+    world = with_finding(tmp_path)
+    out = world.run()
+    world.write("answers.json", {"answers": [{"id": "XX-1", "done": "fixed", "how": "x"}]})
+    assert world.call("next")["fault"] == "no usable answer for: LA1-1"
+    put(world.session, "answers.json", "{")
+    assert world.call("next")["fault"] == "answers.json is not JSON"
+    made = world.commit()
+    assert "HEAD has moved" in faulted(world, out, done="not a problem")
+    put(world.root, "users.py", "a = 7\n")
+    assert faulted(world, out, commits=[made]) == "there are uncommitted changes"
+    git(world.root, "checkout", "--quiet", "users.py")
+    git(world.root, "reset", "--quiet", "--hard", "HEAD~2")
+    assert "no longer holds" in faulted(world, out, commits=[made])
+
+
+def test_a_merge_commit_that_changes_a_file_counts(tmp_path):
+    # axis: a merge commit is measured against its first parent, so one that brings the fix is a fix
+    world = with_finding(tmp_path)
+    out = world.run()
+    git(world.root, "checkout", "--quiet", "-b", "side")
+    world.commit("a = 9\n")
+    git(world.root, "checkout", "--quiet", "feature")
+    git(world.root, "merge", "--quiet", "--no-ff", "-m", "merge the fix", "side")
+    assert world.fix(out, commits=[world.head()])["ending"] == "reviewed"
+
+
+def test_there_is_no_third_turn(tmp_path):
+    # axis: two turns; a third one asked for, or the open problem not named as it stands now
+    world = with_finding(tmp_path)
+    out = left_open(world, world.run(), severity="Critical")
+    assert (out["action"], out["ending"]) == ("done", "reviewed, with these open problems"), out
+    assert out["why"] == ["LA1-1 (Critical) name unchecked; tried: a guard; why: users.py:1 holds"]
+    assert world.engine.keys().count("fixes-2") == 1
+
+
+def test_not_a_problem_does_not_close_a_finding_by_itself(tmp_path):
+    # axis: the builder's word; a finding closed without the fixes check agreeing
+    world = with_finding(tmp_path)
+    out = world.run()
+    for key in ("fixes-1", "fixes-2"):
+        world.engine.answers[key] = settled(ok=False)
+    out = world.fix(out, done="not a problem")
+    assert (out["action"], out["turn"]) == ("fix", 2), out
+    assert world.fix(out, done="not a problem")["ending"] == "reviewed, with these open problems"
+
+
+def test_answers_left_by_a_call_that_died_take_no_second_turn(tmp_path, monkeypatch):
+    # axis: leftover answers; the file a dead call already took is read as the next turn's
+    class Killed(BaseException):
+        pass
+
+    world = with_finding(tmp_path)
+    world.engine.answers["fixes-1"] = settled(ok=False)
+    world.answer(world.run(), done="not a problem")
+    save = rls.save
+
+    def save_then_die(folder, state):
+        save(folder, state)
+        if state["step"] == "fixes":
+            raise Killed
+
+    monkeypatch.setattr(rls, "save", save_then_die)
+    with pytest.raises(Killed):
+        world.call("next")
+    monkeypatch.setattr(rls, "save", save)
+    out = world.drive(world.call("next"))
+    assert (out["action"], out.get("turn"), out.get("fault")) == ("fix", 2, None), out
+    assert state_of(world)["turns"] == 1 and "fixes-2" not in world.engine.keys()
+    assert os.path.exists(os.path.join(world.session, "answers-1.json"))
+    assert not os.path.exists(os.path.join(world.session, "answers.json"))
+
+
+def test_a_not_a_problem_the_check_agrees_with_is_dropped(tmp_path):
+    # axis: an agreed "not a problem" is recorded as shown wrong, never as fixed or open
+    world = with_finding(tmp_path)
+    out = world.fix(world.run(), done="not a problem")
+    assert out["ending"] == "reviewed", out
+    assert [f["outcome"] for f in world.record()["findings"]] == ["shown-wrong"]
+
+
+def test_a_new_risk_in_the_fixes_adds_the_second_look_once(tmp_path):
+    # axis: the added look; not added, added again on the next turn, or what was read read again
+    world = with_finding(tmp_path)
+    world.engine.answers["fixes-1"] = settled(ok=False)
+    out = world.run()
+    for turn in (1, 2):
+        world.answer(out, commits=[world.commit("p = %d\n" % turn, "pay.py")])
+        out = world.drive(world.call("next"))
+    assert out["ending"] == "reviewed", out
+    keys = world.engine.keys()
+    assert keys.count("look-B-1") == 1 and keys.count("look-A-1") == 1, keys
+    assert "asked.md" in world.engine.call("look-B-1")["extra_files"]
+
+
+def test_search_hits_in_the_change_are_checked_before_anyone_fixes_them(tmp_path):
+    # axis: a search hit reaches the builder only through the check; hits outside are listed, not fixed
+    world = with_finding(tmp_path, change={"app.py": "b = 1\n"})
+    world.engine.answers["check-1"] = kept(**SEARCHED)
+    world.engine.answers["search-1-1"] = {"hits": [{"file": "app.py", "line": 1, "what": "same"},
+                                                   {"file": ".claude/superheroes/core.md", "line": 2,
+                                                    "what": "same"}]}
+    out = world.run()
+    assert out["action"] == "fix", out
+    assert [p["id"] for p in listed(out["prompt"], "The problems:\n")] == ["LA1-1", "S1-1"]
+    assert "S1-1" in world.engine.call("check-2")["prompt"]
+    assert world.fix(out)["ending"] == "reviewed"
+    assert [h["file"] for x in world.record()["outsideThisPR"] for h in x["hits"]] == [
+        ".claude/superheroes/core.md"]
+
+
+def test_a_returning_change_reads_the_delta_and_checks_the_open_findings_again(tmp_path):
+    # axis: a change that came back; the whole change read again, or an open finding forgotten
+    world = with_finding(tmp_path)
+    assert left_open(world, world.run())["ending"] == "reviewed, with these open problems"
+    next_session(world)
+    world.commit("b = 1\n", "app.py")
+    out = world.run()
+    assert (out["action"], world.engine.keys()) == ("fix", ["look-A-1", "check-1"]), out
+    assert "git show reviewed:<path>" in world.engine.call("look-A-1")["prompt"]
+    delta = read(os.path.join(world.session, "changed-since-review.patch"))
+    assert "app.py" in delta and "users.py" not in delta
+    assert [p["id"] for p in listed(out["prompt"], "The problems:\n")] == ["E-LA1-1"]
+    out = world.fix(out)
+    assert (out["ending"], out["read"]) == ("reviewed", "changed"), out
+
+
+def test_a_proven_clean_rebase_runs_only_the_tests(tmp_path):
+    # axis: nothing to read; a look, a check or a second record for a change already reviewed
+    world = World(tmp_path)
+    first = world.run()
+    git(world.root, "checkout", "--quiet", "main")
+    world.commit("u = 1\n", "upstream.py")
+    world.project.push("main")
+    git(world.root, "checkout", "--quiet", "feature")
+    git(world.root, "rebase", "--quiet", "main")
+    next_session(world)
+    out = world.run()
+    assert (out["action"], out["read"], out["ending"]) == ("done", "none", "reviewed"), out
+    assert out["recordUrl"] == first["recordUrl"] and world.records() == 1
+    assert world.engine.calls == [] and len(world.tests_run) == 2 and out["testsPassed"]
+
+
+def test_failed_tests_change_the_result_and_never_the_ending(tmp_path):
+    # axis: the test line; tests skipped when nothing was fixed, or a failed run read as a clean result
+    world = World(tmp_path)
+    world.test_codes = [1, 1]
+    result = str(tmp_path / "result.json")
+    out = world.run("--result-file", result)
+    assert (out["ending"], out["testsPassed"], len(world.tests_run)) == ("reviewed", False, 2), out
+    got = json.loads(read(result))
+    assert got["action"] == "halt" and "failed twice" in got["reason"]
+
+
+def test_a_finding_ruled_out_of_scope_before_any_fix_uses_no_turn(tmp_path):
+    # axis: a ruling before any fix; it costs a turn or leaves the finding open
+    world = with_finding(tmp_path)
+    assert world.run()["action"] == "fix"
+    ruling(world, "LA1-1")
+    out = world.drive(world.call("next"))
+    assert (out["action"], out["ending"]) == ("done", "reviewed"), out
+    assert state_of(world)["turns"] == 0 and world.record()["findings"][0]["outcome"] == "ruling"
+
+
+def test_a_ruling_that_arrives_with_a_fix_commit_keeps_the_commit(tmp_path):
+    # axis: a ruling during a turn; the commits already made read as HEAD moved
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding("one"), finding("two", line=2))
+    out = world.run()
+    made = world.commit()
+    ruling(world, "LA1-2")
+    out = world.call("next")
+    assert (out["action"], out["turn"]) == ("fix", 1), out
+    assert [p["id"] for p in listed(out["prompt"], "The problems:\n")] == ["LA1-1"]
+    assert world.fix(out, commits=[made])["ending"] == "reviewed"
+
+
+def test_a_ruling_not_on_record_is_refused_and_named(tmp_path):
+    # axis: rulings; one that is not on record, or names a settled finding, acted on
+    world = with_finding(tmp_path)
+    out = world.run()
+    ruling(world, "LA1-1", note="drop the whole feature")
+    got = world.call("next")
+    assert got["action"] == "fix" and "ruling on LA1-1 refused" in got["fault"], got
+    world.write("rulings.json", {"id": "LA1-1"})
+    assert world.call("next")["fault"] == "rulings.json is not a list"
+    world.write("rulings.json", [])
+    out = world.fix(out)
+    state = state_of(world)
+    assert state["findings"][0]["became"] == "fixed" and out["ending"] == "reviewed"
+    next_world = with_finding(tmp_path / "settled")
+    next_world.engine.answers["fixes-1"] = settled(findings=[dict(finding("late", line=2), security="no")])
+    second = next_world.fix(next_world.run())
+    ruling(next_world, "LA1-1")
+    assert "already settled" in next_world.call("next")["fault"] and second["turn"] == 2
+
+
+def killed_walk(world, monkeypatch):
+    """Drive a review whose every call dies right after each new saved state and each newly opened run."""
+    class Killed(BaseException):
+        pass
+
+    seen, save = set(), rls.save
+
+    def dying(folder, state):
+        save(folder, state)
+        mark = json.dumps(state, sort_keys=True)
+        # a test try saved before its command ran counts as a try, by design, so no call dies on it
+        unfinished = any(t["result"] is None for t in (state.get("line") or {}).get("tries", []))
+        if mark not in seen and not unfinished:
+            seen.add(mark)
+            raise Killed
+
+    def die(folder):
+        raise Killed
+
+    monkeypatch.setattr(rls, "save", dying)
+    world.engine.after_open = die
+    out, kills = None, 0
+    try:
+        out = world.start()
+    except Killed:
+        kills += 1
+    for _ in range(80):
+        try:
+            if out is None:
+                out = world.call("next")
+            elif out["action"] == "fix":
+                world.answer(out)
+                out = None
+            elif out["action"] == "run-tests":
+                out = None
+                world.call("tests")
+            elif out["action"] == "again":
+                out = None
+            else:
+                break
+        except Killed:
+            out, kills = None, kills + 1
+    return out, kills
+
+
+def test_a_call_killed_after_any_step_goes_on_from_that_step(tmp_path, monkeypatch):
+    # axis: restarts; a killed call losing its place, repeating an engine run or reaching another end
+    world = with_finding(tmp_path, change={"app.py": "b = 1\n"})
+    world.engine.answers["check-1"] = kept(**SEARCHED)
+    world.engine.answers["search-1-1"] = {"hits": [{"file": "app.py", "line": 1, "what": "same"}]}
+    out, kills = killed_walk(world, monkeypatch)
+    assert out and (out["action"], out["ending"]) == ("done", "reviewed"), out
+    keys = world.engine.keys()
+    assert keys == ["look-A-1", "check-1", "search-1-1", "search-1-2", "search-1-3", "check-2", "fixes-1"]
+    assert kills > 15 and world.records() == 1 and out["testsPassed"]
+
+
+def test_a_changed_state_file_starts_again_and_keeps_nothing(tmp_path):
+    # axis: a state changed by hand; it is believed, or anything of it survives the new start
+    world = with_finding(tmp_path)
+    out = world.run()
+    world.answer(out, done="not a problem")
+    path = os.path.join(world.session, rls.STATE_NAME)
+    text = read(path).replace('"step":"fix"', '"step":"done"')
+    assert text != read(path)
+    put(world.session, rls.STATE_NAME, text)
+    got = world.drive(world.call("next"))
+    assert got["startedAgain"] and got["action"] == "fix" and got["turn"] == 1, got
+    assert world.engine.keys() == ["look-A-1", "check-1"] * 2
+    assert not os.path.exists(os.path.join(world.session, "answers.json"))
+    os.remove(os.path.join(world.session, "start.json"))
+    put(world.session, rls.STATE_NAME, "{}")
+    refused = world.call("next")
+    assert (refused["action"], refused["reason"]) == ("refused", "state-damaged"), refused
+
+
+def test_a_changed_answer_file_starts_again(tmp_path):
+    # axis: a saved reviewer answer changed by hand is never used
+    world = with_finding(tmp_path)
+    got = world.run()
+    assert got["action"] == "fix" and got["startedAgain"] is None, got
+    put(world.session, "answer-look-A-1.json", "{}")
+    state = state_of(world)
+    state.update(step="look")
+    rls.save(world.session, state)
+    again = world.drive(world.call("next"))
+    assert again["startedAgain"] and again["action"] == "fix", again
+    assert world.engine.keys() == ["look-A-1", "check-1"] * 2
+
+
+def stopped(tmp_path):
+    """A review stopped by a failed look."""
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = FAILS
+    assert world.run()["ending"] == "not reviewed"
+    return world
+
+
+def test_only_the_owners_word_lets_a_stopped_review_go_on(tmp_path):
+    # axis: the go-ahead; an advisor's word or unrecorded words accepted, or the owner's left out of the record
+    world = stopped(tmp_path)
+    for entry_, why in ((go_ahead("look-A-1", by="advisor"), "only the owner's words"),
+                        (go_ahead("look-A-1", words="ship it"), "does not hold the owner's words"),
+                        (go_ahead("look-A-1", where=""), "needs a job")):
+        world.write("rulings.json", [entry_])
+        out = world.call("next")
+        assert out["ending"] == "not reviewed" and why in out["why"][-1], out
+    world.write("rulings.json", [go_ahead("look-A-1")])
+    out = world.drive(world.call("next"))
+    assert (out["action"], out["ending"]) == ("done", "reviewed"), out
+    record = world.record()
+    assert [m["goAhead"]["where"] for m in record["missingReviews"]] == [LINK]
+    assert record["ending"]["codeRead"] is False and world.records() == 2
+
+
+def test_no_go_ahead_counts_once_head_has_moved(tmp_path):
+    # axis: a go-ahead after HEAD moved would certify a commit nobody planned
+    world = stopped(tmp_path)
+    world.write("rulings.json", [go_ahead("look-A-1")])
+    world.commit()
+    out = world.call("next")
+    assert out["ending"] == "not reviewed" and "HEAD has moved" in out["why"][-1], out
+
+
+def test_one_failed_look_of_two_still_keeps_the_others_findings(tmp_path):
+    # axis: a half-failed pass; the good look's finding lost from the record, or the pass read as reviewed
+    world = with_finding(tmp_path)
+    world.engine.answers["look-B-1"] = FAILS
+    out = world.run(replay="yes")
+    assert out["ending"] == "not reviewed" and "check-1" not in world.engine.keys(), out
+    assert [(f["id"], f["outcome"]) for f in world.record()["findings"]] == [("LA1-1", None)]
+    world.write("rulings.json", [go_ahead("look-B-1")])
+    out = world.drive(world.call("next"))
+    assert out["action"] == "fix", out
+
+
+@pytest.mark.parametrize("key", ["check-1", "fixes-1"])
+def test_a_failed_check_leaves_every_finding_open(tmp_path, key):
+    # axis: a check that did not run; its findings read as settled, or the review as reviewed
+    world = with_finding(tmp_path)
+    world.engine.answers[key] = FAILS
+    out = world.run()
+    if key == "fixes-1":
+        out = world.fix(out)
+    assert out["ending"] == "not reviewed" and out["why"][0].startswith(key + " did not run"), out
+    assert [x["id"] for x in world.record()["ending"]["open"]] == ["LA1-1"]
+    world.write("rulings.json", [go_ahead(key)])
+    out = world.drive(world.call("next"))
+    assert (out["action"], out["turn"]) == ("fix", 1 if key == "check-1" else 2), out
+
+
+def test_a_failed_search_blocks_nothing(tmp_path):
+    # axis: a search that did not run is a line about what was not read, never a stop
+    world = with_finding(tmp_path)
+    world.engine.answers["check-1"] = kept(**SEARCHED)
+    world.engine.answers["search-1-1"] = FAILS
+    assert world.fix(world.run())["ending"] == "reviewed"
+    assert world.record()["ending"]["unread"][0].startswith("search-1-1 did not run")
+
+
+def test_no_sweep_searches_nothing(tmp_path):
+    # axis: --no-sweep; a search dispatched anyway
+    world = with_finding(tmp_path)
+    world.engine.answers["check-1"] = kept(**SEARCHED)
+    world.run("--no-sweep")
+    assert not [key for key in world.engine.keys() if key.startswith("search")]
+
+
+def test_no_job_is_given_to_a_makers_family(tmp_path):
+    # axis: independence; a look, check or search helper seated from a family that wrote the change
+    world = with_finding(tmp_path)
+    world.engine.answers["check-1"] = kept(**SEARCHED)
+    world.fix(world.run("--maker", "openai"))
+    assert {"look", "findings-check", "search", "fixes-check"} == {
+        call["expected_result_kind"] for call in world.engine.calls}
+    for call in world.engine.calls:
+        family = model_registry.model_family(call["seat"]["vendor"], call["seat"]["model"])
+        assert family not in ("anthropic", "openai"), call["key"]
+
+
+def test_a_finding_the_check_skipped_twice_stays_open_and_is_named(tmp_path):
+    # axis: a skipped finding; it vanishes, or a Minor one is listed away unanswered
+    world = with_finding(tmp_path, finding(severity="Minor"))
+    for key in ("check-1", "check-1-again"):
+        world.engine.answers[key] = {"findings": [], "dropped": []}
+    out = world.run()
+    assert out["action"] == "fix" and "LA1-1" in out["prompt"], out
+    assert "You gave no answer for these findings: LA1-1" in world.engine.call("check-1-again")["prompt"]
+    out = left_open(world, out)
+    assert out["ending"] == "reviewed, with these open problems" and out["why"][0].startswith("LA1-1"), out
+
+
+def test_dropped_and_merged_findings_are_accounted_for(tmp_path):
+    # axis: every raised finding in the record; a dropped or merged one left out
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding("one"), finding("two", line=2), finding("three", line=3),
+                                            finding("no line", line=None))
+    world.engine.answers["check-1"] = lambda prompt: {
+        "findings": [entry(listed(prompt, "The findings:\n")[0], **{"from": ["LA1-1", "LA1-2"]})],
+        "dropped": [{"id": "LA1-3", "why": "users.py:1 guards it", "security": "no"}]}
+    assert world.fix(world.run())["ending"] == "reviewed"
+    record = world.record()
+    assert [(f["id"], f["outcome"]) for f in record["findings"]] == [
+        ("LA1-1", "fixed"), ("LA1-2", "fixed"), ("LA1-3", "shown-wrong")]
+    assert [r["title"] for r in record["refused"]] == ["no line"]
+
+
+def test_the_result_file_is_clean_only_for_a_passed_review_and_never_overwrites(tmp_path):
+    # axis: the result file; a file that is not a result written over, at the start or at the end
+    result = str(tmp_path / "result.json")
+    put(str(tmp_path), "result.json", "my notes\n")
+    world = with_finding(tmp_path / "w")
+    refused = world.start("--result-file", result)
+    assert (refused["reason"], read(result)) == ("result-file-not-ours", "my notes\n")
+    os.remove(result)
+    out = world.run("--result-file", result)
+    assert not os.path.exists(result)
+    put(str(tmp_path), "result.json", "other notes\n")
+    assert world.fix(out)["ending"] == "reviewed" and read(result) == "other notes\n"
+    os.remove(result)
+    world.call("next")
+    assert json.loads(read(result))["action"] == "exit_clean" and json.loads(read(result))["round"] == 2
+
+
+def test_a_record_posted_by_a_call_that_died_is_not_posted_twice(tmp_path):
+    # axis: the record; a second post after a call died between posting and saving
+    class Killed(BaseException):
+        pass
+
+    world = World(tmp_path)
+    write = world.seams["write_record"]
+
+    def post_then_die(*args, **kwargs):
+        write(*args, **kwargs)
+        raise Killed
+
+    world.seams["write_record"] = post_then_die
+    with pytest.raises(Killed):
+        world.run()
+    world.seams["write_record"] = write
+    out = world.call("next")
+    assert (out["action"], out["ending"], world.records()) == ("done", "reviewed", 1), out
+    assert out["recordUrl"] == world.record()["url"]
+
+
+def test_a_record_that_cannot_be_read_is_not_posted_over(tmp_path):
+    # axis: the record; a read that failed is taken as no record, so a second one may be posted
+    world = World(tmp_path)
+    reader = world.seams["read_record"]
+    assert world.start()["action"] == "run-tests"
+    world.call("tests")
+    world.seams["read_record"] = lambda pr, repo: {"ok": False, "reason": "gh-failed", "detail": "d"}
+    out = world.call("next")
+    assert (out["action"], out.get("reason"), out.get("detail"), out["step"], world.records()) == (
+        "record-refused", "gh-failed", "d", "record", 0), out
+    world.seams["read_record"] = reader
+    assert world.call("next")["ending"] == "reviewed" and world.records() == 1
+
+
+def test_a_refused_record_is_tried_again(tmp_path):
+    # axis: a writer's refusal is shown and the step kept, never passed over
+    world = World(tmp_path)
+    write = world.seams["write_record"]
+    world.seams["write_record"] = lambda *args, **kwargs: {"ok": False, "reason": "gh-failed", "detail": "d"}
+    out = world.run()
+    assert (out["action"], out["reason"], out["step"]) == ("record-refused", "gh-failed", "record"), out
+    world.seams["write_record"] = write
+    assert world.call("next")["ending"] == "reviewed" and world.records() == 1
+
+
+def test_an_unreadable_earlier_record_means_a_full_review(tmp_path):
+    # axis: a record that cannot be read counts as no record, so everything is read
+    world = World(tmp_path)
+    reader = world.seams["read_record"]
+    world.seams["read_record"] = lambda pr, repo: {"ok": False, "reason": "review-record-unreadable"}
+    out = world.start()
+    world.seams["read_record"] = reader
+    assert world.drive(out)["read"] == "full" and world.engine.keys() == ["look-A-1"]
+
+
+def test_an_abandoned_review_posts_its_findings_and_is_not_reviewed(tmp_path):
+    # axis: abandon; the findings lost, or an abandoned review reading reviewed
+    world = with_finding(tmp_path)
+    result = str(tmp_path / "result.json")
+    world.run("--result-file", result)
+    out = world.call("abandon", "--why", "the change is being replaced")
+    assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
+    record = world.record()
+    assert record["abandoned"] and [f["id"] for f in record["findings"]] == ["LA1-1"]
+    assert record["status"] == "not-reviewed" and json.loads(read(result))["action"] == "halt"
+    assert world.call("abandon", "--why", "again")["reason"] == "already-done"
+
+
+def test_tests_is_refused_outside_its_step_and_takes_no_result(tmp_path):
+    # axis: the caller cannot run tests out of turn or hand in a result
+    world = with_finding(tmp_path)
+    world.run()
+    refused = world.call("tests")
+    assert (refused["action"], refused["reason"]) == ("refused", "tests-not-asked"), refused
+    assert not world.tests_run
+    for extra in (["--result", "pass"], ["--command", "true"]):
+        with pytest.raises(SystemExit) as stop:
+            world.call("tests", *extra)
+        assert stop.value.code == 2
+
+
+def test_a_minor_security_problem_is_fixed_or_stays_a_problem(tmp_path):
+    # axis: security; a Minor security problem listed away instead of fixed
+    world = with_finding(tmp_path, finding(severity="Minor"))
+    world.engine.answers["check-1"] = kept(security="yes")
+    out = world.run()
+    assert out["action"] == "fix", out
+    assert left_open(world, out, severity="Minor")["ending"] == "reviewed, with these open problems"
+
+
+def test_a_small_problem_is_listed_and_not_sent_to_the_builder(tmp_path):
+    # axis: a Minor problem with no security mark is a leftover, never a turn or an open problem
+    world = with_finding(tmp_path, finding(severity="Minor"))
+    out = world.run()
+    assert (out["ending"], state_of(world)["turns"]) == ("reviewed", 0), out
+    assert world.record()["ending"]["leftovers"]
+
+
+def test_head_moved_between_calls_is_said_in_every_waiting_step(tmp_path):
+    # axis: HEAD moved; a step going on over a commit the review is not reading
+    for step, key in (("look", "look-A-1"), ("check", "check-1"), ("fixes", "fixes-1")):
+        world = with_finding(tmp_path / step)
+        engine = world.seams["dispatch"]
+        world.seams["dispatch"] = lambda key=key, engine=engine, **job: (
+            {"ok": False, "terminal": False} if "-%s-" % key in job["order_id"] else engine(**job))
+        out = world.start("--max-wait", "0")
+        if step == "fixes":
+            world.answer(out)
+            out = world.call("next", "--max-wait", "0")
+        assert (out["action"], out["step"]) == ("again", step), out
+        world.commit("a = 8\n")
+        assert world.call("next", "--max-wait", "0")["action"] == "moved", step
+    world = World(tmp_path / "tests")
+    out = world.start()
+    assert (out["action"], out["step"]) == ("run-tests", "tests") and "tests --session-dir" in out["command"], out
+    world.commit()
+    assert world.call("tests")["action"] == "moved" and world.call("next")["action"] == "moved"
+    assert not world.tests_run
+
+
+class Ci:
+    """A CI whose clock jumps on every reading, so no test sleeps."""
+    now = 0
+
+    def clock(self):
+        self.now += 600
+        return self.now
+
+    def sleep(self, seconds):
+        pass
+
+
+def test_a_ci_project_is_asked_to_push_and_then_waits_for_its_run(tmp_path):
+    # axis: the CI tests line; no push asked for, a CI project's command run here, or no answer read as passed
+    world = World(tmp_path, config={"ciWorkflow": "ci.yml", "reviewCiVerify": True})
+    seen = {"head": "0" * 40}
+    world.seams["ci"] = Ci()
+    world.seams["pull_request"] = lambda ctx: {"state": "OPEN", "mergeable": "UNKNOWN", "baseRefName": "main",
+                                               "headRefOid": seen["head"], "baseChangedAt": None}
+    assert world.run()["action"] == "push"
+    seen["head"] = world.head()
+    assert world.call("next", "--max-wait", "0")["action"] == "again"
+    out = world.call("next")
+    assert (out["action"], out["ending"], out["testsPassed"]) == ("done", "reviewed", False), out
+    assert "gave no result" in out["tests"] and not world.tests_run
+
+
+def test_max_wait_returns_again(tmp_path):
+    # axis: --max-wait; a call that waits on past its time
+    world = World(tmp_path)
+    ticks = iter(range(10000))
+    world.seams["clock"] = lambda: next(ticks)
+    world.seams["dispatch"] = lambda **job: {"ok": False, "terminal": False}
+    assert world.start("--max-wait", "3")["action"] == "again"
+
+
+def test_start_refusals(tmp_path):
+    # axis: a review that may not start says why, writes `halt` and reviews nothing
+    result = str(tmp_path / "result.json")
+    world = World(tmp_path / "w")
+    none = world.call("start", "--repo-root", world.root)
+    assert (none["action"], none["reason"]) == ("refused", "makers-unknown"), none
+    bad = world.start("--proof", str(tmp_path / "missing.json"), "--result-file", result)
+    assert bad["reason"] == "proof-unreadable" and json.loads(read(result))["action"] == "halt", bad
+    again = world.start()
+    assert again["reason"] == "already-started" and "`next`" in again["detail"], again
+    untested = World(tmp_path / "n", verify="none")
+    assert untested.start()["reason"] == "no-tests" and not untested.engine.calls
+    assert world.call("next")["reason"] == "proof-unreadable"
+
+
+def test_a_second_live_call_is_busy(tmp_path):
+    # axis: the lock; two calls working on one review
+    world = World(tmp_path)
+    os.makedirs(world.session)
+    with rls.locked(world.session):
+        assert world.call("next")["reason"] == "busy"
+
+
+def test_a_proven_copy_is_left_out_of_the_reviewers_patch(tmp_path):
+    # axis: the copy proof; a proven copy still in the patch the reviewers get
+    world = World(tmp_path, change={"copy.py": "c = 1\n"})
+    digest = __import__("hashlib").sha256(b"c = 1\n").hexdigest()
+    put(str(tmp_path), "proof.json", json.dumps({"schema": "copy-proof/1", "copies": [
+        {"file": "copy.py", "source": "elsewhere/copy.py", "sha256": digest}]}))
+    world.run("--proof", str(tmp_path / "proof.json"))
+    left = json.loads(read(world.engine.call("look-A-1")["leave_out_file"]))
+    assert left == {"schema": "leave-out/1", "files": ["copy.py"]}
+
+
+def test_the_record_names_every_seat_and_raw_answer(tmp_path):
+    # axis: the record; a planned look or check missing from its reviewers, or a raw answer not posted
+    world = with_finding(tmp_path)
+    world.fix(world.run())
+    record = world.record()
+    assert [(r["name"], r["ran"]) for r in record["reviewers"]] == [
+        ("look-A-1", "engine-record"), ("check-1", "engine-record"), ("fixes-1", "engine-record")]
+    assert [x["file"] for x in record["rawOutputs"]] == [
+        "answer-look-A-1.json", "answer-check-1.json", "answer-fixes-1.json"]
+    assert rr.cleared(record["status"]) and CALM["riskAreas"][0]["name"] not in str(record["ending"])

@@ -254,11 +254,12 @@ def test_hits_become_a_raised_finding_inside_and_one_line_outside():
     # axis: a search hit is lost, doubled, or raised outside the change
     problem = _checked(id="L1-1", places=["users.py:40"])
     spots = [("users.py", 12), ("users.py", 40), ("accounts.py", 5), ("accounts.py", 5),
-             ("b.py", 9), ("c.py", 7)]
+             ("a, b.md", 9), ("c.py", 7)]
     hits = {"hits": [{"file": f, "line": n, "what": "writes unlocked"} for f, n in spots]}
     out = answers.take_hits(problem, hits, ["users.py", "accounts.py"], 3)
     assert out["raised"] == [_finding(
         id="S3-1", title="Same mistake: unlocked write", file="accounts.py", line=5,
         proof="writes unlocked")]
-    assert out["outside"] == "unlocked write: b.py:9, c.py:7"
+    assert out["outside"] == {"kind": "unlocked write",
+                              "hits": [{"file": "a, b.md", "line": 9}, {"file": "c.py", "line": 7}]}
     assert answers.take_hits(problem, {"hits": []}, [], 3) == {"raised": [], "outside": None}

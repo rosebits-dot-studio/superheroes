@@ -111,6 +111,8 @@ def _asked(job):
     """The sum of everything a reviewer is asked."""
     asked = {name: job[name] for name in ("kind", "prompt", "commit", "diffBase", "named", "extra")}
     asked["seat"] = {name: job["seat"][name] for name in _SEAT}
+    if job.get("leaveOut"):
+        asked["leaveOut"] = job["leaveOut"]
     return session_contract.payload_sha256(asked)
 
 
@@ -150,7 +152,8 @@ def _send(session_dir, state, job, wait, dispatch, head, fresh=False):
         repo_root=job["repoRoot"], run_dir=run_dir, max_wait=wait, order_id=name,
         diff_base=job["diffBase"], expected_result_kind=job["kind"],
         named_commits=job["named"], extra_files=job["extra"],
-        timeout=RUN_TIMEOUT, retry_timeout=RUN_TIMEOUT)
+        timeout=RUN_TIMEOUT, retry_timeout=RUN_TIMEOUT,
+        **({"leave_out_file": job["leaveOut"]} if job.get("leaveOut") else {}))
 
 
 def _inner(result, outer, name):
