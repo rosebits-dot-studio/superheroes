@@ -658,9 +658,11 @@ is refused at configure/calibration time and cannot be saved — not an engine-s
 degrade and not a post-hoc result check.
 
 **Build-engine contract.** A builder may type the code itself. A helper order (the Workhorse charter,
-`agents/implementer.md`) dispatches through the supervised write runner on the calibrated
-implementation engine: `claude` runs the sandboxed Claude write channel, codex and cursor
-their own CLIs. The Claude write sandbox is offline by default, and a project may open four kinds of
+`agents/implementer.md`) takes the route `lib/native_engine.py route` answers
+(`skills/workhorse/reference/dispatch-mechanics.md` § The native implementer engine): `native` runs a
+subagent of the build session, only ever for a calibrated claude implementer, and every other order
+dispatches through the supervised write runner on the calibrated implementation engine, where
+`claude` runs the sandboxed Claude write channel, codex and cursor their own CLIs. The Claude write sandbox is offline by default, and a project may open four kinds of
 access (network domains, loopback ports, Unix sockets in the sandbox's temp dir, extra writable
 paths) through `sandboxAccess` in its calibration, set through configure; see
 `skills/workhorse/reference/dispatch-mechanics.md` § The claude write sandbox. The same implementer template is inlined verbatim (minus its frontmatter)

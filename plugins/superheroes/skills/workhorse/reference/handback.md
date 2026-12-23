@@ -309,13 +309,18 @@ A change that alters meaning gets reviewed again. Pure wording does not.
 | What changed since the last review | What it needs |
 |---|---|
 | Only hunks that change no meaning: wording that changes no claim and states no rule, or a move or rename with no behaviour change | no review; CI green on the new head |
-| A fix inside a surface already reviewed | a scoped pass by one reviewer on what changed since the last review (in the light lane, the seats `light-seats` returns with `--last-reviewed`) |
-| A new surface or behaviour, or anything that undoes an earlier review conclusion | the full review again |
+| Anything else | another review, with the scope the returning-review decider answers: `changed` reads only what changed since the last reviewed commit, `full` reads the whole change again |
 
 Product code, a test's assertions or inputs, configuration, CI, a hook, a rule that a session or a gate
 follows, and a claim the PR makes all change meaning. A hunk you cannot clearly call meaningless takes the
-second row or a higher one.
+second row.
 
+- **You never pick the scope yourself.** In the full lane, run `review-code` again: it asks the decider
+  and runs what it answers. In the light lane, save what
+  `python3 -B <plugin root>/lib/review_record.py read --pr <n>` prints to a file and ask the decider with
+  `python3 -B <plugin root>/lib/returning_review.py decide --repo-root <worktree> --base <pinned base> --earlier-record <that file> --head <head under review>`.
+  Then seat the reviewers with the whole `light-seats` command, `--last-reviewed` included
+  (`rubric/review-discipline.md` § Review lanes, The light lane's test seat, holds it).
 - A scoped review pass after handback writes its own review record on the head it reviewed. The new
   record relists every finding the earlier record listed, with its outcome, because the vet reads only
   the latest record.

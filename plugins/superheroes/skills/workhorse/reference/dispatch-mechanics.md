@@ -622,8 +622,14 @@ outside check and the vet read the same plan. If a finding changes the plan, edi
 own. If they are the same, pick a configured reviewer from another family. If none is live, use a
 fresh reviewer on the host model and disclose that the check was not independent. This allowance is
 for the plan check only. The review before handback has no such allowance: you never seat a maker's
-family there on your own. In a cloud session a lapsed or rejected reviewer pass parks instead, as
-`skills/workhorse/reference/cloud.md` § Review says.
+family there on your own.
+
+**In a cloud session, a reviewer pass that has lapsed or answers 401 parks the build here.** Never use
+a host reviewer in its place, for the plan check either. Nothing is built yet and there may be no PR,
+so the review park in `skills/workhorse/reference/cloud.md` § Review does not fit. Park on the issue
+(`skills/workhorse/reference/cloud.md` § Terminal comments): name the plan comment, say that the plan
+check did not run and why (lapsed or rejected), and say that the session that takes over starts at the
+plan check, before any code.
 
 The sanctioned channel is
 `dispatch-review --mode brief-check` — not a hand-rolled `codex exec`, which is permitted **only when
