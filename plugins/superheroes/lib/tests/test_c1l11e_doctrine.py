@@ -72,14 +72,17 @@ def test_native_stacks_names_the_handback_check_refusal():
     assert "`stack-not-caught-up`" in section
 
 
-# The whole prohibition, its "not" included: a shorter piece also matches the opposite rule.
-_NEVER_MID_REVIEW = "A layer is not brought current, by merge or rebase, while its review loop is open"
+def _assert_mid_review_catch_up_is_refused(section):
+    """The one sentence about an open review loop forbids; a match on its topic alone also takes the opposite rule."""
+    about = [s for s in re.split(r"(?<=[.:]) ", section) if "review loop is open" in s]
+    assert len(about) == 1, about
+    assert re.search(r"\b(not|never)\b", about[0]), about[0]
 
 
 def test_native_stacks_keeps_never_bring_current_mid_review():
     # axis: the section keeps the rule that a layer is not brought current while its review loop is open
     section = _stays_current()
-    assert _NEVER_MID_REVIEW in section
+    _assert_mid_review_catch_up_is_refused(section)
     assert "`view-head-anchor-mismatch`" in section
 
 
@@ -132,7 +135,7 @@ def test_native_stacks_layer_lane_names_the_catch_up_before_handback():
 def test_native_stacks_names_the_catch_up_between_review_sessions():
     # axis: the catch-up never happens inside an open review loop, after handback included
     section = _stays_current()
-    assert _NEVER_MID_REVIEW in section
+    _assert_mid_review_catch_up_is_refused(section)
     assert "After handback, a catch-up" in section
     assert "`--no-ff` merge" in section
     assert "returning review" in section

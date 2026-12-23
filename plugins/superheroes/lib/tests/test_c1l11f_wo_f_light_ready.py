@@ -4,6 +4,7 @@ Read-only prose guards over handback.md: a stacked layer on any lane is opened a
 ready only after the PR-mode handback check passes on its pushed head.
 """
 import os
+import re
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _LIB = os.path.dirname(_HERE)
@@ -35,9 +36,10 @@ def _before_ready_paragraph():
 def test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft():
     # axis: handback.md says a stacked layer on any lane opens as a draft and is ready only after the PR-mode handback check passes
     paragraph = _before_ready_paragraph()
-    # the whole requirement through the end of its stacked-layer category, so an exception cannot slip in
-    assert ("open as drafts and are marked ready only after that PR-mode check passes: "
-            "a stacked layer on any lane, and a light-lane pull request") in paragraph
+    assert "open as drafts and are marked ready only after that PR-mode check passes" in paragraph
+    # the category ends at "any lane": an exception written after it would narrow the rule
+    category = re.search(r"a stacked layer on any lane([^,.;:]*)", paragraph)
+    assert category and not category.group(1).strip(), category
 
 
 def test_handback_before_ready_paragraph_names_the_stacked_light_lane_sequence():

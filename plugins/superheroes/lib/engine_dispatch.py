@@ -6954,9 +6954,10 @@ def _open_write_run(run_dir_real, *, engine, argv, cwd, timeout, retry_timeout,
         prefix = order_part + ("\n" if order_part else "")
         if bite_proof_block:
             prefix = prefix + bite_proof_block + "\n\n"
-        content = (prefix + WRITE_DISPATCH_PROCESS_RULE + "\n\n" + command_refusals.ORDER_TEXT
-                   + "\n\n" + command_refusals.FILE_WRITE_RULE + "\n\n" + command_refusals.DELETE_RULE
-                   + "\n\n" + command_refusals.PLAIN_COMMAND_RULE + "\n\n" + contract)
+        # The process rule leads; the rest of the shared helper set follows it, each rule once.
+        limits = [rule for rule in command_refusals.HELPER_LIMITS if rule != WRITE_DISPATCH_PROCESS_RULE]
+        content = prefix + "\n\n".join(
+            [WRITE_DISPATCH_PROCESS_RULE, command_refusals.ORDER_TEXT] + limits + [contract])
         with open(dest_prompt, "w", encoding="utf-8") as dst:
             dst.write(content)
         staged_prompt_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()

@@ -400,6 +400,19 @@ harmless.
   (`skills/showrunner/reference/dispatch-preflight.md` § Where a build runs). The parked notice comes
   on top of them, never in place of them.
 
+**A plan-check park sits on the issue only.** A cloud build whose reviewer pass fails at the plan check
+parks before it has a PR (`skills/workhorse/reference/dispatch-mechanics.md` § Brief-check dispatch).
+The wave watch shows it as an ordinary park. The `cloud_parked.py` verbs read a PR, so `notice` and
+`send-back` never list it, and you carry it yourself:
+
+1. Read the park. It says that the plan check did not run, that the pass lapsed or was rejected, and
+   which head was pushed, if any. Record the lane's `park` outcome, and ask the owner to renew as above.
+2. Keep the issue on your list until the renewed pass is confirmed (`cloud_pass.py
+   record-confirmation`). Never message the parked session to go on: it still holds the old pass.
+3. Then start a fresh session. With no pushed head, launch the issue again with
+   `launcher.py launch --place cloud`. With one, adopt that branch (§ Adoption mechanics), so the work
+   is kept. Either way the new session starts at the plan check.
+
 **Checks after an account's first setup need no `/remote-env` pick.** A renewal or a new check on an
 account with a ready setup record names the record's environment, and `cloud_environment.py compare`
 matches it without reading the picker, which several accounts on one machine share, and refuses any

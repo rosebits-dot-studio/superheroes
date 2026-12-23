@@ -150,10 +150,15 @@ STOP_AND_DELETE_RULE = (
 )
 
 
+# The limits every implementer helper's prompt carries beside ``ORDER_TEXT``: the one list both write runners
+# and ``helper_rules`` render, so a rule added here reaches every route.
+HELPER_LIMITS = (FILE_WRITE_RULE, DELETE_RULE, STOP_AND_DELETE_RULE, PLAIN_COMMAND_RULE)
+
+
 def helper_rules():
-    """The rules a runner adds to a helper's prompt, for a brief to a helper no runner launches."""
+    """``ORDER_TEXT`` and ``HELPER_LIMITS``, for a brief to a helper no runner launches."""
     # axis: a helper launched outside a runner still gets the refusals entry shape and the stop and delete limits
-    return "\n\n".join([ORDER_TEXT, FILE_WRITE_RULE, DELETE_RULE, STOP_AND_DELETE_RULE, PLAIN_COMMAND_RULE])
+    return "\n\n".join((ORDER_TEXT,) + HELPER_LIMITS)
 
 
 def _blank(value):

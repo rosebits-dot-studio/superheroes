@@ -1627,8 +1627,13 @@ def test_stamp_instructions_name_the_body_marker_specifically():
             "%s names marker(s) %r; §10.7 says the PR-body marker is %r — a stamp instruction "
             "naming any other marker misdirects the stamp" % (label, sorted(found), body_marker)
         )
-    # The handback check refuses a body with two of them, so the skeleton carries exactly one.
-    assert _anchor_markers(_workhorse_pr_body_skeleton()).count(body_marker) == 1
+    # The handback check wants one standalone marker line and refuses none or two. The line is exact,
+    # with no trailing space, because the duplicate-marker test edits it by its exact text.
+    import vet_slot
+
+    skeleton = _workhorse_pr_body_skeleton()
+    assert len(vet_slot._find_live_standalone_markers(skeleton, body_marker)) == 1
+    assert skeleton.splitlines().count(body_marker) == 1
 
 
 def test_pr_body_skeleton_stamps_the_marker_and_seeds_the_advisor_reminder():

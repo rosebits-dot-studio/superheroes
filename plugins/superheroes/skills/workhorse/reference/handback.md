@@ -160,17 +160,18 @@ The build record holds, below the marker:
 - **In both lanes**, a dispatch provenance section: each helper, engine run and review seat with its
   engine and model, validated against the registry allowlist, so the advisor can vet what ran
   without your context. It also names the build session itself as a maker, with what it typed. If
-  you wrote work orders, record for each one whether it was a rework, and what each blocking review
-  finding on it is attributed to (order quality, implementer execution, or your own integration and
-  assembly): the vet counts both. The lint result is optional. Each dispatch row also carries a **refusals** column.
+  you wrote work orders, record for each one whether it was a rework. Then attribute every blocking
+  review finding in the build, on typed code too, with the vet receipt's own categories, external and
+  unknown included (`skills/showrunner/reference/vet-receipt.md`, **Accounting, with attribution**): the
+  vet counts both. The lint result is optional. Each dispatch row also carries a **refusals** column.
   It lists the refused or denied commands that dispatch reported, taken from the terminal result's
   `refusals` (a `dispatch-write` or native `close` result) or from an implementer's or seat's
   returned refusals list, and a route taken under either of the stop rule's exceptions is listed
   with its refusal. The column reads `none` when the dispatch reported none. A build where no
   dispatch reported any may write a single line, `Refusals: none`, in place of the column.
 - **In both lanes**, the reworks the third-rework tripwire counts, typed or dispatched: one line each
-  with the surface, the commit, and who did it, or `Reworks: none`. A fix `review-code` applied inside
-  its own rounds is not one (`rubric/review-discipline.md` § The third-rework tripwire).
+  with the surface, the commit, and who did it, or `Reworks: none`. Only a mechanical fix applied inside
+  `review-code`'s own rounds is left out (`rubric/review-discipline.md` § The third-rework tripwire).
 - **In both lanes**, the *Follow-ups for the advisor* section, the size tripwire row, and the
   disclosed degradations section, each described below.
 
@@ -324,8 +325,9 @@ second row.
   and runs what it answers. In the light lane, save what
   `python3 -B <plugin root>/lib/review_record.py read --pr <n>` prints to a file and ask the decider with
   `python3 -B <plugin root>/lib/returning_review.py decide --repo-root <worktree> --base <pinned base> --earlier-record <that file> --head <head under review>`.
-  Then seat the reviewers with the whole `light-seats` command, `--last-reviewed` included
-  (`rubric/review-discipline.md` § Review lanes, The light lane's test seat, holds it).
+  Then seat the reviewers with the whole `light-seats` command (`rubric/review-discipline.md` § Review
+  lanes, The light lane's test seat, holds it). Pass `--last-reviewed` with the decider's
+  `lastReviewed`, and leave the flag out when that is null.
 - A scoped review pass after handback writes its own review record on the head it reviewed. The new
   record relists every finding the earlier record listed, with its outcome, because the vet reads only
   the latest record.

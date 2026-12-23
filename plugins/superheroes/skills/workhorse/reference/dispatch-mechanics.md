@@ -625,11 +625,13 @@ for the plan check only. The review before handback has no such allowance: you n
 family there on your own.
 
 **In a cloud session, a reviewer pass that has lapsed or answers 401 parks the build here.** Never use
-a host reviewer in its place, for the plan check either. Nothing is built yet and there may be no PR,
-so the review park in `skills/workhorse/reference/cloud.md` § Review does not fit. Park on the issue
-(`skills/workhorse/reference/cloud.md` § Terminal comments): name the plan comment, say that the plan
-check did not run and why (lapsed or rejected), and say that the session that takes over starts at the
-plan check, before any code.
+a host reviewer in its place, for the plan check either. There may be no PR, so the review park in
+`skills/workhorse/reference/cloud.md` § Review does not fit. Push any code you already have, then park
+on the issue (`skills/workhorse/reference/cloud.md` § Terminal comments). Name the plan comment. Say
+that the plan check did not run and why (lapsed or rejected). Say what the session that takes over
+starts from: the base commit when nothing is built, or the pushed branch and head SHA when a build that
+moved up a lane already has code. It runs the plan check before it writes any more. The advisor's side is
+`skills/showrunner/reference/orchestration.md` § Lapsed-pass parks and the send-back.
 
 The sanctioned channel is
 `dispatch-review --mode brief-check` — not a hand-rolled `codex exec`, which is permitted **only when

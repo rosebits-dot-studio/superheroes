@@ -660,8 +660,9 @@ degrade and not a post-hoc result check.
 **Build-engine contract.** A builder may type the code itself. A helper order (the Workhorse charter,
 `agents/implementer.md`) takes the route `lib/native_engine.py route` answers
 (`skills/workhorse/reference/dispatch-mechanics.md` § The native implementer engine): `native` runs a
-subagent of the build session, only ever for a calibrated claude implementer, and every other order
-dispatches through the supervised write runner on the calibrated implementation engine, where
+subagent of the build session, only ever for a calibrated claude implementer. A plain implementer
+subagent outside a native run is allowed too, on the terms of `dispatch-mechanics.md` § Supervised write
+dispatch. An order that goes to an engine dispatches through the supervised write runner on the calibrated implementation engine, where
 `claude` runs the sandboxed Claude write channel, codex and cursor their own CLIs. The Claude write sandbox is offline by default, and a project may open four kinds of
 access (network domains, loopback ports, Unix sockets in the sandbox's temp dir, extra writable
 paths) through `sandboxAccess` in its calibration, set through configure; see

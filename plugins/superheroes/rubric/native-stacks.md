@@ -384,7 +384,10 @@ with `view-head-anchor-mismatch`, after the panel seats have already run. So bef
 starts on a layer, the builder **pushes the layer's branch and has its draft pull request open**,
 and confirms the remote head equals the local head. When local fix commits land after a review
 session ends, the builder **pushes them again before any fresh review session** on the layer.
-Pushing only at handback is the shape that fails. A light-lane layer's one independent reviewer is
+Pushing only at handback is the shape that fails. On a light-lane layer, seat the review with the whole
+`light-seats` command and give it the layer below as `--base-ref`
+([The light lane's test seat](review-discipline.md)); run bare, it reads against the default branch and
+counts the lower layer's changes too. A light-lane layer's one independent reviewer is
 not a `review-code` session; its draft stage is the one `skills/workhorse/reference/handback.md`
 gives a stacked light-lane layer for the handback check.
 

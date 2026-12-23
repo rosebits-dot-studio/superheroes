@@ -1,6 +1,7 @@
 """Heartbeat doc sync: docs name heartbeat identifiers where code and doc both need them."""
 import os
 import re
+import shlex
 from unittest import mock
 
 import heartbeat as hb
@@ -75,7 +76,7 @@ def _assert_stamp_recipe_runs(section):
     assert "<" not in filled, filled
     with mock.patch.object(hb, "_cli_stamp", return_value={"ok": True}) as stamp:
         try:
-            hb.main(filled.split())
+            hb.main(shlex.split(filled))
         except SystemExit as exc:
             raise AssertionError("the CLI refuses the documented command: %s" % filled) from exc
     args = stamp.call_args.args[0]

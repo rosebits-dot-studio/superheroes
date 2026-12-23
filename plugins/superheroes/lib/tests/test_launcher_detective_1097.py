@@ -17,6 +17,7 @@ import launch_doctrine as LD
 import launch_ledger as ll
 import wave_watch as ww
 from test_cloud_builder import ENV_ID, SHA
+from test_heartbeat_docs_drift import _assert_stamp_recipe_runs
 from test_launcher_cloud import (
     _cloud_repo,
     _fake_spawn as _fake_cloud_spawn,
@@ -326,7 +327,7 @@ def test_every_launchable_charter_carries_the_heartbeat_stamp_duty(name):
         assert "`%s`" % state in rows[0]
     with open(os.path.join(root, "rubric", "launch-doctrine.md"), encoding="utf-8") as fh:
         stamps = fh.read().split("\n## Heartbeat stamps\n", 1)[1].split("\n## ", 1)[0]
-    assert "lib/heartbeat.py stamp" in stamps
+    _assert_stamp_recipe_runs(stamps)
 
 
 @pytest.mark.parametrize("name", ["workhorse", "detective"])

@@ -528,11 +528,25 @@ def test_a_plain_helpers_brief_takes_its_rules_from_the_printed_set(capsys):
     assert CR.main(["command_refusals.py", "helper-rules"]) == 0
     out = capsys.readouterr().out
     # axis: the printed set holds the refusals entry shape and every rule a runner adds — see bite-proof record wo_2717_slim_builder
-    for rule in (CR.ORDER_TEXT, CR.FILE_WRITE_RULE, CR.DELETE_RULE, CR.STOP_AND_DELETE_RULE, CR.PLAIN_COMMAND_RULE):
+    assert set(CR.HELPER_LIMITS) == {
+        CR.FILE_WRITE_RULE, CR.DELETE_RULE, CR.STOP_AND_DELETE_RULE, CR.PLAIN_COMMAND_RULE}
+    for rule in (CR.ORDER_TEXT,) + CR.HELPER_LIMITS:
         assert rule in out
     assert CR.main(["command_refusals.py"]) == 2
     with open(os.path.join(_PLUGIN_ROOT, "skills", "workhorse", "reference", "dispatch-mechanics.md"), encoding="utf-8") as fh:
-        assert "lib/command_refusals.py helper-rules` in its brief" in " ".join(fh.read().split())
+        assert "lib/command_refusals.py helper-rules`" in " ".join(fh.read().split())
+
+
+@pytest.mark.parametrize("runner", ["engine_dispatch.py", "native_engine.py"])
+def test_a_runner_takes_its_helper_limits_from_the_shared_set(runner):
+    # axis: a rule added to one runner's own list would leave plain helpers without it — see bite-proof record wo_2717_slim_builder
+    with open(os.path.join(_PLUGIN_ROOT, "lib", runner), encoding="utf-8") as fh:
+        code = fh.read()
+    assert "command_refusals.HELPER_LIMITS" in code
+    # Every rule constant of the home, a later one included, reaches a runner through the set.
+    named = set(re.findall(r"command_refusals\.([A-Z_]+_RULE)\b", re.sub(r"(?m)^\s*#.*$", "", code)))
+    allowed = {"STOP_AND_DELETE_RULE"} if runner == "engine_dispatch.py" else set()  # the leading process rule
+    assert named <= allowed, named
 
 
 def test_every_delete_rule_carrier_carries_the_stop_and_delete_rule():

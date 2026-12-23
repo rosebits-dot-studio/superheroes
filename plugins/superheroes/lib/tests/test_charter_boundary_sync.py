@@ -65,11 +65,8 @@ import pytest
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PLUGIN_ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
 _HOME = "rubric/review-discipline.md"
-_SHOWRUNNER_BOUNDARY = (
-    "**The boundary:** Workhorse never merges, releases, bumps versions, wires the board, or "
-    "re-scopes silently; Showrunner never builds — except the **micro** lane, a named hard-line "
-    "edit defined in the showrunner charter.\n"
-)
+# The label's stem, so an indented or reworded second label is still found.
+_BOUNDARY_LABEL = "**The boundary"
 _BUILDER_HARD_LINE = (
     "**Never merge, release, bump a version, force-push, or push to `main`.**"
 )
@@ -477,16 +474,24 @@ def _check_copy_holder_clauses(table, read_text=None):
 
 
 def _check_boundary_lines(read_text=None):
-    """Each charter states its own boundary exactly once; zero or two copies both fail."""
+    """Each charter states its own boundary exactly once; zero or two copies both fail.
+
+    The showrunner's one labelled line keeps a "never" for each role and names the one lane it may build in."""
     if read_text is None:
         read_text = _read_plugin
-    for rel, needle in (
-        ("skills/showrunner/SKILL.md", _SHOWRUNNER_BOUNDARY),
-        ("skills/workhorse/SKILL.md", _BUILDER_HARD_LINE),
-    ):
-        count = read_text(rel).count(needle)
-        if count != 1:
-            raise AssertionError(f"{rel}: expected {needle!r} exactly once, found {count}")
+    rel = "skills/showrunner/SKILL.md"
+    labelled = [line for line in read_text(rel).splitlines() if line.lstrip().startswith(_BOUNDARY_LABEL)]
+    if len(labelled) != 1:
+        raise AssertionError(f"{rel}: expected one {_BOUNDARY_LABEL!r} line, found {len(labelled)}")
+    for role in ("Workhorse", "Showrunner"):
+        if not re.search(rf"\b{role} never\b", labelled[0]):
+            raise AssertionError(f"{rel}: the boundary line no longer limits {role}: {labelled[0]!r}")
+    if "**micro**" not in labelled[0]:
+        raise AssertionError(f"{rel}: the boundary line no longer names the micro lane: {labelled[0]!r}")
+    rel = "skills/workhorse/SKILL.md"
+    count = read_text(rel).count(_BUILDER_HARD_LINE)
+    if count != 1:
+        raise AssertionError(f"{rel}: expected {_BUILDER_HARD_LINE!r} exactly once, found {count}")
 
 
 def _precedence_line(skill):
@@ -529,6 +534,19 @@ def _check_diagnosis_fix_boundary(read_text=None):
 
 def test_each_charter_states_its_boundary_once():
     _check_boundary_lines()
+
+
+def test_negative_second_conflicting_boundary_line_raises():
+    # axis: the approved line does not hide a second labelled line, indented or not, that says the opposite
+    for indent in ("", " "):
+        def read_text(rel):
+            text = _read_plugin(rel)
+            if rel == "skills/showrunner/SKILL.md":
+                return text + "\n" + indent + "**The boundary:** Showrunner also builds full-lane changes.\n"
+            return text
+
+        with pytest.raises(AssertionError, match="found 2"):
+            _check_boundary_lines(read_text)
 
 
 def test_negative_builder_hard_line_removed_raises():
