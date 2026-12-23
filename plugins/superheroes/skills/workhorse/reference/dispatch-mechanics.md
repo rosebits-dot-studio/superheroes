@@ -721,6 +721,12 @@ foreign contract's rules at brief time would have cost minutes.
 
 ## Supervised write dispatch
 
+**Before a helper writes any code, be in the full lane.** A light build types its own code, so one that
+needs a helper moves up first (`rubric/review-discipline.md` § A build that moves up a lane). **Before
+`review-code` starts, name who wrote the code.** Put the model family of every helper or engine that
+wrote or fixed any of it in `MAKER_FAMILIES`, or a helper's own family can be seated to review its work
+(`skills/review-code/reference/setup.md` § Compose the panel seat map).
+
 To pick a route for a helper, run `native_engine.py route` first and follow what it names. A plain
 `superheroes:implementer` subagent started outside a native run is allowed. It has no fence, no
 declared-item check and no size count at the end, so give it its own worktree and check its diff

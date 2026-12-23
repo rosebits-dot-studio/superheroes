@@ -27,6 +27,21 @@ not listed in the table below is the same as the **full** lane.
 | Size (non-test lines — see below) | — | ~100–400 | ~100 or fewer |
 | Typical cost | 33–108 min | ~5 min | ~5 min |
 
+### A build that moves up a lane
+
+A light build moves to full when it hands any of the code to a helper, when a check in the app finds a
+bug, when its lane no longer fits, or when the builder decides to. At that point, before it writes or
+hands over any more code, the builder:
+
+1. declares the full lane, as a build that starts in it does (`lib/build_lane.py declare`), because the
+   review record reads the lane from that declaration;
+2. adds to the plan comment that the build moved up and why, and gets the outside check of the plan the
+   full lane owes;
+3. carries on in the full lane, and runs the full review before handback.
+
+The starting estimate stays as it was. A build that finds at review time that it never declared the
+full lane does steps 1 and 2 then, and says in the PR that they came late.
+
 ### The lane floor
 
 This section is the one home of the lane floor. Every other page points here and says only what its own reader does.

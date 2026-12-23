@@ -295,6 +295,22 @@ def test_a_session_that_typed_the_code_never_gets_a_reviewer_of_its_family(capsy
         assert all(e["source"] != SM.UNFILLED_SOURCE for e in receipt["seats"].values())
 
 
+def test_an_unused_implementation_engine_can_review_code_the_session_typed(capsys):
+    # axis: with the author read from the session's own engine, the configured engine's family fills every seat — see bite-proof record wo_2717_slim_builder
+    live = ("--live-vendors", "claude,codex", "--host-model", "claude-opus-5", "--pr-number", "2717")
+    receipt = _compose(capsys, *live, "--implementation-engine", "claude")
+    assert receipt["makerFamilies"] == ["anthropic"]
+    assert all(e["source"] != SM.UNFILLED_SOURCE for e in receipt["seats"].values())
+    assert _filled_families(receipt) == {"openai"}
+    # the recipe reads AUTHOR_ENGINE and falls back to the configured engine, the safe reading
+    setup = os.path.join(os.path.dirname(SM.__file__), "..", "skills", "review-code", "reference", "setup.md")
+    with open(setup, encoding="utf-8") as fh:
+        assert '--implementation-engine "${AUTHOR_ENGINE:-$IMPL_ENGINE}"' in fh.read()
+    # a helper that did write code still never reviews it
+    named = _compose(capsys, *live, "--implementation-engine", "claude", "--maker-family", "openai")
+    assert _filled_families(named) == set()
+
+
 def test_i2_codex_engine_on_a_codex_host_adds_no_second_maker(capsys):
     # axis: the host family joins the makers only when it differs from the author family
     receipt = _compose(capsys, "--live-vendors", "claude,codex", "--implementation-engine", "codex",

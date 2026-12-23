@@ -141,6 +141,9 @@ The build record holds, below the marker:
 
 - **In both lanes**, a link to the plan comment on the issue and, in the full lane, to the answers
   to the outside check; the review dispositions table; and the receipts.
+- **When the build moved up from light to full**, when it did and why, and that the full lane was
+  declared and its outside plan check done (`rubric/review-discipline.md` § A build that moves up a
+  lane).
 - **In both lanes**, bite-proof records for every detector the build added or changed, or the line
   `None — this build added or changed no detector` when there are none, plus disclosures.
 - **In both lanes, when the build started at a head another lane produced** (a resumption after a
