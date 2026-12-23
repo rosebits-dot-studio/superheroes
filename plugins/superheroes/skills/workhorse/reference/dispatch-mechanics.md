@@ -234,7 +234,7 @@ holding it, since a sibling can rebind it the moment yours exits, and a port que
 the **listener** also returns every client connected to it — so corroborate a port candidate against
 the run's own cwd or launch record before killing anything. **Zero verified candidates,
 or more than one, means you have no kill target** — stop there and say so rather than widening the
-match (charter §7).
+match (the charter's `## Limits that hold whatever the plan`).
 
 ## Mutation probes — own detached worktree
 
@@ -245,8 +245,8 @@ prohibition: a reader that sees the tree mid-probe grades a state that never shi
 — a seat reporting an inexplicable revert, or a file that disagrees with the diff — does not name its
 cause.
 
-**This composes with, and does not replace, the charter's two standing rules:** commit the landed
-implementer work before probing (charter §8), and neutralize/restore by **targeted, reversible
+**This composes with, and does not replace, two standing rules:** commit the landed
+work before probing, and neutralize/restore by **targeted, reversible
 edits through the host's edit action** — never `git checkout --`, `git restore`, `git reset`, or
 `git stash`. A separate worktree is **where** the probe runs, not licence to revert by discarding.
 
@@ -612,8 +612,28 @@ and `unrunnable`.
 
 ### Brief-check dispatch (`--mode brief-check`)
 
-The workhorse charter §5 names *who* reviews the brief; this subsection carries the standing lens the
-check always applies, and the mechanics for *how* it is dispatched. The sanctioned channel is
+The charter's `## Building` names *who* reviews the brief; this subsection carries the standing lens the
+check always applies, and the mechanics for *how* it is dispatched.
+
+**The brief is the plan comment on the issue.** The prompt carries its text word for word, so the
+outside check and the vet read the same plan. If a finding changes the plan, edit the comment.
+
+**Check the reviewer's family before you dispatch.** Compare the resolved reviewer's family with your
+own. If they are the same, pick a configured reviewer from another family and set `BRIEF_REVIEWER` to its
+engine (`claude`, `codex` or `cursor`) for the recipe below. If none is live, use a fresh reviewer on the host model and disclose that the check was not independent. This allowance is
+for the plan check only. The review before handback has no such allowance: you never seat a maker's
+family there on your own.
+
+**In a cloud session, a reviewer pass that has lapsed or answers 401 parks the build here.** Never use
+a host reviewer in its place, for the plan check either. There may be no PR, so the review park in
+`skills/workhorse/reference/cloud.md` § Review does not fit. Push any code you already have, then park
+on the issue (`skills/workhorse/reference/cloud.md` § Terminal comments). Name the plan comment. Say
+that the plan check did not run and why (lapsed or rejected). Say what the session that takes over
+starts from: the base commit when nothing is built, or the pushed branch and head SHA when a build that
+moved up a lane already has code. It runs the plan check before it writes any more. The advisor's side is
+`skills/showrunner/reference/orchestration.md` § Lapsed-pass parks and the send-back.
+
+The sanctioned channel is
 `dispatch-review --mode brief-check` — not a hand-rolled `codex exec`, which is permitted **only when
 the runner itself is unavailable** (disclosed degradation in the PR body, never the normal path). The
 sanctioned call is `engine_dispatch.py dispatch-review`, and a hand-rolled engine call must redirect
@@ -622,18 +642,18 @@ which carries the review seat rule, written as `auto-fix-loop.md` ("A hand-rolle
 
 ```bash
 ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
-# Resolve brief-check cell from dispatch calibration + registry matrix (model/effort)
+# Resolve brief-check cell from dispatch calibration + registry matrix (model/effort); $BRIEF_REVIEWER, when set, is the
+# engine the family check picked in place of the calibrated one, for the launch and every continuation
 read -r BRIEF_ENGINE BRIEF_ENGINE_MODEL BRIEF_EFFORT <<<"$(python3 -B -c "
 import sys
 sys.path.insert(0, sys.argv[1] + '/lib')
 import model_registry as mr
 import preflight_probe as pp
-row = next(r for r in pp.dispatch_calibration() if r.get('role') == 'brief-check')
-cell = mr.matrix_config('brief-check', row['engine'])
-model, effort = cell
+engine = sys.argv[2] or next(r for r in pp.dispatch_calibration() if r.get('role') == 'brief-check')['engine']
+model, effort = mr.matrix_config('brief-check', engine)
 effort_s = '' if effort is None else effort
-print(row['engine'], model, effort_s)
-" "$ROOT_DIR")"
+print(engine, model, effort_s)
+" "$ROOT_DIR" "${BRIEF_REVIEWER:-}")"
 if [ -z "${BRIEF_EFFORT}" ]; then BRIEF_EFFORT_JSON=null; else BRIEF_EFFORT_JSON="\"$BRIEF_EFFORT\""; fi
 BRIEF_SEAT='{"vendor":"'"$BRIEF_ENGINE"'","model":"'"$BRIEF_ENGINE_MODEL"'","effort":'"$BRIEF_EFFORT_JSON"',"role":"brief-check"}'
 # $BRIEF_PATH is reviewer instructions + the brief — it is fed verbatim as the whole prompt, so
@@ -708,6 +728,25 @@ panel. The same class returns whenever a hand-rolled schema meets a vendor's rul
 foreign contract's rules at brief time would have cost minutes.
 
 ## Supervised write dispatch
+
+**Before a helper writes any code, be in the full lane.** A light build types its own code, so one that
+needs a helper moves up first (`rubric/review-discipline.md` § A build that moves up a lane). **Before
+`review-code` starts, name who wrote the code.** Put the model family of every helper or engine that
+wrote or fixed any of it in `MAKER_FAMILIES`, or a helper's own family can be seated to review its work
+(`skills/review-code/reference/setup.md` § Compose the panel seat map). A commit that carries a helper's
+code ends with a `Maker-Family: <family>` trailer, so a session that takes over the branch can fill it with
+`git log --format='%(trailers:key=Maker-Family,valueonly)' <base>..HEAD`.
+
+To pick a route for a helper, run `native_engine.py route` first and follow what it names. A plain
+`superheroes:implementer` subagent started outside a native run is allowed. It has no fence, no
+declared-item check and no size count at the end, so give it its own worktree and check its diff
+yourself. It also gets none of the rules a runner adds to a prompt, so put the output of
+`python3 -B <plugin root>/lib/command_refusals.py helper-rules` in its brief, word for word: the
+refused-command rule with the refusals list it must return, and the stop, delete, file-write and
+plain-command rules. A brief cannot widen what the route allows. A native run
+bans installs and network in its own rules. A supervised claude run is held by its write sandbox,
+which closes the network but can install from the local package cache; only the project's
+`sandboxAccess` calibration opens hosts to it (§ The claude write sandbox).
 
 The sanctioned way to dispatch an implementer order, on every engine `native_engine.py route` names except `native`, `claude` included, is the supervised runner; `native` follows § The native implementer engine. For
 the full CLI argument surface, read `skills/workhorse/reference/dispatch-entry.md`.
@@ -891,7 +930,7 @@ A date suffix on a served id does not matter. The check only reports. It changes
 
 A cloud session on Linux cannot serve `localSockets` in the sandbox, so an implementer order for a project whose calibration turns it on runs as a native `superheroes:implementer` subagent, bounded by the platform's auto mode and the plugin's fence, not a sandbox. `route` resolves it (cloud, Linux and `localSockets` on; `native` is never a hand-set calibration value). `E="$ROOT_DIR/lib/native_engine.py"`; every verb prints one JSON object. `$IMPL_SEAT` comes from the seat resolution at the top of § Supervised write dispatch; run it in the same shell first, because `open` refuses `seat-empty` on an unset seat.
 
-1. **Open.** Snapshot the build head first, per order: `ORDER_BASE_SHA=$(git -C "$BUILD_WORKTREE" rev-parse HEAD)`, so a later order sees earlier orders' commits (the original build base stays the size-accounting base). `python3 -B "$E" open --run-dir "$RUN_DIR" --order-path "$ORDER_PROMPT" --cwd "$BUILD_WORKTREE" --base-sha "$ORDER_BASE_SHA" --deadline-seconds N [--expect-item <path>]... [--items-base-sha <sha>] --seat "$IMPL_SEAT"`. The seat must be vendor `claude`. It refuses, with nothing journaled, `native-engine-not-routed`, `run-dir-not-empty`, `base-sha-invalid`, `items-base-sha-invalid`, `items-base-sha-not-ancestor`, `deadline-invalid` (N outside 60 to 7200), `expect-item-invalid` (an absolute path or `..`), or the model gate's own refusal. It journals one `run-opened` record: `engine: "native"`, `bounds`, `baseSha`, `expectedItems`, `deadlineAt`, `resolvedSeat`, `expectedServedModel`, and `effectiveEffort: null` with an `effortNote`, because the host's subagent dispatch takes no effort and the subagent runs at its default. `expectedServedModel` is a record of what the registry expected. Close does not compare it. It writes no `claudeWriteSandbox` key. It writes `agent-prompt.md` (the native preamble, then the order verbatim) and prints `agent`: the agent type, `model`, `isolation`, `run_in_background`, `promptPath` and `launchPrompt` (a short sentence that points the subagent at `promptPath`).
+1. **Open.** Snapshot the build head first, per order: `ORDER_BASE_SHA=$(git -C "$BUILD_WORKTREE" rev-parse HEAD)`, so a later order sees earlier orders' commits (the original build base stays the size-accounting base). `python3 -B "$E" open --run-dir "$RUN_DIR" --order-path "$ORDER_PROMPT" --cwd "$BUILD_WORKTREE" --base-sha "$ORDER_BASE_SHA" --deadline-seconds N [--expect-item <path>]... [--items-base-sha <sha>] --seat "$IMPL_SEAT"`. The seat must be vendor `claude`. It refuses, with nothing journaled, `native-engine-not-routed`, `run-dir-not-empty`, `base-sha-invalid`, `items-base-sha-invalid`, `items-base-sha-not-ancestor`, `deadline-invalid` (N outside 60 to 7200), `expect-item-invalid` (an absolute path or `..`), or the model gate's own refusal. It journals one `run-opened` record: `engine: "native"`, `bounds`, `baseSha`, `expectedItems`, `deadlineAt`, `resolvedSeat`, `expectedServedModel`, and `effectiveEffort: null` with an `effortNote`, because the host's subagent dispatch takes no effort and the subagent runs at its default. `expectedServedModel` is a record of what the registry expected. Close does not compare it. It writes no `claudeWriteSandbox` key. It writes `agent-prompt.md` (the native preamble, then the order verbatim) and prints `agent`: the agent type, `model`, `isolation`, `run_in_background`, `promptPath` and `launchPrompt` (a short message that points the subagent at `promptPath` and carries the enroll command and the result path).
 2. **Launch.** Dispatch the printed agent as a background subagent with exactly the printed agent type, `model`, worktree isolation and background flag, and `launchPrompt` as the subagent's prompt. This is the standard path: the order is never re-emitted inline. Change none of them.
 3. **Enroll.** The preamble's first instruction runs `native_engine.py enroll --run-dir <D>` as the subagent's first Bash command, and to stop and report if it fails. The isolated worktree branches from the default remote branch, not the order's base, so `enroll` checks it out detached at `baseSha`. It refuses `native-run-not-open`, `native-deadline`, `native-worktree-dirty`, `native-worktree-not-isolated` (not a linked worktree, or the build worktree itself) or `native-base-checkout-failed`. Once the base is checked out, it links the build worktree's installed dependency folders (`dependency_links.DEPENDENCY_DIRS`, today `node_modules`) into the isolated tree through `dependency_links._link_dependencies` in `lib/dependency_links.py`, with that helper's guard, so `npx --no-install <bin>` and `npm run <script>` work there. It reports `dependencies`: `linked` lists exactly the links that exist, and `note` is `dependency-link-unsafe` or `dependency-link-failed` when the helper declined or failed, `already-present` when every installed folder is already in the tree (the base tracks it), or `none-installed` when the build worktree has none; there is no `note` when a link was made cleanly. An unsafe or failed link never refuses enroll. It writes nothing to the journal; the hook (below) records the binding, `native-enrolled`, from the subagent's `agent_id` and worktree.
 4. **Wait.** `wait --run-dir "$RUN_DIR" --max-wait S` (S at most 540) polls until `result.json` exists, `deadlineAt` passes or S elapses, and prints `resultPresent`, `deadlinePassed` and `secondsLeft`. Re-invoke while neither is true. It never blocks past `deadlineAt` plus 5 seconds.
@@ -1038,9 +1077,8 @@ is present and that its tests exist and run — before you re-order; the forfeit
 decision rule:
 
 - **What the tree inspection establishes.** Before dispatching, the build worktree must be **clean** —
-  `git status --porcelain` empty, with landed work already committed. This reference makes that
-  baseline explicit and strengthens it; related charter obligations are §6 (commit before the next
-  order against a worktree) and §8 (commit before a mutation probe). Capture the baseline with the
+  `git status --porcelain` empty, with landed work already committed. Commit before the next
+  order against a worktree, and before a mutation probe. Capture the baseline with the
   probe in § Check-runner — a plain shell task: `git rev-parse HEAD`, that empty `git status --porcelain`, and
   `git reflog --date=iso HEAD | wc -l`, each run as `git -C <build worktree> …` when the session's
   own folder is not the build worktree (a cloud build). If the
@@ -1057,8 +1095,8 @@ decision rule:
 - **What it does not establish.** A delta on every named target proves each was **touched**, not that
   the order was **finished** — a partial edit to every target passes it. **Completeness and correctness
   are established only by the orchestrator's own verification against the order's acceptance items**,
-  plus standing in for the three evidence channels the forfeit destroyed: the **per-edge fail-closed
-  dispositions** (validity rule 2), the **order-validity findings** the implementer would have raised,
+  plus standing in for the three things the forfeit destroyed: how each **fail-closed edge** your
+  order listed was handled, what the implementer **assumed, could not run, or left undone**,
   and any **test change** (was it order-authorized, and does it match the named assertion?). Gate-green
   does not re-derive any of the three. **All three are the orchestrator's to reconstruct**, not just the
   fail-closed edges.
@@ -1087,9 +1125,9 @@ decision rule:
   Re-dispatching without looking re-does correct work and re-runs the very report that forfeited.
 
 Author orders so the forfeit does not fire: keep in-dispatch verification targeted and returns short
-and structured. The implementer template `agents/implementer.md` states this to the implementer
-directly, so an order that additionally demands a full-suite run, a pasted diff, or a long verbatim
-report is **overriding the template against its own purpose**.
+and structured. The helper agent `agents/implementer.md` tells the implementer to run the covering
+tests, not the whole suite, and not to paste the diff, so an order that demands a full-suite run or a
+pasted diff **works against it**.
 
 An external engine's shell availability is set **outside your build** — **never assume the
 implementer can run anything**; the engine CLI consults its own permission surface, not your order. It is

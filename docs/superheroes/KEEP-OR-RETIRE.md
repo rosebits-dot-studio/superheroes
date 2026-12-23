@@ -2265,9 +2265,8 @@ entry may later split when a pass needs a finer reading; "fewer and coarser" is 
 - **Component.** Not a census row. `lib/order_lint.py check` (the deterministic half) and the
   read-only `order-linter` agent (`plugins/superheroes/agents/order-linter.md`) at the `mechanical`-role
   Haiku cell, prompted by `rubric/orders/order-lint-semantic.md` (the semantic half),
-  run by the workhorse before every implementer and review-fix dispatch and by the round driver at
-  every fixer-order emission. Cost: one sub-second CLI run plus one sub-minute Haiku dispatch per
-  order.
+  optional for a builder who writes a long order. Cost: one sub-second CLI run plus one sub-minute
+  Haiku dispatch per linted order.
 - **Start date.** 2026-09-19.
 - **Condition.** Catch-based, non-default window: **ten consecutive full lanes with zero
   order-quality reworks** (a rework is one the build record's dispatch-provenance table attributes to
@@ -2353,7 +2352,7 @@ entry may later split when a pass needs a finer reading; "fewer and coarser" is 
   `lib/round_driver.py` and
   `lib/payload_contracts.py` (through `NOT_RUN_REASONS`), `rubric/review-discipline.md`,
   `skills/review-code/reference/auto-fix-loop.md`, `skills/review-code/reference/round-driver.md`,
-  `skills/workhorse/SKILL.md`, `skills/workhorse/reference/dispatch-mechanics.md`, and
+  `skills/workhorse/reference/dispatch-mechanics.md`, and
   `TRANSITION.md`. Cost: every outcome consumer keeps a branch for a reason no run mints.
 - **Start date.** 2026-09-26.
 - **Condition.** Usage-based, 60 days: whether any stored run result or journal, or any persisted

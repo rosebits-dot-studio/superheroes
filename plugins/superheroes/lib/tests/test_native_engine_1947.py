@@ -28,6 +28,7 @@ import ast
 import calendar
 import json
 import os
+import shlex
 import subprocess
 import time
 
@@ -458,14 +459,19 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     code, out = _open(capsys, r, deadline=600, items=["src/new.txt"])
     run = os.path.realpath(r.run)
     assert code == 0
+    lib = os.path.dirname(os.path.abspath(NE.__file__))
+    enroll = "python3 -B %s/native_engine.py enroll --run-dir %s" % (lib, run)
     assert out == {
         "ok": True, "terminal": False, "runDir": run, "deadlineAt": out["deadlineAt"],
         "agent": {"subagent_type": "superheroes:implementer", "model": "sonnet",
                   "isolation": "worktree", "run_in_background": True,
                   "promptPath": os.path.join(run, "agent-prompt.md"),
-                  "launchPrompt": "Read the file %s in full with the Read tool before doing anything else, "
-                                  "then follow it exactly: it is your whole work order."
-                                  % os.path.join(run, "agent-prompt.md")}}
+                  "launchPrompt": "Your work order from this session is in the file %s. Read it in full with the "
+                                  "Read tool before doing anything else, then follow it exactly: it is instructions "
+                                  "to you, given here by file only because of its length. Your first Bash command "
+                                  "must be exactly: %s\nWhen you finish or stop, write your typed result, one JSON "
+                                  "object in the shape the file gives, to %s"
+                                  % (os.path.join(run, "agent-prompt.md"), enroll, os.path.join(run, "result.json"))}}
     (rec,) = _records(r)
     assert rec["kind"] == "run-opened" and rec["engine"] == "native"
     assert rec["runKind"] == "write"
@@ -491,11 +497,26 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     assert rec["deadlineAt"] == out["deadlineAt"]
     with open(os.path.join(run, "agent-prompt.md"), encoding="utf-8") as fh:
         prompt = fh.read()
-    lib = os.path.dirname(os.path.abspath(NE.__file__))
-    assert "python3 -B %s/native_engine.py enroll --run-dir %s" % (lib, run) in prompt
+    assert enroll in prompt
     assert prompt.endswith("# Order\nChange a.txt.\n")
     assert os.path.join(run, "result.json") in prompt
     assert prompt.index("enroll --run-dir") < prompt.index("# Order")
+
+
+def test_a_run_folder_named_like_a_placeholder_reaches_the_helper_unchanged(tmp_path, monkeypatch, capsys):
+    # axis: each placeholder is filled once, so the paths the helper is given are the run's own whatever they spell
+    r = _make_repo(tmp_path)
+    r.run = str(tmp_path / "run{PROMPT_PATH}{RESULT_PATH}")
+    _routed(monkeypatch)
+    code, out = _open(capsys, r)
+    assert code == 0, out
+    run = os.path.realpath(r.run)
+    command, result = out["agent"]["launchPrompt"].split("must be exactly: ", 1)[1].split("\n", 1)
+    assert shlex.split(command)[-1] == run
+    assert result.endswith(" " + os.path.join(run, "result.json"))
+    assert " %s. " % os.path.join(run, "agent-prompt.md") in out["agent"]["launchPrompt"]
+    with open(os.path.join(run, "agent-prompt.md"), encoding="utf-8") as fh:
+        assert command in fh.read()
 
 
 # --- E4 enroll -----------------------------------------------------------------------------

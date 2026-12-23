@@ -18,7 +18,6 @@ import bite_proof_format as BPF
 
 _RUBRIC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                        "rubric", "bite-proof.md")
-_TEMPLATE = os.path.join(os.path.dirname(_RUBRIC), "..", "agents", "implementer.md")
 
 
 def _rubric():
@@ -39,12 +38,6 @@ def _shapes(text):
     section = text.split("\n## When the proof cannot be produced\n", 1)[1].split("\n## ", 1)[0]
     paragraphs = [p.strip() for p in section.split("\n\n")]
     return [p for p in paragraphs if re.match(r"\*\*[A-Z][^*]+\.\*\*", p)]
-
-
-def _template_body():
-    with open(_TEMPLATE, encoding="utf-8") as fh:
-        raw = fh.read()
-    return raw[raw.find("\n---\n", 4) + 5:].strip()
 
 
 def test_drift_every_record_field_appears_verbatim():
@@ -93,13 +86,18 @@ def test_asks_on_either_spelling_and_not_otherwise():
             "**The bite-proof record for every detector your order adds or changes**")
 
 
-def test_template_copy_alone_never_asks():
-    # axis: mapping — the template names bite-proofs on every order; only authored text asks
-    body = _template_body()
-    assert "bite-proof" in body
+def test_template_copy_alone_never_asks(tmp_path, monkeypatch):
+    # axis: mapping — a template that names bite-proofs is masked out; only authored text asks
+    body = "# Controlled template\n\nReturn a bite-proof record for every detector."
+    template = tmp_path / "implementer.md"
+    template.write_text("---\nname: implementer\n---\n\n" + body + "\n", encoding="utf-8")
+    monkeypatch.setattr(BPF.order_lint, "_TEMPLATE_PATH", str(template))
     assert BPF.block_for("# Order\nChange a.txt.\n\n" + body + "\n") == ("", None)
-    text, _ = BPF.block_for("# Order\nAdd a guard; return its bite-proof.\n\n" + body + "\n")
+    authored = "# Order\nAdd a guard; return its bite-proof.\n\n" + body + "\n"
+    text, _ = BPF.block_for(authored)
     assert text.startswith("## Bite-proof record format")
+    assert BPF.block_for(authored, path=str(tmp_path / "absent.md")) == (
+        None, "bite-proof-format-unreadable")
 
 
 def test_unreadable_rubric_refuses_an_order_that_asks(tmp_path):

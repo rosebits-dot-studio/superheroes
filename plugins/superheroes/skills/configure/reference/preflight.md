@@ -11,8 +11,8 @@
 
 # configure — preflight (the v2 run preflight)
 
-This is the checklist the **workhorse** charter points to for its §3
-preflight step (#472). It runs once, **at session start, while the owner is still present** —
+This is the checklist the **workhorse** charter points to in its `## Starting`
+section (#472). It runs once, **at session start, while the owner is still present** —
 before the session goes autonomous. Follow it top to bottom; every check below ends in
 **pass**, **fail**, or **N/A with the reason** — a check is never silently skipped.
 
@@ -162,9 +162,8 @@ model tiers **readable**, and are the chosen external engines actually **ready**
 external engines (Codex, Cursor), run `$ROOT_DIR/lib/engine_detect.py` — it reports installed /
 authenticated / ready per engine without spending a real dispatch.
 
-The **effective engine + model for every v2 dispatch role** is the dispatch-calibration readout —
-compute it once and carry it forward into two places: the build brief, and the PR's provenance
-section, so anyone reading the PR later can see exactly what ran without re-deriving it:
+The **configured engine + model for every v2 dispatch role** is the dispatch-calibration readout.
+It says what each role would run on, not what ran. Compute it once at preflight:
 
 ```bash
 ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
@@ -176,10 +175,13 @@ print(json.dumps(preflight_probe.dispatch_calibration(cwd='.'), indent=2))
 ```
 
 This prints one row per role — `implementer`, `brief-check`, `review-code`, `pilot` — each with
-the resolved `engine` and `model`. Fold it, verbatim or summarized, into the brief and the PR.
+the resolved `engine` and `model`, whether or not the build ever uses that role. If you put it in the
+PR, label it as configuration. The dispatch provenance section is filled from the runs themselves and
+names the build session for the code it typed
+(`skills/workhorse/reference/handback.md` § The build record).
 When the readout is a single `role: "*"` marker row carrying `readError`, carry the **refusal
 reason** (the vocabulary token before the colon, e.g. `core-md-unreadable`) and a **workspace-relative
-or redacted** path into the brief and the PR — not the raw absolute `readError` string (it embeds local
+or redacted** path into the PR — not the raw absolute `readError` string (it embeds local
 paths and git stderr). Never substitute defaulted engine/model rows, because the preferences were
 never read.
 
@@ -193,7 +195,7 @@ installed). Distinguish three cases for `crossVendorEngines` in the same output:
 default), and **defaulted** (preferences were not read — `configRead.reason` is non-null — and the
 probe derived engines without that read). Only the third case may be reported as defaulted, because
 only that case means the preferences were never read; recording an explicitly selected engine as a
-default misreports what actually ran. **Never fold a raw read-error line into the brief or the PR,
+default misreports what actually ran. **Never fold a raw read-error line into the PR,
 from any field of these payloads** — carry the **reason token** and a **workspace-relative or
 redacted** path instead. That obligation covers the `configRead` object, the dispatch-calibration
 marker row, and any `compose-liveness` note whose `reason` is the raw read-error line (the probe

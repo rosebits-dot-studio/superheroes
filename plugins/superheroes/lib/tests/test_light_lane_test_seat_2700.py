@@ -357,11 +357,41 @@ def test_an_empty_change_seats_only_the_one_reviewer(tmp_path, capsys):
     assert out["pathsUnreadable"] is None
 
 
-def test_a_missing_required_flag_is_a_usage_error_with_nothing_on_stdout(capsys):
-    with pytest.raises(SystemExit) as caught:
-        SM.main(["x", "light-seats", "--repo-root", ".", "--base-ref", "main"])
-    assert caught.value.code == 2
-    assert capsys.readouterr().out == ""
+def _bare(capsys, monkeypatch, repo, *flags):
+    """`light-seats` as the builder charter writes it, run from the checkout."""
+    monkeypatch.chdir(repo)
+    assert SM.main(["x", "light-seats", *flags]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_the_bare_command_reads_the_checkout_against_the_remote_default_branch(tmp_path, capsys, monkeypatch):
+    # axis: with no revision given, the branch's own change is read, and the output says what was read
+    repo, base = _repo(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", base)
+    _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _write(repo, "src/app", "x\n")
+    code_only = _commit(repo, "code")
+    out = _bare(capsys, monkeypatch, repo)
+    assert out["seats"] == [REVIEWER]
+    assert (out["base"], out["head"], out["derived"]) == (base, code_only, ["--base-ref", "--head-sha"])
+    _write(repo, "tests/test_app", "t\n")
+    _commit(repo, "test")
+    assert _bare(capsys, monkeypatch, repo)["seats"] == [REVIEWER, TEST_SEAT]
+    # a revision the caller names is the one read
+    named = _bare(capsys, monkeypatch, repo, "--head-sha", code_only)
+    assert (named["seats"], named["derived"]) == ([REVIEWER], ["--base-ref"])
+
+
+def test_a_bare_command_that_cannot_find_the_change_seats_the_test_reviewer(tmp_path, capsys, monkeypatch):
+    # axis: (a) no remote default branch and (b) an empty derived change both seat test-role — see bite-proof record wo_2717_slim_builder
+    repo, base = _repo(tmp_path)
+    no_remote = _bare(capsys, monkeypatch, repo)
+    assert no_remote["seats"] == [REVIEWER, TEST_SEAT]
+    assert "--base-ref" in no_remote["pathsUnreadable"]
+    _git(repo, "update-ref", "refs/remotes/origin/HEAD", base)
+    empty = _bare(capsys, monkeypatch, repo)
+    assert empty["seats"] == [REVIEWER, TEST_SEAT]
+    assert "empty" in empty["pathsUnreadable"]
 
 
 def test_a_git_that_cannot_run_seats_the_test_reviewer(tmp_path, capsys, monkeypatch):

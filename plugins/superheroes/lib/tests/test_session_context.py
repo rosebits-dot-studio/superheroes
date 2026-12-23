@@ -475,6 +475,13 @@ def test_compact_workhorse_transcript_injects_charter_recovery(tmp_path, monkeyp
     _write_transcript(path, [_user_charter("workhorse")])
     out = sc.assemble(str(tmp_path), str(path), _PLUGIN_ROOT, "claude", source="compact")
     assert "### Charter recovery" in out
+    # axis: the path the recovery text names opens as the shipped builder charter — checked before
+    # the path spelling below, so a wrong charter goes red on what the file is
+    named = re.search(r"SKILL\.md from disk before acting:\n\n(.+)\n", out).group(1)
+    with open(named, encoding="utf-8") as fh:
+        charter = fh.read().splitlines()
+    assert "name: workhorse" in charter
+    assert "## Done means" in charter
     assert _workhorse_skill_path() in out
     assert "workhorse" in out
 

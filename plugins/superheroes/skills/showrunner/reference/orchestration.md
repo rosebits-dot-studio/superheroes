@@ -400,6 +400,27 @@ harmless.
   (`skills/showrunner/reference/dispatch-preflight.md` § Where a build runs). The parked notice comes
   on top of them, never in place of them.
 
+**A plan-check park sits on the issue only.** A cloud build whose reviewer pass fails at the plan check
+parks before it has a PR (`skills/workhorse/reference/dispatch-mechanics.md` § Brief-check dispatch).
+The wave watch shows it as an ordinary park. The `cloud_parked.py` verbs read a PR, so `notice` and
+`send-back` never list it, and you carry it yourself:
+
+1. Read the park. It says that the plan check did not run, that the pass lapsed or was rejected, and
+   which head was pushed, if any. Record the lane's `park` outcome, and ask the owner to renew as above.
+2. Keep the issue on your list until the renewed pass is confirmed (`cloud_pass.py
+   record-confirmation`). Never message the parked session to go on: it still holds the old pass.
+3. Stand the parked session down before anything new starts, because it stays live while parked. Post
+   the `comment` of `cloud_builder.py superseded-notice --launch-id <the lane>` on the issue, have the
+   cloud helper archive the session (§ Acting on the builders' account), then run
+   `cloud_recover.py assess`. Nothing launches until it reads `stopped`.
+4. Then run `cloud_recover.py successor`, with `--never-pushed <what you checked>` when no head was
+   pushed. Check that its `adoptsBranch` and `adoptsHead` are the ones the park named, both absent when
+   nothing was pushed, and write in the issue's STATE line that the plan check is still owed. Then launch
+   its premise with `launcher.py launch --place cloud --cloud-sessions-file <file>`. When the premise
+   carries `adoptsBranch`, the file is one JSON array of the cloud helper's `get_session` reads, one for
+   every earlier cloud session on the issue, step 3's included (§ Adoption mechanics, step 4); with no
+   head pushed, leave the flag out. The lane's recorded `park` stands.
+
 **Checks after an account's first setup need no `/remote-env` pick.** A renewal or a new check on an
 account with a ready setup record names the record's environment, and `cloud_environment.py compare`
 matches it without reading the picker, which several accounts on one machine share, and refuses any

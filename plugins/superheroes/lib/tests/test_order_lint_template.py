@@ -64,11 +64,23 @@ def _cli(order_text, repo, tmp_path):
     return run.returncode, json.loads(run.stdout)
 
 
-def test_shipped_template_carries_the_example_triggers():
-    # axis: fixture precondition — without the mask, the verbatim template alone refuses
-    body = _shipped_body()
-    assert "{{NAME}}" in body
-    assert "services/__tests__/items.test.ts" in body
+_CONTROLLED_PATH = "services/__tests__/items.test.ts"
+# A controlled template whose own text refuses unless it is masked.
+_CONTROLLED_BODY = (
+    "# Controlled template\n\n"
+    "Fill {{NAME}} before use.\n\n"
+    "For example, run `" + _CONTROLLED_PATH + "`.\n\n"
+    "## Second section\n\n"
+    "Report what happened."
+)
+
+
+@pytest.fixture
+def controlled_template(tmp_path, monkeypatch):
+    path = tmp_path / "controlled-implementer.md"
+    path.write_text("---\nname: implementer\n---\n\n" + _CONTROLLED_BODY + "\n", encoding="utf-8")
+    monkeypatch.setattr(OL, "_TEMPLATE_PATH", str(path))
+    return path
 
 
 def test_charter_shaped_order_passes_cli(consumer_repo, tmp_path):
@@ -86,12 +98,13 @@ def test_authored_placeholder_refuses_and_names_the_authored_line(consumer_repo,
     assert out["templateCopiesMasked"] == 1
 
 
-def test_placeholder_planted_in_an_altered_template_copy_refuses(consumer_repo):
+def test_placeholder_planted_in_an_altered_template_copy_refuses(consumer_repo, controlled_template):
     # axis: only a verbatim copy is masked — an altered copy is authored text, placeholders and all (E2)
-    body = _shipped_body()
+    verbatim = OL.check_text(_order(_CONTROLLED_BODY), consumer_repo)
+    assert (verbatim["ok"], verbatim["templateCopiesMasked"]) == (True, 1), verbatim["findings"]
     # Planted mid-template, past the first line, so a mask anchored on the template's opening fires.
-    altered = body.replace("## Validating your work order", "## Validating your {{COUNT}} work order", 1)
-    assert altered != body and altered.splitlines()[:4] == body.splitlines()[:4]
+    altered = _CONTROLLED_BODY.replace("## Second section", "## Second {{COUNT}} section", 1)
+    assert altered != _CONTROLLED_BODY and altered.splitlines()[:4] == _CONTROLLED_BODY.splitlines()[:4]
     out = OL.check_text(_order(altered), consumer_repo)
     assert out["ok"] is False
     assert out["templateCopiesMasked"] == 0
@@ -99,13 +112,25 @@ def test_placeholder_planted_in_an_altered_template_copy_refuses(consumer_repo):
     assert "COUNT" in details and "NAME" in details
 
 
-def test_unreadable_template_masks_nothing(consumer_repo, tmp_path, monkeypatch):
-    # axis: when the shipped template cannot be read, nothing is masked — the order is graded whole (E4)
-    monkeypatch.setattr(OL, "_TEMPLATE_PATH", str(tmp_path / "missing" / "implementer.md"))
-    out = OL.check_text(_order(_shipped_body()), consumer_repo)
+def test_unreadable_template_masks_nothing(consumer_repo, controlled_template):
+    # axis: when the template cannot be read, nothing is masked — the order is graded whole (E4)
+    controlled_template.write_bytes(b"\xff\xfe not utf-8")
+    _assert_graded_whole(consumer_repo)
+
+
+def test_missing_template_masks_nothing(consumer_repo, controlled_template):
+    # axis: an absent template is an unreadable one — the order is graded whole, never a traceback (E4)
+    controlled_template.unlink()
+    _assert_graded_whole(consumer_repo)
+
+
+def _assert_graded_whole(consumer_repo):
+    out = OL.check_text(_order(_CONTROLLED_BODY), consumer_repo)
     assert out["ok"] is False
     assert out["templateCopiesMasked"] == 0
     assert {"token": OL.TOKEN_PLACEHOLDER_UNFILLED, "detail": "NAME"} in out["findings"]
+    assert any(f["token"] == OL.TOKEN_PATH_UNRESOLVED and _CONTROLLED_PATH in f["detail"]
+               for f in out["findings"])
 
 
 @pytest.mark.parametrize("eol", ["\r\n", "\r"], ids=["crlf", "cr"])

@@ -1,6 +1,6 @@
 # Intake repairs: what an Anchor stop-report carries
 
-This page is reference for the builder's Anchor stop at intake. The charter's §1 says when you stop.
+This page is reference for the builder's Anchor stop at intake. The charter's `## Starting` says when you stop.
 The per-kind resolution tests and the Amendments-log rules live in
 `skills/showrunner/reference/issue-contract.md` § Anchor resolution. This page says what repair the
 stop-report carries, so the advisor gets the fix in the same round trip as the diagnosis.

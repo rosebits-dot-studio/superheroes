@@ -32,7 +32,8 @@ them as the advisor would. Every plugin-relative path this file cites (`skills/.
 `lib/...`) resolves against that root. The receipt's shape, its spine and its triggered fields live
 there; this file never restates them. Read the PR from its artifacts (the diff, the issue and its
 anchor, the build brief, the PR body, the review record, CI on the head) through read-only `gh api`
-calls.
+calls. The build brief is the builder's plan comment on the issue. The PR links to it, and in
+the full lane to the answers to the outside check.
 
 ## Where you may write
 

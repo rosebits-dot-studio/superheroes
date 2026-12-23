@@ -1,18 +1,14 @@
-"""Drift guard for the cross-charter boundary line (CONVENTIONS §11).
+"""Drift guard for the charters' boundary lines (CONVENTIONS §11).
 
-The ratified charter design states the same boundary in BOTH the showrunner and workhorse
-SKILL.md — the two-sided fact "Workhorse never merges/releases/bumps versions/wires the board/
-re-scopes silently; Showrunner never builds." Two hand-maintained copies can silently disagree, so
-this test extracts the boundary line from each charter, **fails closed** if either is missing, and
-asserts the two are byte-identical — editing one charter's boundary breaks CI until both match.
+The two charters share no line. The showrunner charter states its boundary once, as the whole line
+pinned in ``_SHOWRUNNER_BOUNDARY`` (label, rule and micro exception); the workhorse charter states the builder's side as one hard line (never
+merge, release, bump a version, force-push, or push to ``main``). The guard **fails closed** unless
+each appears exactly once. The charter-vs-ruling precedence line is held by the showrunner charter
+alone.
 
-There is no third "home" to point at: neither charter is authoritative over the other, so the guard
-is a symmetric equality between the two live copies (§11.3 — the assertion's right-hand side is the
-other file's line, not a hand-typed literal).
-
-This file also guards **asymmetric** rubric→charters cross-lane invariants as **clause-presence**
-sentinels anchored to ``rubric/review-discipline.md``. The charters deliberately paraphrase for
-their audience; a byte-equality assertion would fail today, so each row asserts that load-bearing
+This file also guards **asymmetric** rubric→charter cross-lane invariants as **clause-presence**
+sentinels anchored to ``rubric/review-discipline.md``. The charter deliberately paraphrases for
+its audience; a byte-equality assertion would fail today, so each row asserts that load-bearing
 clauses appear in the copy-holder's declared section — presence, not equality.
 
 Per §11.3 anti-tautology: shared clause strings are hand-typed, so each is first asserted against
@@ -48,7 +44,7 @@ clauses.
    - **fail-open:** a target heading appearing **only inside a fenced example** is matched, and
      that example's body is returned — so if the real section were removed, clause checks could
      pass against the example text.
-   **Latency evidence:** all three guarded files carry **zero** ````` ``` ````` lines today.
+   **Latency evidence:** both guarded files carry **zero** ````` ``` ````` lines today.
    **Revisit trigger:** if a guarded doctrine file ever legitimately needs a fenced block, this
    must be reconsidered — the choice then is a real fence parser, not either naive scan.
 
@@ -56,13 +52,9 @@ Copy-holder disposition (§11.2 caveat — adding a copy means extending the tab
 
 - **``rubric/review-discipline.md``** — authoritative home for the cross-lane invariants.
 - **``skills/showrunner/SKILL.md``** — resolve-upward and waiver-bounds invariant rows.
-- **``skills/workhorse/SKILL.md``** — resolve-upward; deliberately
-  excluded from the waiver-bounds row because micro is the showrunner's lane, not an oversight.
-- **``skills/workhorse/SKILL.md``** and **``skills/detective/SKILL.md``** — the diagnosis/fix
-  boundary (§ workhorse preamble and § ``## The boundary — both ways``): each charter's half of the
-  two-sided fact plus the shared no-flag clause, pinned as clause-presence sentinels — paraphrases,
-  not byte-identical lines, so no symmetric equality assertion; neither charter is authoritative
-  over the other and there is no rubric home for this seam.
+- **``skills/detective/SKILL.md``** — the diagnosis/fix boundary
+  (§ ``## The boundary — both ways``): the detective's half of the fact plus the no-flag clause,
+  pinned as clause-presence sentinels; there is no rubric home for this seam.
 """
 import copy
 import os
@@ -72,9 +64,13 @@ import pytest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PLUGIN_ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
-_SKILLS = os.path.join(_PLUGIN_ROOT, "skills")
 _HOME = "rubric/review-discipline.md"
-_MARKER = "**The boundary (both charters state it):**"
+# The label's stem, so an indented or reworded second label is still found.
+_BOUNDARY_LABEL = "**The boundary"
+_BOUNDARY_ACTS = {"Workhorse": ("merg", "releas"), "Showrunner": ("build",)}
+_BUILDER_HARD_LINE = (
+    "**Never merge, release, bump a version, force-push, or push to `main`.**"
+)
 _PRECEDENCE_MARKER = (
     "**When charter text and a newer owner ruling disagree in-session,"
 )
@@ -89,21 +85,16 @@ _EXPECTED_NO_FLAG_CLAUSE = (
 )
 
 _DIAGNOSIS_FIX_BOUNDARY_SECTIONS = {
-    "skills/workhorse/SKILL.md": (
-        "# Workhorse — the build session (an orchestrator)"
-    ),
     "skills/detective/SKILL.md": "## The boundary — both ways",
 }
 
 _DIAGNOSIS_FIX_HOLDER_CLAUSES = {
-    "skills/workhorse/SKILL.md": "never produces a diagnosis receipt",
     "skills/detective/SKILL.md": "You never produce a fix",
 }
 
 _FENCE_GUARDED_FILES = (
     _HOME,
     "skills/showrunner/SKILL.md",
-    "skills/workhorse/SKILL.md",
 )
 
 _EXPECTED_INVARIANT_NAMES = frozenset({
@@ -114,7 +105,6 @@ _EXPECTED_INVARIANT_NAMES = frozenset({
 _EXPECTED_COPY_HOLDERS = {
     "resolve-upward": frozenset({
         "skills/showrunner/SKILL.md",
-        "skills/workhorse/SKILL.md",
     }),
     "waiver-bounds": frozenset({
         "skills/showrunner/SKILL.md",
@@ -150,7 +140,6 @@ _EXPECTED_HOME_SECTIONS = {
 _EXPECTED_HOLDER_SECTIONS = {
     "resolve-upward": {
         "skills/showrunner/SKILL.md": "## Your duties",
-        "skills/workhorse/SKILL.md": "## Build lanes",
     },
     "waiver-bounds": {
         "skills/showrunner/SKILL.md": "## Micro — hard-line edit",
@@ -184,7 +173,6 @@ _INVARIANT_TABLE = [
         ],
         "copy_holder_sections": {
             "skills/showrunner/SKILL.md": "## Your duties",
-            "skills/workhorse/SKILL.md": "## Build lanes",
         },
     },
     {
@@ -486,31 +474,53 @@ def _check_copy_holder_clauses(table, read_text=None):
                     )
 
 
-def _boundary_line(skill):
-    path = os.path.join(_SKILLS, skill, "SKILL.md")
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            if _MARKER in line:
-                return line.strip()
-    raise RuntimeError(f"{skill}/SKILL.md: boundary line ({_MARKER!r}) not found")
+def _check_boundary_lines(read_text=None):
+    """Each charter states its own boundary exactly once; zero or two copies both fail.
+
+    The showrunner's one labelled line keeps a "never" for each role and names the one lane it may build in."""
+    if read_text is None:
+        read_text = _read_plugin
+    rel = "skills/showrunner/SKILL.md"
+    labelled = [line for line in read_text(rel).splitlines() if line.lstrip().startswith(_BOUNDARY_LABEL)]
+    if len(labelled) != 1:
+        raise AssertionError(f"{rel}: expected one {_BOUNDARY_LABEL!r} line, found {len(labelled)}")
+    # axis: each role's own acts are the ones its "never" governs, with no way round — see bite-proof record wo_2717_slim_builder
+    for role, acts in _BOUNDARY_ACTS.items():
+        limit = re.search(rf"\b{role} never ((?:{'|'.join(acts)})[^.;]*)", labelled[0])
+        if not limit or not all(re.search(rf"\b{act}", limit.group(1)) for act in acts):
+            raise AssertionError(f"{rel}: the boundary line no longer limits {role}: {labelled[0]!r}")
+        if role == "Workhorse" and re.search(r"\b(except|unless|without|only|but)\b", limit.group(1)):
+            raise AssertionError(f"{rel}: the boundary line gives {role} a way round: {labelled[0]!r}")
+    # axis: micro is the exception to "never builds", and no other lane is one — see bite-proof record wo_2717_slim_builder
+    if not re.search(r"\bnever builds\b[^.;]*\bexcept\b[^.;]*\*\*micro\*\*", labelled[0]):
+        raise AssertionError(f"{rel}: the boundary line no longer excepts the micro lane: {labelled[0]!r}")
+    if re.search(r"\b(full|light)\b", labelled[0]):
+        raise AssertionError(f"{rel}: the boundary line names a second lane: {labelled[0]!r}")
+    rel = "skills/workhorse/SKILL.md"
+    count = read_text(rel).count(_BUILDER_HARD_LINE)
+    if count != 1:
+        raise AssertionError(f"{rel}: expected {_BUILDER_HARD_LINE!r} exactly once, found {count}")
 
 
 def _precedence_line(skill):
-    path = os.path.join(_SKILLS, skill, "SKILL.md")
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            if _PRECEDENCE_MARKER in line:
-                return line.strip()
-    raise RuntimeError(
-        f"{skill}/SKILL.md: precedence line ({_PRECEDENCE_MARKER!r}) not found"
-    )
+    lines = [
+        line.strip()
+        for line in _read_plugin(f"skills/{skill}/SKILL.md").splitlines()
+        if _PRECEDENCE_MARKER in line
+    ]
+    if len(lines) != 1:
+        raise RuntimeError(
+            f"{skill}/SKILL.md: expected one precedence line ({_PRECEDENCE_MARKER!r}), "
+            f"found {len(lines)}"
+        )
+    return lines[0]
 
 
 def _check_diagnosis_fix_boundary(read_text=None):
-    """Assert each charter's diagnosis/fix half and the shared no-flag clause.
+    """Assert the detective charter's diagnosis/fix half and the no-flag clause.
 
-    Neither charter is authoritative over the other and there is no rubric home for this
-    seam — presence in each charter's declared boundary section, not byte equality.
+    There is no rubric home for this seam — presence in the charter's declared boundary
+    section, not byte equality.
     """
     if read_text is None:
         read_text = _read_plugin
@@ -518,8 +528,8 @@ def _check_diagnosis_fix_boundary(read_text=None):
         section_text = _file_section(rel, section, read_text)
         if _EXPECTED_NO_FLAG_CLAUSE not in section_text:
             raise AssertionError(
-                f"diagnosis/fix boundary: shared no-flag clause missing from "
-                f"{rel} (section {section}) — re-sync both charters: "
+                f"diagnosis/fix boundary: no-flag clause missing from "
+                f"{rel} (section {section}) — restore it: "
                 f"{_EXPECTED_NO_FLAG_CLAUSE!r}"
             )
         holder_clause = _DIAGNOSIS_FIX_HOLDER_CLAUSES[rel]
@@ -530,28 +540,58 @@ def _check_diagnosis_fix_boundary(read_text=None):
             )
 
 
-def test_boundary_line_is_identical_in_both_charters():
-    showrunner = _boundary_line("showrunner")
-    workhorse = _boundary_line("workhorse")
-    assert showrunner == workhorse, (
-        "The boundary line differs between the showrunner and workhorse charters — "
-        f"re-sync them.\n  showrunner: {showrunner}\n  workhorse:  {workhorse}"
-    )
+def test_each_charter_states_its_boundary_once():
+    _check_boundary_lines()
 
 
-def test_precedence_line_is_identical_in_both_charters():
+def test_negative_second_conflicting_boundary_line_raises():
+    # axis: the approved line does not hide a second labelled line, indented or not, that says the opposite
+    for indent in ("", " "):
+        def read_text(rel):
+            text = _read_plugin(rel)
+            if rel == "skills/showrunner/SKILL.md":
+                return text + "\n" + indent + "**The boundary:** Showrunner also builds full-lane changes.\n"
+            return text
+
+        with pytest.raises(AssertionError, match="found 2"):
+            _check_boundary_lines(read_text)
+
+
+def test_negative_boundary_line_that_limits_the_wrong_act_raises():
+    # axis: a "never" beside each role's name is not enough; it must govern what that role may not do
+    for line in (
+        "Workhorse never writes a spec, and merges and releases; Showrunner never builds, except the **micro** lane.",
+        "Workhorse never merges unless CI is green, or releases; Showrunner never builds, except the **micro** lane.",
+        "Workhorse never builds; Showrunner never merges or releases, and never builds, except the **micro** lane.",
+        "Workhorse never merges or releases; Showrunner never idles, and never builds, except the **micro** lane.",
+    ):
+        def read_text(rel, line=line):
+            text = _read_plugin(rel)
+            if rel == "skills/showrunner/SKILL.md":
+                return re.sub(r"(?m)^\*\*The boundary.*$", lambda m: "**The boundary:** " + line, text)
+            return text
+
+        with pytest.raises(AssertionError, match="no longer limits|a way round"):
+            _check_boundary_lines(read_text)
+
+
+def test_negative_builder_hard_line_removed_raises():
+    def read_text(rel):
+        text = _read_plugin(rel)
+        if rel == "skills/workhorse/SKILL.md":
+            return text.replace(_BUILDER_HARD_LINE, "")
+        return text
+
+    with pytest.raises(AssertionError, match=r"workhorse/SKILL\.md: expected .* found 0"):
+        _check_boundary_lines(read_text)
+
+
+def test_precedence_line_held_once_by_the_showrunner():
     showrunner = _precedence_line("showrunner")
-    workhorse = _precedence_line("workhorse")
-    assert showrunner == workhorse, (
-        "The charter-vs-ruling precedence line differs between the showrunner and "
-        f"workhorse charters — re-sync them.\n  showrunner: {showrunner}\n  "
-        f"workhorse:  {workhorse}"
-    )
-    # No home carries this line — both charters are symmetric copies (§11.3).
+    # No home carries this line — the showrunner charter is its one holder (§11.3).
     assert showrunner == _EXPECTED_PRECEDENCE_LINE, (
-        "The charter-vs-ruling precedence line no longer matches the pinned content — "
-        f"re-sync both charters.\n  found:    {showrunner}\n  expected: "
-        f"{_EXPECTED_PRECEDENCE_LINE}"
+        "The charter-vs-ruling precedence line no longer matches the pinned content.\n"
+        f"  found:    {showrunner}\n  expected: {_EXPECTED_PRECEDENCE_LINE}"
     )
 
 
@@ -593,26 +633,6 @@ def _table_with_duplicate_row(name):
     return _INVARIANT_TABLE + [duplicate]
 
 
-def _table_with_holder_removed(row_name, holder):
-    table = []
-    for row in _INVARIANT_TABLE:
-        if row["name"] != row_name:
-            table.append(row)
-            continue
-        sections = dict(row["copy_holder_sections"])
-        sections.pop(holder, None)
-        holder_clauses = dict(row.get("holder_clauses") or {})
-        holder_clauses.pop(holder, None)
-        updated = dict(row)
-        updated["copy_holder_sections"] = sections
-        if holder_clauses:
-            updated["holder_clauses"] = holder_clauses
-        elif "holder_clauses" in updated:
-            del updated["holder_clauses"]
-        table.append(updated)
-    return table
-
-
 def _table_with_clause_removed(row_name):
     table = []
     for row in _INVARIANT_TABLE:
@@ -645,11 +665,15 @@ def test_negative_roster_duplicate_resolve_upward():
         _validate_invariant_table(_table_with_duplicate_row("resolve-upward"))
 
 
-def test_negative_roster_workhorse_holder_removed():
+def test_negative_roster_holder_swapped():
+    table = []
+    for row in _INVARIANT_TABLE:
+        updated = dict(row)
+        if row["name"] == "resolve-upward":
+            updated["copy_holder_sections"] = {"synthetic/other.md": "## Your duties"}
+        table.append(updated)
     with pytest.raises(RuntimeError, match="copy-holder set drift"):
-        _validate_invariant_table(
-            _table_with_holder_removed("resolve-upward", "skills/workhorse/SKILL.md")
-        )
+        _validate_invariant_table(table)
 
 
 def test_negative_roster_clause_deleted():

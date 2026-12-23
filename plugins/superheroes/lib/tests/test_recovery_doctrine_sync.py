@@ -4,7 +4,7 @@ Guards the relation between ``rubric/launch-doctrine.md`` § Recovery — taking
 stopped (authoritative home) and its two enumerated copy-holders:
 
 - ``skills/showrunner/SKILL.md`` § ``## Your duties``
-- ``skills/workhorse/SKILL.md`` § ``## 1. Intake — read the route and get the go-ahead``
+- ``skills/workhorse/SKILL.md`` § ``## Pages for particular situations`` (its pointer only)
 
 Shared (home-derived) copy-holder clauses are retired; holder-specific clauses and the pointer to
 § Recovery stay pinned. ``holder_clauses`` pin holder-specific wording where the home states the
@@ -81,7 +81,7 @@ _HOME_CLAUSES = {
 
 _COPY_HOLDER_SECTIONS = {
     "skills/showrunner/SKILL.md": "## Your duties",
-    "skills/workhorse/SKILL.md": "## 1. Intake — read the route and get the go-ahead",
+    "skills/workhorse/SKILL.md": "## Pages for particular situations",
 }
 
 _HOLDER_CLAUSES = {
@@ -93,21 +93,17 @@ _HOLDER_CLAUSES = {
     ],
     "skills/workhorse/SKILL.md": [
         "rubric/launch-doctrine.md` § Recovery",
-        "sweep for work the dead build never pushed",
-        "unverified until you re-run it yourself",
-        "Re-run every inherited bite-proof on this head.",
     ],
 }
 
 _EXPECTED_HOLDER_CLAUSE_COUNTS = {
     "skills/showrunner/SKILL.md": 4,
-    "skills/workhorse/SKILL.md": 4,
+    "skills/workhorse/SKILL.md": 1,
 }
 
 _FENCE_GUARDED_FILES = (
     _HOME,
     "skills/showrunner/SKILL.md",
-    "skills/workhorse/SKILL.md",
 )
 
 
@@ -254,53 +250,6 @@ def test_copy_holder_table_names_exactly_two_charters():
     )
 
 
-# The section reader returns whitespace-normalized text with ``*`` stripped, so the item is
-# sliced from its numbered lead to its closing words on that normalized text.
-_INHERITED_ITEM_LEAD = "1. Re-run every inherited bite-proof on this head."
-_INHERITED_ITEM_END = "longer bites."
-_INHERITED_ITEM_HOLDERS = {
-    _HOME: "### Re-run inherited bite-proofs on the new head",
-    "skills/workhorse/SKILL.md": "## 1. Intake — read the route and get the go-ahead",
-}
-
-
-def _numbered_item(rel, section, read_text=None):
-    """Return the normalized inherited-bite-proof item in a section, lead through end words.
-
-    Fails closed when the lead is absent or appears more than once, or the end words never
-    follow it.
-    """
-    text = _file_section(rel, section, read_text)
-    count = text.count(_INHERITED_ITEM_LEAD)
-    if count != 1:
-        raise AssertionError(
-            f"{rel} (section {section}): expected one item starting "
-            f"{_INHERITED_ITEM_LEAD!r}, found {count}"
-        )
-    start = text.index(_INHERITED_ITEM_LEAD)
-    end = text.find(_INHERITED_ITEM_END, start)
-    if end < 0:
-        raise AssertionError(
-            f"{rel} (section {section}): item never reaches {_INHERITED_ITEM_END!r}"
-        )
-    return text[start:end + len(_INHERITED_ITEM_END)]
-
-
-def _check_inherited_item_same_words(read_text=None):
-    items = {
-        rel: _numbered_item(rel, section, read_text)
-        for rel, section in _INHERITED_ITEM_HOLDERS.items()
-    }
-    if len(set(items.values())) != 1:
-        raise AssertionError(f"inherited bite-proof item drifted between holders: {items!r}")
-
-
-def test_inherited_bite_proof_item_same_words_in_home_and_workhorse():
-    """Bites on: the inherited bite-proof item reading differently (any word) between
-    launch-doctrine § Recovery and the workhorse intake, or either holder losing the item."""
-    _check_inherited_item_same_words()
-
-
 _BUILD_RECORD = ("skills/workhorse/reference/handback.md", "## The build record")
 _BUILD_RECORD_TALLY_CLAUSES = (
     "the inherited bite-proof tally, directly after the bite-proof records",
@@ -316,21 +265,6 @@ def test_build_record_shape_names_where_the_inherited_tally_goes():
     text = _file_section(rel, section)
     for clause in _BUILD_RECORD_TALLY_CLAUSES:
         assert clause in text, f"{rel} (section {section}) lost tally clause {clause!r}"
-
-
-def test_negative_inherited_bite_proof_item_drift_raises():
-    """Bites on: the same-words check accepting a weakened workhorse item (a detector that
-    cannot fail)."""
-    workhorse = "skills/workhorse/SKILL.md"
-
-    def read_text(rel):
-        text = _read_plugin(rel)
-        if rel == workhorse:
-            return text.replace("fixes in-lane whatever no", "may fix whatever no", 1)
-        return text
-
-    with pytest.raises(AssertionError, match="drifted between holders"):
-        _check_inherited_item_same_words(read_text)
 
 
 def test_no_fence_lines():

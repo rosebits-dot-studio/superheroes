@@ -1585,11 +1585,12 @@ def build_parser():
         help="the seats a light-lane review fills: the one independent reviewer, plus test-role "
              "when the change touches a test file (an unreadable change seats it too)",
     )
-    cc.add_argument(ls, "--repo-root", contract="free-text", required=True)
-    cc.add_argument(ls, "--base-ref", contract="free-text", required=True,
-                    help="the pinned base commit")
-    cc.add_argument(ls, "--head-sha", contract="free-text", required=True,
-                    help="the head under review")
+    cc.add_argument(ls, "--repo-root", contract="free-text", default=".",
+                    help="default: the current directory")
+    cc.add_argument(ls, "--base-ref", contract="free-text", default=None,
+                    help="the pinned base commit; default: where the head left the remote's default branch")
+    cc.add_argument(ls, "--head-sha", contract="free-text", default=None,
+                    help="the head under review; default: the checkout's HEAD")
     cc.add_argument(
         ls,
         "--last-reviewed",
@@ -1622,6 +1623,27 @@ def light_lane_seats(paths):
     return {"seats": seats, "testPaths": test_paths}
 
 
+def _light_revisions(repo_root, base_ref, head_sha):
+    """The base and head `light-seats` reads, as `(base, head, derived, why)`. `derived` names each
+    flag the caller left out, which is read from git: the checkout's HEAD, and the head's merge base
+    with the remote's default branch. `why` is None, or names the revision that could not be derived."""
+    import returning_review
+
+    run = returning_review.production_git(repo_root)
+    derived = [flag for flag, value in (("--base-ref", base_ref), ("--head-sha", head_sha)) if value is None]
+    if head_sha is None:
+        code, out = run(["rev-parse", "--verify", "HEAD^{commit}"])
+        head_sha = out.strip() if code == 0 else None
+        if not head_sha:
+            return base_ref, None, derived, "HEAD could not be read; pass --head-sha"
+    if base_ref is None:
+        code, out = run(["merge-base", "refs/remotes/origin/HEAD", head_sha])
+        base_ref = out.strip() if code == 0 else None
+        if not base_ref:
+            return None, head_sha, derived, "no merge base with origin/HEAD; pass --base-ref"
+    return base_ref, head_sha, derived, None
+
+
 def _light_changed_paths(repo_root, base_ref, head_sha, last_reviewed=None):
     """The paths a light-lane change touches, as `(paths, why)`. On success `paths` is the list (empty
     for an empty diff, never None) and `why` is None; on a failed read `paths` is None and `why`
@@ -1642,7 +1664,7 @@ def _light_changed_paths(repo_root, base_ref, head_sha, last_reviewed=None):
             return None, "%s %r is not a revision" % (flag, value)
     run = returning_review.production_git(repo_root)
     # axis: the read lists a gitlink change even where a repo-local diff.ignoreSubmodules hides it — see bite-proof record i2700_light_test_seat
-    flags = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"]
+    flags = ["diff", "--name-only", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none"]
     reads = [("git diff %s...%s" % (base_ref, head_sha), [*flags, "%s...%s" % (base_ref, head_sha)])]
     # axis: the PR is read as it stood at every commit it holds, so a test it touched in any earlier round keeps the seat — see bite-proof record i2700_light_test_seat
     code, out = run(["rev-list", "%s..%s" % (base_ref, head_sha)])
@@ -1767,15 +1789,23 @@ def main(argv):
     args = build_parser().parse_args(argv[1:])
     if args.cmd == "light-seats":
         paths_unreadable = None
+        base, head, derived = args.base_ref, args.head_sha, []
         try:
-            paths, paths_unreadable = _light_changed_paths(
-                args.repo_root, args.base_ref, args.head_sha, args.last_reviewed)
+            base, head, derived, paths_unreadable = _light_revisions(args.repo_root, base, head)
+            paths = None
+            if paths_unreadable is None:
+                paths, paths_unreadable = _light_changed_paths(
+                    args.repo_root, base, head, args.last_reviewed)
+            # axis: an empty change read from a derived revision may be the wrong checkout, so it seats test-role — see bite-proof record wo_2717_slim_builder
+            if derived and paths == []:
+                paths, paths_unreadable = None, "the change is empty; pass --base-ref and --head-sha"
             result = light_lane_seats(paths)
         except Exception as exc:
             paths_unreadable = "%s: %s" % (type(exc).__name__, exc)
             result = light_lane_seats(None)
         print(json.dumps({"ok": True, "seats": result["seats"], "testPaths": result["testPaths"],
-                          "pathsUnreadable": paths_unreadable}))
+                          "pathsUnreadable": paths_unreadable,
+                          "base": base, "head": head, "derived": derived}))
         return 0
     if args.cmd == "compose":
         import time

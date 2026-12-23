@@ -59,7 +59,9 @@ neutralizable element** the detector claims to guard, never an aggregate label a
 empty set. **The declaration goes on a surface that predates the review**: the order, where the
 work is dispatched; the **reviewer's dispatch**, where it is not — orchestrator-typed light work
 and advisor-typed **micro** alike, whose durable record is written only after the review it would
-have to bind. Where the lane keeps a build record, the declaration is carried into it verbatim.
+have to bind. In the full lane, when the builder types the detector, the set goes in the plan on the
+issue, or in the draft pull request's body before the review starts, and the handback carries it in
+the build record. Where the lane keeps a build record, the declaration is carried into it verbatim.
 **Whoever grades the record grades it against that declaration** — a grader who reads the set one
 level finer records the finer reading as a **signal for the advisor**, never a rework demand. The
 equivalence classes below may group only members of that enumeration. Undeclared, "one entry per

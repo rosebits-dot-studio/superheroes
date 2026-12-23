@@ -6,8 +6,8 @@ session-wide refusal rule and its sanctioned retry exceptions (#2431), and the p
 
 Every order the plugin writes for a fixer or an implementer carries `ORDER_TEXT`,
 `FILE_WRITE_RULE`, `DELETE_RULE`, `STOP_AND_DELETE_RULE` (#2412) and `PLAIN_COMMAND_RULE` (#2458);
-no order surface keeps a hand copy of any, except that `agents/implementer.md` keeps a
-census-tested copy of the stop rule (`STOP_RULE`, `REFUSAL_MEANING`, `ENTRY_SHAPE`).
+no order surface keeps a hand copy of any. The helper agent `agents/implementer.md` points at
+`SESSION_RULE` and carries no tested copy of the stop rule.
 `refusals_fault` is the one check of a result's `refusals` list. Leaf module: stdlib only, imports
 nothing from `lib/`.
 """
@@ -26,6 +26,8 @@ STOP_RULE = (
     "push, a network call, a permission), stays a stop; so does every other form. A refused "
     "command that carries a delete is never only about its form."
 )
+
+import sys
 
 PLAIN_COMMAND_RULE = (
     "Write every shell command in plain form, so that no command waits on an approval nobody is "
@@ -148,6 +150,17 @@ STOP_AND_DELETE_RULE = (
 )
 
 
+# The limits every implementer helper's prompt carries beside ``ORDER_TEXT``: the one list both write runners
+# and ``helper_rules`` render, so a rule added here reaches every route.
+HELPER_LIMITS = (FILE_WRITE_RULE, DELETE_RULE, STOP_AND_DELETE_RULE, PLAIN_COMMAND_RULE)
+
+
+def helper_rules():
+    """``ORDER_TEXT`` and ``HELPER_LIMITS``, for a brief to a helper no runner launches."""
+    # axis: a helper launched outside a runner still gets the refusals entry shape and the stop and delete limits
+    return "\n\n".join((ORDER_TEXT,) + HELPER_LIMITS)
+
+
 def _blank(value):
     return not isinstance(value, str) or not value.strip()
 
@@ -182,3 +195,16 @@ def refusals_fault(value):
         return None
     except Exception as exc:  # noqa: BLE001 — a validator must never raise
         return "refusals-check-error:%s" % type(exc).__name__
+
+
+def main(argv):
+    """`helper-rules` prints `helper_rules()`; anything else is a usage error."""
+    if argv[1:] != ["helper-rules"]:
+        sys.stderr.write("usage: command_refusals.py helper-rules\n")
+        return 2
+    print(helper_rules())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
