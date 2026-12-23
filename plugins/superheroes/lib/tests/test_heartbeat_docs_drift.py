@@ -1,6 +1,8 @@
 """Heartbeat doc sync: docs name heartbeat identifiers where code and doc both need them."""
 import os
 import re
+import shlex
+from unittest import mock
 
 import heartbeat as hb
 import wave_watch as ww
@@ -63,15 +65,47 @@ def test_wave_watch_doc_pins_the_loop_wire_contract():
     )
 
 
+def _assert_stamp_recipe_runs(section):
+    """The documented stamp command, its placeholders filled, is one the CLI accepts."""
+    recipe = re.search(r"`python3 -B <plugin root>/lib/heartbeat\.py (stamp [^`]+)`", section)
+    assert recipe, "launch-doctrine § Heartbeat stamps: no full stamp command"
+    filled = recipe.group(1)
+    for hole, value in (("<worktree>", "/path/to/repo"), ("<state>", "working"),
+                        ("<phase>", "build"), ("<n>", "7")):
+        filled = filled.replace(hole, value)
+    assert "<" not in filled, filled
+    with mock.patch.object(hb, "_cli_stamp", return_value={"ok": True}) as stamp:
+        try:
+            hb.main(shlex.split(filled))
+        except SystemExit as exc:
+            raise AssertionError("the CLI refuses the documented command: %s" % filled) from exc
+    args = stamp.call_args.args[0]
+    assert (args.state, args.phase, args.issue) == ("working", "build", 7)
+
+
 def test_workhorse_charter_matches_heartbeat_constants():
-    text = _read_plugin("skills/workhorse/SKILL.md")
+    """The builder's half: the charter's situations-table row names the script and states, and the
+    launch doctrine's § Heartbeat stamps carries the full command."""
+    rows = [line for line in _read_plugin("skills/workhorse/SKILL.md").splitlines()
+            if line.startswith("|") and hb.LAUNCH_ID_ENV in line]
+    assert len(rows) == 1, "workhorse situations table: expected one launch-id row, found %d" % len(rows)
+    _assert_tokens_present(rows[0], "workhorse launch-id row", ["CONVENTIONS §15", "lib/heartbeat.py"])
+    named = set(re.findall(r"`([a-z-]+)`", rows[0]))
+    assert named <= hb.STATES, "workhorse launch-id row names unknown state(s): %r" % (named - hb.STATES)
+    assert hb.TERMINAL_STATES | {"working", "blocked"} <= named
+
+    chunks = re.split(r"(?m)^## ", _read_plugin("rubric/launch-doctrine.md"))
+    stamps = [c for c in chunks if c.split("\n", 1)[0] == "Heartbeat stamps"]
+    assert len(stamps) == 1, "launch-doctrine: expected one Heartbeat stamps section"
     tokens = [
         hb.LAUNCH_ID_ENV,
-        "CONVENTIONS §15",
+        "lib/heartbeat.py stamp",
+        "--state",
         "blocked",
         "blocker clears",
     ] + sorted(hb.TERMINAL_STATES)
-    _assert_tokens_present(text, "skills/workhorse/SKILL.md", tokens)
+    _assert_tokens_present(stamps[0], "launch-doctrine § Heartbeat stamps", tokens)
+    _assert_stamp_recipe_runs(stamps[0])
 
 
 def test_showrunner_orchestration_page_matches_heartbeat_constants():

@@ -175,15 +175,26 @@ detaching buys survivability; the in-turn poll is still the duty; skill-owned se
 panel and fixer) keep that skill's own dispatch contract. Park is what happens when the in-turn poll genuinely cannot fit the
 turn; it is not the automatic consequence of detaching.
 
-This section is the doctrine artifact's home for those rules. A builder session loads the rule
-from workhorse charter §7 (`skills/workhorse/SKILL.md`); the full mechanism, the detached-shape
-contract, and the field evidence are in `skills/workhorse/reference/dispatch-mechanics.md` §
+This section is the doctrine artifact's home for those rules. The builder charter
+(`skills/workhorse/SKILL.md`) says to wait for running work inside the turn; the full mechanism, the
+detached-shape contract, and the field evidence are in `skills/workhorse/reference/dispatch-mechanics.md` §
 Awaiting a dispatch — the in-turn contract — do not consolidate the mechanism back into the
 machine-parsed blocks above. The `turn-end` ruling in the machine-parsed block above carries the turn-end rule. The `no-compound-delete` ruling carries `DELETE_RULE` from `lib/command_refusals.py`, so the builder session's own commands keep a delete out of a compound command, as every order it dispatches does. The `own-processes-and-paths` ruling carries `STOP_AND_DELETE_RULE` from the same home, so the builder session stops only processes it started, by PID, and deletes only paths it created or its task names, as every order it dispatches does. The
 `await-dispatches` ruling carries the poll contract for external engine dispatches the builder
 invokes directly (skill-owned seats and native subagents keep their own lifecycle), the park
 escape, the concurrent-batch shape, and the invariant it preserves, so a launched builder
 receives them all in its composed prompt.
+
+## Heartbeat stamps
+
+When `SUPERHEROES_LAUNCH_ID` is set, stamp the lane's state with
+`python3 -B <plugin root>/lib/heartbeat.py stamp --repo-root <worktree> --state <state> --phase <phase> --issue <n>`.
+
+- Stamp `working` once at the start, and again when a blocker clears.
+- Stamp `blocked` when only the owner or the advisor can clear the blocker.
+- Stamp `parked` or `handback` only after the comment or the ready pull request exists. Only these two states are terminal.
+
+With no launch id there is nothing to stamp, and nobody invents one.
 
 ## Unattended windows
 
@@ -249,7 +260,7 @@ A bite-proof record shows a detector bit on the head where it was made. A later 
 biting without any test going red, so a build that starts from another lane's work inherits proofs
 it did not make and cannot trust. In one field case a later work order silently invalidated two of
 fourteen inherited proofs, and the resumed builder caught both only because it re-ran all fourteen.
-The workhorse charter's intake carries this item in the same words:
+So the build does this at intake:
 
 1. **Re-run every inherited bite-proof on this head.** A build whose worktree starts at a head
    another lane produced (a resumption after a death, an adoption, or a stack layer built on a

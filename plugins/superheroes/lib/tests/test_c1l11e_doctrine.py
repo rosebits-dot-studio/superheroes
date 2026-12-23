@@ -9,6 +9,8 @@ import os
 import re
 import sys
 
+import pytest
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _LIB = os.path.dirname(_HERE)
 _PLUGIN = os.path.dirname(_LIB)
@@ -21,7 +23,6 @@ import transition_notes  # noqa: E402
 _NATIVE_STACKS = os.path.join(_PLUGIN, "rubric", "native-stacks.md")
 _REVIEW_SKILL = os.path.join(_PLUGIN, "skills", "review-code", "SKILL.md")
 _ROUND_DRIVER = os.path.join(_PLUGIN, "skills", "review-code", "reference", "round-driver.md")
-_WORKHORSE = os.path.join(_PLUGIN, "skills", "workhorse", "SKILL.md")
 _HANDBACK = os.path.join(_PLUGIN, "skills", "workhorse", "reference", "handback.md")
 _TRANSITION = os.path.join(_PLUGIN, "TRANSITION.md")
 
@@ -43,12 +44,6 @@ def _slice(text, start_heading, end_heading):
 
 def _stays_current():
     return _flat(_slice(_text(_NATIVE_STACKS), "## How a stack stays current", "## Anti-patterns"))
-
-
-def _workhorse_section(number):
-    # § 12 is the last numbered section; "## Memory" follows it
-    end = "## Memory" if number == 12 else "## %d. " % (number + 1)
-    return _flat(_slice(_text(_WORKHORSE), "## %d. " % number, end))
 
 
 # --- rubric/native-stacks.md -----------------------------------------------------------------------
@@ -79,10 +74,45 @@ def test_native_stacks_names_the_handback_check_refusal():
     assert "`stack-not-caught-up`" in section
 
 
+def _assert_mid_review_catch_up_is_refused(section):
+    """The one sentence about an open review loop forbids; a match on its topic alone also takes the opposite rule."""
+    about = [s for s in re.split(r"(?<=[.:]) ", section) if "review loop is open" in s]
+    assert len(about) == 1, about
+    rule = about[0]
+    assert re.search(r"\bbrought current\b", rule), rule
+    # every mention of the act is refused, and nothing in the sentence lets one method through
+    assert not re.search(r"(?<!\bnot )(?<!\bnever )(?<!\bnot be )(?<!\bnever be )\bbrought current\b", rule), rule
+    assert not re.search(r"\b(but|except|unless|only)\b", rule), rule
+    assert bool(re.search(r"\bmerge", rule)) == bool(re.search(r"\brebas", rule)), rule
+
+
+@pytest.mark.parametrize("rule", [
+    "A layer is never brought current, by merge or rebase, while its review loop is open.",
+    "A layer must not be brought current by rebase or merge while its review loop is open.",
+    "While its review loop is open, a layer must never be brought current.",
+])
+def test_the_mid_review_guard_takes_any_wording_of_the_ban(rule):
+    # axis: the guard reads which act is banned, not one phrasing of the ban
+    _assert_mid_review_catch_up_is_refused(rule)
+
+
+@pytest.mark.parametrize("rule", [
+    "A layer is brought current by merge, but not by rebase, while its review loop is open.",
+    "A layer is not brought current by rebase, but is by merge, while its review loop is open.",
+    "A layer is not brought current by rebase while its review loop is open.",
+    "A layer is brought current by merge while its review loop is open, and never rebased.",
+    "A layer is not brought current, by merge or rebase, while its review loop is open unless the base moved.",
+])
+def test_the_mid_review_guard_refuses_any_wording_that_lets_a_method_through(rule):
+    # axis: a negation on another act, one method left out, or an exception all permit a mid-review catch-up — see bite-proof record wo_2717_slim_builder
+    with pytest.raises(AssertionError):
+        _assert_mid_review_catch_up_is_refused(rule)
+
+
 def test_native_stacks_keeps_never_bring_current_mid_review():
     # axis: the section keeps the rule that a layer is not brought current while its review loop is open
     section = _stays_current()
-    assert "while its review loop is open" in section
+    _assert_mid_review_catch_up_is_refused(section)
     assert "`view-head-anchor-mismatch`" in section
 
 
@@ -122,24 +152,23 @@ def test_review_code_skill_says_the_session_reads_the_pinned_base_and_catches_up
     assert "reviewed as a returning PR" in text
 
 
-# --- workhorse --------------------------------------------------------------------------------------
+# --- the builder's catch-up rules (native-stacks.md) ------------------------------------------------
 
-def test_workhorse_section_10_names_the_catch_up_before_handback():
-    # axis: § 10 says the layer catches up before handback and the handback check refuses stack-not-caught-up
-    section = _workhorse_section(10)
-    assert "A stacked layer catches up before handback." in section
-    assert "catch-up reviewed as a returning review" in section
-    assert "`stack-not-caught-up`" in section
-    assert "start a new session" not in section
+def test_native_stacks_layer_lane_names_the_catch_up_before_handback():
+    # axis: a layer's own lane steps say it catches up before handback, as § How a stack stays current says
+    step = _flat(_slice(_text(_NATIVE_STACKS), "3. **Catch up.**", "4. **Hand back.**"))
+    assert "Before handback, bring the layer current with the layer below" in step
+    assert "(#how-a-stack-stays-current)" in step
+    assert "`stack-not-caught-up`" in _stays_current()
 
 
-def test_workhorse_section_12_names_the_catch_up_between_sessions():
-    # axis: § 12 says the catch-up happens between review sessions, never inside one, and re-runs the handback check
-    section = _workhorse_section(12)
-    assert "catches up between review sessions, never inside one" in section
+def test_native_stacks_names_the_catch_up_between_review_sessions():
+    # axis: the catch-up never happens inside an open review loop, after handback included
+    section = _stays_current()
+    _assert_mid_review_catch_up_is_refused(section)
+    assert "After handback, a catch-up" in section
     assert "`--no-ff` merge" in section
     assert "returning review" in section
-    assert "`stack-not-caught-up`" in section
     assert "start a new session" not in section
 
 

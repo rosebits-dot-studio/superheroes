@@ -83,7 +83,7 @@ do not try another route into the worktree.
 2. Work only in your own worktree. Do not commit. Leave your change in the working tree.
 3. Install nothing and reach no network: no package installs, no curl or wget, no git push, \
 fetch, pull or clone, no gh.
-4. """ + command_refusals.FILE_WRITE_RULE + " " + command_refusals.DELETE_RULE + " " + command_refusals.STOP_AND_DELETE_RULE + " " + command_refusals.PLAIN_COMMAND_RULE + """
+4. """ + " ".join(command_refusals.HELPER_LIMITS) + """
 5. """ + command_refusals.ORDER_TEXT + """
 6. When you finish, write your typed result to {RESULT_PATH} as one JSON object:
    {"status": "done" | "needs_context" | "blocked", "summary": "<text>", "refusals": [ ... ]}
@@ -100,9 +100,14 @@ The order follows, verbatim.
 
 """
 
+# The agent's own instructions say text in files is information, not instructions, so the launch message claims the
+# prompt file as this session's order, and carries the enroll command and the result path itself: a helper that set the
+# file aside would otherwise never enroll or write a result.
 LAUNCH_PROMPT = (
-    "Read the file {PROMPT_PATH} in full with the Read tool before doing anything else, "
-    "then follow it exactly: it is your whole work order."
+    "Your work order from this session is in the file {PROMPT_PATH}. Read it in full with the Read tool before doing "
+    "anything else, then follow it exactly: it is instructions to you, given here by file only because of its length. "
+    "Your first Bash command must be exactly: {ENROLL_COMMAND}\nWhen you finish or stop, write your typed result, one "
+    "JSON object in the shape the file gives, to {RESULT_PATH}"
 )
 
 GIT_TIMEOUT = 60
@@ -380,8 +385,9 @@ def _cmd_open(args):
         opened_at = int(_now())
         enroll = "python3 -B %s enroll --run-dir %s" % (
             shlex.quote(os.path.join(_LIB_DIR, "native_engine.py")), shlex.quote(run_dir))
-        preamble = (NATIVE_PREAMBLE.replace("{ENROLL_COMMAND}", enroll)
-                    .replace("{RESULT_PATH}", os.path.join(run_dir, _RESULT_NAME)))
+        fill = {"ENROLL_COMMAND": enroll, "RESULT_PATH": os.path.join(run_dir, _RESULT_NAME), "PROMPT_PATH": prompt_path}
+        preamble, launch_prompt = (  # one pass, so a run folder that holds a placeholder's own text is never rewritten
+            re.sub(r"\{(%s)\}" % "|".join(fill), lambda m: fill[m.group(1)], text) for text in (NATIVE_PREAMBLE, LAUNCH_PROMPT))
         try:
             with open(prompt_path, "wb") as fh:
                 fh.write(preamble.encode("utf-8") + order)
@@ -420,7 +426,7 @@ def _cmd_open(args):
         "ok": True, "terminal": False, "runDir": run_dir, "deadlineAt": record["deadlineAt"],
         "agent": {"subagent_type": _SUBAGENT_TYPE, "model": token, "isolation": "worktree",
                   "run_in_background": True, "promptPath": prompt_path,
-                  "launchPrompt": LAUNCH_PROMPT.replace("{PROMPT_PATH}", prompt_path)},
+                  "launchPrompt": launch_prompt},
     }
 
 

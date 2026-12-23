@@ -2,8 +2,8 @@
 
 Bites on: each rostered consumer **section** and its ``rubric/bite-proof.md`` pointer **count**
 (hand-maintained roster — a deliberate second pointer must be added to the roster rather than
-absorbed silently); the named clauses in their named home and copy-holder sections; and the home's
-headings.
+absorbed silently); the named clauses in their named home section, and in a copy-holder section
+for the rows that name one; and the home's headings.
 
 **Residual blind spots:**
 
@@ -74,19 +74,15 @@ def _census_excluded(rel):
 
 # Copy-holder disposition (§11.2 — extend roster when adding a pointer; bump expected_count when
 # a section gains a deliberate second pointer):
-# workhorse §6 Decompose — order-template doctrine points at bite-proof home (count=1)
-# workhorse §8 Verify — orchestrator re-reads doctrine when build adds detector (count=1)
-# implementer § The rules — disclosure shapes and doctrine reference in short-return rule (count=1)
-# implementer § Validating — validity rule 6 names expected bite-proof (count=1)
+# workhorse § Done means — the record's shape for a new test (count=1)
+# workhorse § Pages for particular situations — the gate/hook/check row (count=1)
 # test-role § Named test-smell taxonomy — axis-line smell cites doctrine home (count=1)
 # review-discipline § Review bars — Mechanical guards subsection structural-pin doctrine (count=1)
 # review-discipline § Machinery — Prefer shapes that cannot fail subsection bite-proof pointer (count=1)
 # CONVENTIONS §12 — verification contracts pointer to vacuity-trap home (count=2)
 _CONSUMER_ROSTER = [
-    ("skills/workhorse/SKILL.md", "## 6. Decompose into work orders", 1),
-    ("skills/workhorse/SKILL.md", "## 8. Verify — re-run every receipt yourself", 1),
-    ("agents/implementer.md", "## The rules", 1),
-    ("agents/implementer.md", "## Validating your work order", 1),
+    ("skills/workhorse/SKILL.md", "## Done means", 1),
+    ("skills/workhorse/SKILL.md", "## Pages for particular situations", 1),
     ("agents/test-role.md", "## Named test-smell taxonomy", 1),
     ("rubric/review-discipline.md", "## Machinery, homes, and what a review may ask for", 1),
     ("rubric/review-discipline.md", "## Review bars and recorded residuals", 1),
@@ -112,44 +108,30 @@ _CLAUSE_ROWS = [
             "the guarded element, the neutralization to apply, and the detector expected to go red"
         ),
         "home_section": "## Who owes what",
-        "copy_holder": "agents/implementer.md",
-        "copy_holder_section": "## Validating your work order",
     },
     {
         "clause": "Unprovable as placed",
         "home_section": "## When the proof cannot be produced",
-        "copy_holder": "agents/implementer.md",
-        "copy_holder_section": "## The rules",
     },
     {
         "clause": "Unreachable through this entry point",
         "home_section": "## When the proof cannot be produced",
-        "copy_holder": "agents/implementer.md",
-        "copy_holder_section": "## The rules",
     },
     {
         "clause": "Unrunnable here",
         "home_section": "## When the proof cannot be produced",
-        "copy_holder": "agents/implementer.md",
-        "copy_holder_section": "## The rules",
     },
     {
         "clause": "32 KiB",
         "home_section": "## The record",
-        "copy_holder": "agents/implementer.md",
-        "copy_holder_section": "## The rules",
     },
     {
         "clause": "128 KiB",
         "home_section": "## The record",
-        "copy_holder": "agents/implementer.md",
-        "copy_holder_section": "## The rules",
     },
     {
         "clause": "per guarded element",
         "home_section": "## The record",
-        "copy_holder": "skills/workhorse/SKILL.md",
-        "copy_holder_section": "## 8. Verify — re-run every receipt yourself",
     },
     {
         "clause": "through the path the test uses",
@@ -165,6 +147,7 @@ _CLAUSE_ROWS = [
     },
 ]
 
+_HELD_CLAUSE_ROWS = [row for row in _CLAUSE_ROWS if "copy_holder" in row]
 
 
 def _read(rel):
@@ -238,12 +221,14 @@ def _check_clause_sync(row, read_text=None):
         read_text = _read
     clause = row["clause"]
     home_section = row["home_section"]
-    copy_holder = row["copy_holder"]
-    copy_holder_section = row["copy_holder_section"]
     if clause not in _file_section(_HOME, home_section, read_text):
         raise AssertionError(
             f"{_HOME} (section {home_section}): clause missing — re-sync: {clause!r}"
         )
+    copy_holder = row.get("copy_holder")
+    if copy_holder is None:
+        return
+    copy_holder_section = row["copy_holder_section"]
     if clause not in _file_section(copy_holder, copy_holder_section, read_text):
         raise AssertionError(
             f"{copy_holder} (section {copy_holder_section}): clause missing — "
@@ -532,7 +517,7 @@ def test_negative_home_heading_missing(heading):
         _check_home_heading(mutated, heading)
 
 
-@pytest.mark.parametrize("row", _CLAUSE_ROWS, ids=[r["clause"] for r in _CLAUSE_ROWS])
+@pytest.mark.parametrize("row", _HELD_CLAUSE_ROWS, ids=[r["clause"] for r in _HELD_CLAUSE_ROWS])
 def test_negative_clause_missing_from_copy_holder(row):
     lines = _read(row["copy_holder"]).splitlines()
     start, end = _section_span(lines, row["copy_holder_section"], row["copy_holder"])
@@ -586,11 +571,9 @@ def test_negative_consumer_pointer_over_count_in_section():
         _check_consumer_pointer_in_section(synthetic, "synthetic.md", "## Section A", 1)
 
 
-@pytest.mark.parametrize("row", _CLAUSE_ROWS, ids=[r["clause"] for r in _CLAUSE_ROWS])
+@pytest.mark.parametrize("row", _HELD_CLAUSE_ROWS, ids=[r["clause"] for r in _HELD_CLAUSE_ROWS])
 def test_negative_clause_planted_elsewhere_in_copy_holder(row):
-    plant_section = (
-        "## The rules" if row["copy_holder_section"] != "## The rules" else "## Validating your work order"
-    )
+    plant_section = "## Some other section"
     synthetic_text = "\n".join([
         row["copy_holder_section"],
         "Section body without the clause.",

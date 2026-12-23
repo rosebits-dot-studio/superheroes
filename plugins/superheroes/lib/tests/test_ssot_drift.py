@@ -18,7 +18,9 @@ are gone with them; no lib/*.js copy-holders remain):
 - Model-registry leak scan (_CONCRETE_MODEL_TOKENS)     (home: model_registry.py + retired literals)
 - Base-guard refusal reasons                           (home: review_base_guard.py)
 - Omission floor + PR-body marker semantics (§10.7)   (home: CONVENTIONS.md §10.7;
-  copy-holders: review-discipline.md, workhorse §11, review-code step 7, pr_body_regions.py)
+  copy-holders: review-discipline.md, skills/workhorse/reference/handback.md § The owner half,
+  review-code step 7, pr_body_regions.py; the charter's PR-body skeleton under § Handing back holds
+  the slot marker, the advisor reminder and the close link)
 - Session modes                                       (home: review_base_guard.py)
 - Wave-watch verbs and exit contract                     (home: wave_watch.py)
 - Issue-contract refusal table + charter skeleton        (home: issue_contract.py)
@@ -28,16 +30,13 @@ are gone with them; no lib/*.js copy-holders remain):
 - R5 weight vocabulary + R7 park surface (pinned literals) (home: epic register when
   reachable; copy-holders: architect-discovery, showrunner SKILL.md, epic children)
 - Anchor invariant clauses + inversions       (home: skills/showrunner/reference/issue-contract.md;
-  copy-holders: skills/workhorse/SKILL.md (operative resolution bullets, log-side paragraph,
-  stop), skills/showrunner/SKILL.md (filing, repair, notice and standing-row clauses),
+  copy-holders: skills/showrunner/SKILL.md (filing, repair, notice and standing-row clauses),
   skills/showrunner/reference/vet-receipt.md (owner-half delivery clause))
 - Pre-doctrine on-ramp structure (home: skills/showrunner/reference/issue-contract.md
-  § Pre-doctrine issues; copy-holder: skills/workhorse/SKILL.md anchor-intake repair
-  template)
-- Four-route drift (R6 register → two charters + five prose/registry copies) (home:
+  § Pre-doctrine issues)
+- Four-route drift (R6 register → the showrunner charter + five prose/registry copies) (home:
   docs/superheroes/front-half-sdlc-core-6181ee/register.md R6; copy-holders: skills/showrunner/SKILL.md
-  routing block + frontmatter description, skills/workhorse/SKILL.md §1 intake,
-  skills/configure/reference/preflight.md §E, README.md Showrunner section, CONVENTIONS.md Showrunner
+  routing block + frontmatter description, skills/configure/reference/preflight.md §E, README.md Showrunner section, CONVENTIONS.md Showrunner
   cast bullet, eval/skills/registry.json requiredPhrases)
 
 The reviewer-roster and docs-location clusters live in their topical sibling guards
@@ -985,11 +984,24 @@ def _conventions_section_10_7():
     return m.group(0)
 
 
-def _workhorse_section_11():
-    text = _read("skills/workhorse/SKILL.md")
-    m = re.search(r"## 11\. Hand back the ready PR.*?(?=\n## 12\.)", text, re.DOTALL)
-    assert m, "workhorse SKILL.md §11 not found"
-    return m.group(0)
+_HANDBACK_DOC = "skills/workhorse/reference/handback.md"
+_HANDBACK_OWNER_HALF_LABEL = "skills/workhorse/reference/handback.md § The owner half"
+
+
+def _handback_owner_half():
+    parts = _read(_HANDBACK_DOC).split("\n## The owner half\n")
+    assert len(parts) == 2, "handback.md: expected exactly one '## The owner half' heading"
+    return parts[1].split("\n## ", 1)[0]
+
+
+def _workhorse_pr_body_skeleton():
+    """The fenced PR-body skeleton under the builder charter's ``## Handing back``."""
+    parts = _read("skills/workhorse/SKILL.md").split("\n## Handing back\n")
+    assert len(parts) == 2, "workhorse/SKILL.md: expected exactly one '## Handing back' heading"
+    blocks = re.findall(r"^```markdown\n(.*?)^```$", parts[1], re.MULTILINE | re.DOTALL)
+    assert len(blocks) == 1, (
+        "workhorse/SKILL.md § Handing back: expected one PR-body skeleton, found %d" % len(blocks))
+    return blocks[0]
 
 
 def _review_discipline_ship_phase_honesty():
@@ -1013,7 +1025,7 @@ def _review_code_step_7():
 # CONVENTIONS §10.7 carries two distinct marker families, and only one of them propagates.
 #
 # The OMISSION FLOOR family is a PR-body contract every copy-holder restates, so §11 drift
-# applies to it: review-discipline.md, workhorse §11 and review-code step 7 must each carry it.
+# applies to it: review-discipline.md, handback.md and review-code step 7 must each carry it.
 _FLOOR_MARKERS = frozenset({
     "<!-- superheroes:build-record -->",
     "<!-- superheroes:degradations -->",
@@ -1071,10 +1083,9 @@ _OMISSION_FLOOR_ENUMERATION_PINS = {
         "  **not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation** "
         "(sorted in skills/workhorse/reference/handback.md § Disclosed degradations)."
     ),
-    "skills/workhorse/SKILL.md §11": (
-        "(1) every\n"
-        "  **deferred** DoD row; (2) every **blocking or important** review finding that was **not fixed**,\n"
-        "  whatever its disposition is called; (3) every **costly disclosed degradation** "
+    _HANDBACK_OWNER_HALF_LABEL: (
+        "(1) every **deferred** DoD row; (2) every **blocking or important** review finding that was\n"
+        "**not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation**\n"
         "(sorted in skills/workhorse/reference/handback.md § Disclosed degradations)."
     ),
     "skills/review-code/SKILL.md step 7": (
@@ -1200,46 +1211,6 @@ def _showrunner_slot_write_bullet():
     return m.group(0)
 
 
-def _workhorse_close_link_directive_sentence():
-    """§11's close-link directive sentence — the body's first line is the close link."""
-    section = _workhorse_section_11()
-    m = re.search(
-        r"\*\*The body's first line is the close link.*?\*\*",
-        section,
-        re.DOTALL,
-    )
-    assert m, (
-        "workhorse/SKILL.md §11 close-link directive sentence not found (moved or reworded?)"
-    )
-    return m.group(0)
-
-
-def _workhorse_git_identity_section2_paragraph():
-    """§2's git-identity cascade paragraph — Third, and at every commit after."""
-    text = _read("skills/workhorse/SKILL.md")
-    m = re.search(
-        r"\*\*Third, and at every commit after.*?(?=\n\nYour own worktree)",
-        text,
-        re.DOTALL,
-    )
-    assert m, (
-        "workhorse/SKILL.md §2 git-identity cascade paragraph not found (moved or reworded?)"
-    )
-    return m.group(0)
-
-
-def _workhorse_advisor_vet_bullet():
-    """§11's `## Advisor vet` bullet — the builder's stamp instruction and the reminder it seeds."""
-    section = _workhorse_section_11()
-    m = re.search(
-        r"- \*\*`## Advisor vet`\*\*.*?(?=\nThe advisor makes the)",
-        section,
-        re.DOTALL,
-    )
-    assert m, "workhorse/SKILL.md §11 `## Advisor vet` bullet not found (moved or reworded?)"
-    return m.group(0)
-
-
 def _owner_half_register_from_home():
     """The four register elements, parsed from their authoritative home in vet-receipt.md."""
     text = _read("skills/showrunner/reference/vet-receipt.md")
@@ -1258,7 +1229,10 @@ def _owner_half_register_from_home():
     return [i.strip().rstrip(".") for i in items]
 
 
-def _assert_omission_floor_matches_home(copy_text, label, home):
+def _assert_omission_floor_matches_home(copy_text, label, home, marker_text=None):
+    """``marker_text`` is where the copy-holder states the floor markers, when that is wider than
+    the section carrying its three rows."""
+    marker_text = copy_text if marker_text is None else marker_text
     row_terms, markers = _omission_floor_expectations_from_home(home)
     assert label in _OMISSION_FLOOR_ENUMERATION_PINS, (
         "%s: copy-holder passed with no enumeration pin registered — "
@@ -1277,7 +1251,7 @@ def _assert_omission_floor_matches_home(copy_text, label, home):
             if term.lower() not in lower:
                 missing.append("row%d term %r" % (i, term))
     for marker in markers:
-        if marker not in copy_text:
+        if marker not in marker_text:
             missing.append("marker %r" % marker)
     if "none" not in lower or ("absent" not in lower and "absence" not in lower):
         missing.append("None vs marker absence")
@@ -1295,12 +1269,13 @@ def test_omission_floor_matches_conventions_10_7():
     )
 
     copies = (
-        ("rubric/review-discipline.md (Ship-phase honesty)", _review_discipline_ship_phase_honesty()),
-        ("skills/workhorse/SKILL.md §11", _workhorse_section_11()),
-        ("skills/review-code/SKILL.md step 7", _review_code_step_7()),
+        ("rubric/review-discipline.md (Ship-phase honesty)", _review_discipline_ship_phase_honesty(), None),
+        # handback.md states the floor's rows in § The owner half and its markers further down.
+        (_HANDBACK_OWNER_HALF_LABEL, _handback_owner_half(), _read(_HANDBACK_DOC)),
+        ("skills/review-code/SKILL.md step 7", _review_code_step_7(), None),
     )
-    for label, text in copies:
-        _assert_omission_floor_matches_home(text, label, home)
+    for label, text, marker_text in copies:
+        _assert_omission_floor_matches_home(text, label, home, marker_text)
 
 
 _BUILD_DEVIATIONS_HEADING = "### Build deviations: only costly ones are accepted on the merge sheet"
@@ -1637,102 +1612,75 @@ def test_stamp_instructions_name_the_body_marker_specifically():
 
     A rename already failed loudly. What passed was a valid-for-valid substitution — editing a
     stamp instruction from advisor-vet to a sibling such as vet-receipt — which would misdirect the
-    stamp and break the detection path. #794 makes the workhorse a stamp-instruction holder too, so
-    both legs are pinned, and both are pinned to a marker DERIVED from §10.7.
+    stamp and break the detection path. The builder's skeleton stamps the slot too (#794), so
+    both legs are pinned, and both are pinned to a marker DERIVED from §10.7. The skeleton also
+    carries the floor markers, which are set aside.
     """
     body_marker = _body_marker_from_conventions(_conventions_section_10_7())
-    for label, text in (
-        ("showrunner/SKILL.md duty-4 slot-write bullet", _showrunner_slot_write_bullet()),
-        ("workhorse/SKILL.md §11 `## Advisor vet` bullet", _workhorse_advisor_vet_bullet()),
+    for label, found in (
+        ("showrunner/SKILL.md duty-4 slot-write bullet",
+         set(_anchor_markers(_showrunner_slot_write_bullet()))),
+        ("workhorse/SKILL.md § Handing back skeleton",
+         set(_anchor_markers(_workhorse_pr_body_skeleton())) - _FLOOR_MARKERS),
     ):
-        found = set(_anchor_markers(text))
         assert found == {body_marker}, (
             "%s names marker(s) %r; §10.7 says the PR-body marker is %r — a stamp instruction "
             "naming any other marker misdirects the stamp" % (label, sorted(found), body_marker)
         )
+    # The handback check wants one standalone marker line and refuses none or two. The line is exact,
+    # with no trailing space, because the duplicate-marker test edits it by its exact text.
+    import vet_slot
+
+    skeleton = _workhorse_pr_body_skeleton()
+    assert len(vet_slot._find_live_standalone_markers(skeleton, body_marker)) == 1
+    assert skeleton.splitlines().count(body_marker) == 1
 
 
 def test_pr_body_skeleton_stamps_the_marker_and_seeds_the_advisor_reminder():
-    """§10.7 + #794 D1/D3: the §11 skeleton emits the slot marker AND the reminder beneath it.
+    """§10.7 + #794 D1/D3: the skeleton emits the slot marker AND the reminder beneath it.
 
     D1 exists because the skeleton omitted the marker 7-for-7. D3 exists because pre-stamping the
     marker destroys the signal that told a dropped advisor write from a vet not yet written — the
     reminder takes it over, so the two ship together or the detection path is worse than before.
-
-    The builder-authorship assertion catches swapping the builder-stamps imperative for an
-    advisor-stamps claim — D1's original defect reproduced with every other predicate still true.
+    The register's shape is not restated here: the reminder names its home.
     """
-    bullet = _workhorse_advisor_vet_bullet()
+    skeleton = _workhorse_pr_body_skeleton()
     body_marker = _body_marker_from_conventions(_conventions_section_10_7())
-    assert body_marker in bullet, (
-        "§11's `## Advisor vet` bullet does not emit %r — the slot ships unstamped" % body_marker
+    assert body_marker in skeleton, (
+        "the PR-body skeleton does not emit %r — the slot ships unstamped" % body_marker
     )
-    reminder = re.search(r"<!-- advisor:.*?-->", bullet, re.DOTALL)
+    reminder = re.search(r"<!-- advisor:.*?-->", skeleton, re.DOTALL)
     assert reminder, (
-        "§11's `## Advisor vet` bullet seeds no `<!-- advisor: ... -->` reminder — a pre-stamped "
-        "marker with no reminder cannot distinguish a dropped advisor write from a vet not yet "
-        "written (#794 D3)"
+        "the PR-body skeleton seeds no `<!-- advisor: ... -->` reminder — a pre-stamped marker with "
+        "no reminder cannot distinguish a dropped advisor write from a vet not yet written (#794 D3)"
     )
     assert "superheroes:advisor-vet" not in reminder.group(0), (
         "the reminder nests the marker literal inside another HTML comment; the marker must be "
         "emitted separately (#794 D3 implementer note)"
     )
-    assert "vet-receipt.md" in reminder.group(0), (
+    assert "skills/showrunner/reference/vet-receipt.md" in reminder.group(0), (
         "the reminder does not point the advisor at the receipt contract it exists to name"
     )
-    assert "FIRST" in reminder.group(0), (
-        "the reminder no longer carries the receipt-first step (FIRST)"
+    assert "BEFORE writing this slot, post the receipt" in reminder.group(0), (
+        "the reminder no longer carries the receipt-first step"
     )
     assert "replace this comment" in reminder.group(0), (
         "the reminder no longer carries the replace-this-comment step"
     )
-    assert re.search(r"owner-half\s+register", reminder.group(0)), (
-        "the reminder no longer teaches the owner-half register shape"
-    )
-    elements = _owner_half_register_from_home()
-    plain = " ".join(reminder.group(0).split()).replace("**", "").lower()
-    missing = [e for e in elements if e.lower() not in plain]
-    assert not missing, (
-        "§11 advisor reminder is missing register element(s) %r "
-        "(home: skills/showrunner/reference/vet-receipt.md)" % missing
-    )
-    indices = [plain.index(e.lower()) for e in elements]
-    for i in range(len(indices) - 1):
-        assert indices[i] < indices[i + 1], (
-            "§11 advisor reminder register elements out of order: %r before %r"
-            % (elements[i], elements[i + 1])
-        )
-    assert re.search(
-        r"builder creates and pre-stamps|You stamp the marker so the advisor never has to",
-        bullet,
-        re.IGNORECASE,
-    ), (
-        "§11's `## Advisor vet` bullet no longer asserts the builder creates and pre-stamps the slot"
-    )
-    assert not re.search(
-        r"advisor stamps the marker|the builder never stamps",
-        bullet,
-        re.IGNORECASE,
-    ), (
-        "§11's `## Advisor vet` bullet assigns marker stamping to the advisor instead of the builder"
-    )
-    assert bullet.index(body_marker) < bullet.index(reminder.group(0)), (
+    # axis: the standalone marker line sits above the reminder, not an inline mention — see bite-proof record wo_2717_slim_builder
+    assert skeleton.index("\n%s\n" % body_marker) < skeleton.index(reminder.group(0)), (
         "the reminder must sit BELOW the marker, not above it"
     )
 
 
 def test_pr_body_skeleton_opens_with_the_close_link():
-    """§11 + the 2026-08-02 rider: the body's first line is the close link.
+    """The 2026-08-02 rider: the body's first line is the close link.
 
     A close-state sweep of 20 merged PRs found 5 shipped issues left open for want of this one
     mechanical line — a 25% escape rate the template owns, not the builder's memory.
     """
-    directive = _workhorse_close_link_directive_sentence()
-    assert "`Closes #<issue>.`" in directive, (
-        "§11 close-link directive no longer names the `Closes #<issue>.` first line"
-    )
-    assert re.search(r"first line[^.]{0,80}close link", directive, re.IGNORECASE), (
-        "§11 close-link directive names the close link but no longer says it is the body's FIRST line"
+    assert _workhorse_pr_body_skeleton().splitlines()[0] == "Closes #<issue>.", (
+        "the PR-body skeleton's first line is no longer the `Closes #<issue>.` close link"
     )
 
 
@@ -1766,33 +1714,6 @@ def test_owner_half_register_matches_its_home():
     assert "vet-receipt.md" in bullet, (
         "the charter's register copy no longer points at its authoritative home"
     )
-
-
-def test_workhorse_git_identity_prose_matches_the_doctrine():
-    """§11 + launch-doctrine: workhorse git-identity prose carries the doctrine's cascade terms.
-
-    Source: launch_doctrine.RULING_TEXT['git-identity'] — the machine-parsed ruling the launcher
-    delivers; the workhorse copies speak in charter voice but must not drift from these terms.
-    """
-    import launch_doctrine as LD
-
-    ruling = LD.RULING_TEXT["git-identity"]
-    required = (
-        "repo-local",
-        "global",
-        "`-c user.name`",
-        "`-c user.email`",
-    )
-    for term in required:
-        assert term in ruling, "doctrine ruling missing load-bearing term %r" % term
-
-    for label, text in (
-        ("workhorse/SKILL.md §2", _workhorse_git_identity_section2_paragraph()),
-    ):
-        missing = [t for t in required if t not in text]
-        assert not missing, (
-            "%s: git-identity prose drift — missing doctrine term(s) %r" % (label, missing)
-        )
 
 
 def _showrunner_orchestration_duty():
@@ -2238,7 +2159,6 @@ _REGISTER_CHECK_VERIFICATION_SENTENCE_CLAUSE = (
 )
 
 _REGISTER_CHECK_VERIFICATION_SENTENCE_COPY_HOLDERS = {
-    "skills/workhorse/SKILL.md": 1,
     "skills/showrunner/SKILL.md": 2,
     "skills/showrunner/reference/register-check.md": 3,
 }
@@ -2738,23 +2658,6 @@ def _anchor_resolution_bullets(rel):
     return bullets
 
 
-def _workhorse_intake_anchor_section():
-    text = _read("skills/workhorse/SKILL.md")
-    m = re.search(
-        r"(^\*\*Confirm the Anchor resolves before any spend\.\*\*.*?)"
-        r"(?=^\*\*Launch-prompt discipline\.\*\*)",
-        text,
-        re.MULTILINE | re.DOTALL,
-    )
-    assert m, (
-        "workhorse/SKILL.md: anchor intake section not found (moved or reworded?)"
-    )
-    span = m.group(1)
-    body = "\n".join(span.splitlines()[1:])
-    assert body.strip(), "workhorse/SKILL.md: anchor intake section body is empty"
-    return span
-
-
 def _issue_contract_section(heading):
     text = _read("skills/showrunner/reference/issue-contract.md")
     m = re.search(
@@ -2852,16 +2755,7 @@ def test_anchor_doctrine_forbids_inverted_cursor_forms():
 
 
 def test_anchor_stop_and_repair_is_two_sided():
-    # axis: builder and advisor repair halves must both appear where required
-    intake = _workhorse_intake_anchor_section()
-    intake_norm = _anchor_whitespace_normalize(intake)
-    assert _anchor_whitespace_normalize("stop before any spend") in intake_norm, (
-        "workhorse intake missing stop-before-spend clause (moved or reworded?)"
-    )
-    assert _anchor_whitespace_normalize("You never repair the anchor yourself") in intake_norm, (
-        "workhorse intake missing never-repair clause (moved or reworded?)"
-    )
-
+    # axis: the advisor's repair paragraph and the home's stop must both appear
     repair_para = _showrunner_repair_anchor_stop_paragraph()
     repair_norm = _anchor_whitespace_normalize(repair_para)
     for phrase in (
@@ -2961,30 +2855,7 @@ def test_superseded_ruling_notice_duty_in_showrunner_charter():
 
 
 def test_anchor_stop_terminal_and_resume_gate():
-    # axis: stop terminal differs from register-check park; resume and repair gates pinned
-    intake = _workhorse_intake_anchor_section()
-    intake_norm = _anchor_whitespace_normalize(intake)
-    assert _anchor_whitespace_normalize(
-        "not the same terminal"
-    ) in intake_norm, (
-        "workhorse intake missing not-the-same-terminal clause (moved or reworded?)"
-    )
-    assert _anchor_whitespace_normalize(
-        "register-check parks"
-    ) in intake_norm, (
-        "workhorse intake missing register-check-parks clause (moved or reworded?)"
-    )
-    assert _anchor_whitespace_normalize(
-        "Post the report on the issue"
-    ) in intake_norm, (
-        "workhorse intake missing post-report-on-issue clause (moved or reworded?)"
-    )
-    assert _anchor_whitespace_normalize(
-        "resumes only on the advisor's word"
-    ) in intake_norm, (
-        "workhorse intake missing resumes-only clause (moved or reworded?)"
-    )
-
+    # axis: resume and repair gates pinned
     repair_para = _showrunner_repair_anchor_stop_paragraph()
     repair_norm = _anchor_whitespace_normalize(repair_para)
     assert _anchor_whitespace_normalize(
@@ -3005,8 +2876,7 @@ def test_anchor_stop_terminal_and_resume_gate():
 
 
 # --- Sub-cluster: pre-doctrine on-ramp structure -----------------------------
-# (home: skills/showrunner/reference/issue-contract.md § Pre-doctrine issues;
-# copy-holder: skills/workhorse/SKILL.md anchor-intake repair template)
+# (home: skills/showrunner/reference/issue-contract.md § Pre-doctrine issues)
 # The slot sequence and the build-ready completion tokens are NOT the prose's to declare
 # — both are read out of lib/issue_contract.py, the runtime home, and the prose surfaces
 # are checked against it. There is no level above that module in this chain.
@@ -3085,8 +2955,7 @@ def _issue_contract_contents_block():
 
 def _pre_doctrine_template_fence():
     """The single fenced retrofit template in § Pre-doctrine issues — the prose copy of
-    the runtime slot sequence the workhorse field bullets copy in turn. Fails closed on
-    a missing or duplicated fence."""
+    the runtime slot sequence. Fails closed on a missing or duplicated fence."""
     section = _pre_doctrine_section()
     fences = _PRE_DOCTRINE_TEMPLATE_FENCE_RE.findall(section)
     assert len(fences) == 1, (
@@ -3327,15 +3196,15 @@ def test_pre_doctrine_section_carries_no_register_token():
 
 
 def test_pre_doctrine_template_slot_order_matches_runtime_slots():
-    # axis: copy-holder ORDER — the workhorse field bullets carry the home
-    # template's slot sequence, in that order, followed by the separator and
-    # original-body fields. The expected sequence is the RUNTIME contract's
+    # axis: template ORDER — the fenced template in the home carries the slot
+    # sequence, followed by the separator and original-body fields. The
+    # expected sequence is the RUNTIME contract's
     # issue_contract.SLOTS — cross-checked against the fenced template in
     # issue-contract.md § Pre-doctrine issues — never hand-written here.
     _pre_doctrine_template_slot_order()
 
 
-# --- Cluster: four-route drift (register R6 → the two charters) ---------------
+# --- Cluster: four-route drift (register R6 → the showrunner charter) ---------
 
 _ROUTING_REGISTER_REL = (
     "../../docs/superheroes/front-half-sdlc-core-6181ee/register.md"
@@ -3657,59 +3526,6 @@ def _showrunner_routing_block():
     return block
 
 
-def _workhorse_intake_section():
-    text = _read(_ROUTING_WORKHORSE_CHARTER)
-    m = re.search(
-        r"^## 1\. Intake — read the route and get the go-ahead\n(.*?)(?=^## 2\.|\Z)",
-        text,
-        re.MULTILINE | re.DOTALL,
-    )
-    assert m, (
-        "workhorse/SKILL.md: §1 Intake section not found (moved or reworded?)"
-    )
-    body = m.group(1)
-    assert body.strip(), (
-        "workhorse/SKILL.md: §1 Intake section body is empty (moved or reworded?)"
-    )
-    return body
-
-
-def _workhorse_route_carry_sentence():
-    section = _workhorse_intake_section()
-    lines = section.splitlines()
-    carry_lines = []
-    started = False
-    for line in lines:
-        if line.startswith(
-            "A routed issue carries exactly one of the advisor's four routes"
-        ):
-            started = True
-            carry_lines.append(line)
-        elif started:
-            if line.strip() == "" or line.startswith("- "):
-                break
-            carry_lines.append(line)
-    assert carry_lines, (
-        "workhorse/SKILL.md: routed-issue route sentence not found "
-        "(moved or reworded?)"
-    )
-    return "\n".join(carry_lines)
-
-
-def _workhorse_route_bullet_names():
-    section = _workhorse_intake_section()
-    names = []
-    for line in section.splitlines():
-        m = re.match(r"^- \*\*`([^`]+)`\*\*", line)
-        if m:
-            names.append(m.group(1))
-    assert len(names) == 4, (
-        "workhorse/SKILL.md: expected exactly four §1 route bullets, found %d: %r"
-        % (len(names), names)
-    )
-    return names
-
-
 def _routing_charter_surfaces():
     return (
         _ROUTING_SHOWRUNNER_CHARTER,
@@ -3776,7 +3592,7 @@ def test_r6_route_spans_in_showrunner_routing_block():
     )
 
 
-def test_route_names_enumerated_in_order_in_both_charters():
+def test_route_names_enumerated_in_order_in_the_showrunner_charter():
     # axis: completeness and order of route-name enumeration — duplicate-sensitive list compare
     entry = _routing_parse_r6_entry_text()
     expected = _routing_route_names_from_r6(entry)
@@ -3793,23 +3609,6 @@ def test_route_names_enumerated_in_order_in_both_charters():
     assert showrunner_names == expected, (
         "showrunner route-name list drift — expected %r, found %r"
         % (expected, showrunner_names)
-    )
-    workhorse_sentence = _workhorse_route_carry_sentence()
-    workhorse_names = re.findall(r"`([^`]+)`", workhorse_sentence)
-    assert workhorse_names == expected, (
-        "workhorse route-carry sentence list drift — expected %r, found %r"
-        % (expected, workhorse_names)
-    )
-    workhorse_bullets = _workhorse_route_bullet_names()
-    bullet_drift = [
-        name
-        for name in expected
-        if workhorse_bullets.count(name) != 1
-    ]
-    assert not bullet_drift, (
-        "workhorse §1 route-bullet list drift — each R6 name must appear once "
-        "in bullets; problems for %r in %r"
-        % (bullet_drift, workhorse_bullets)
     )
 
 

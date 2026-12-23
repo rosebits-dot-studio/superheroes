@@ -14,7 +14,6 @@ if _LIB not in sys.path:
 import cloud_builder  # noqa: E402
 
 _CLOUD_REF = "skills/workhorse/reference/cloud.md"
-_CLOUD_SECTIONS = ("1", "2", "3", "10", "11", "12")
 
 
 def _read_plugin(rel):
@@ -22,18 +21,12 @@ def _read_plugin(rel):
         return fh.read()
 
 
-def _charter_section(number):
-    chunks = re.split(r"(?m)^## ", _read_plugin("skills/workhorse/SKILL.md"))
-    found = [chunk for chunk in chunks if chunk.startswith(number + ". ")]
-    assert len(found) == 1, "charter section %s: expected one heading, found %d" % (number, len(found))
-    return found[0]
-
-
-@pytest.mark.parametrize("number", _CLOUD_SECTIONS)
-def test_each_cloud_section_points_at_the_cloud_reference(number):
-    # axis: section pointers; a cloud section of the charter with no pointer to the cloud reference
-    assert _CLOUD_REF in _charter_section(number), (
-        "charter section %s has no pointer to %s" % (number, _CLOUD_REF))
+def test_the_charter_situations_table_points_at_the_cloud_reference():
+    # axis: the cloud pointer; the situations table's cloud-session row no longer naming the cloud reference
+    table = _section_of("skills/workhorse/SKILL.md", "Pages for particular situations")
+    rows = [line for line in table.splitlines() if "`Place: cloud session`" in line]
+    assert len(rows) == 1, "charter situations table: expected one cloud-session row, found %d" % len(rows)
+    assert _CLOUD_REF in rows[0], "the cloud-session row has no pointer to %s" % _CLOUD_REF
 
 
 def _named_verbs(text):

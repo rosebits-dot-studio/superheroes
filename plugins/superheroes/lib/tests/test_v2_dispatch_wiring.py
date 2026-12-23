@@ -36,6 +36,7 @@ def _read(rel):
 
 
 WORKHORSE = "skills/workhorse/SKILL.md"
+HANDBACK = "skills/workhorse/reference/handback.md"
 PREFLIGHT = "skills/configure/reference/preflight.md"
 CONFIG_DOCS = ("skills/configure/SKILL.md", "skills/configure/reference/set-up.md",
                "skills/configure/reference/view-and-tune.md")
@@ -285,14 +286,12 @@ def test_documented_effort_role_kinds_match_codex_effort():
 # --- Guard 3: observability wiring ------------------------------------------------------------
 
 def test_workhorse_requires_dispatch_provenance():
-    text = _read(WORKHORSE)
-    missing = []
-    if "engine + model in every work order" not in text:
-        missing.append("engine + model in every work order")
-    if "dispatch provenance" not in text:
-        missing.append("dispatch provenance")
+    record = _read(HANDBACK).split("\n## The build record\n")
+    assert len(record) == 2, f"{HANDBACK}: expected exactly one '## The build record' heading"
+    section = " ".join(record[1].split("\n## ", 1)[0].split())
+    missing = [phrase for phrase in ("dispatch provenance", "engine and model") if phrase not in section]
     assert not missing, (
-        f"{WORKHORSE} is missing required observability wiring phrase(s): {missing}"
+        f"{HANDBACK} § The build record is missing required observability wiring phrase(s): {missing}"
     )
 
 

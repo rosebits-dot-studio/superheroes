@@ -547,7 +547,8 @@ def _cli_proven(repo_root, base, head, proof):
 
 
 def _decide_cli(args):
-    """Run ``decide`` for the CLI. It passes no CI reader, so an earlier record written with CI pending reads full."""
+    """Run ``decide`` for the CLI, with the CI reader the review loop uses: an earlier record whose only gap was
+    pending CI is settled by CI's state now, and a CI nobody can read still reads full."""
     repo_root = args.repo_root
     if not os.path.isdir(repo_root):
         return _usage_error("--repo-root is not a directory: %s" % repo_root)
@@ -563,7 +564,8 @@ def _decide_cli(args):
         if fault is not None:
             return _usage_error("--proof is not a usable copy proof: %s" % fault)
         proven = _cli_proven(repo_root, args.base, head, proof)
-    result = decide(repo_root, args.base, head, _read_earlier(args.earlier_record), proven)
+    result = decide(repo_root, args.base, head, _read_earlier(args.earlier_record), proven,
+                    ci_state=production_ci_state(repo_root))
     delta = result.pop("deltaDiff")
     if args.delta_out is not None:
         try:

@@ -30,6 +30,7 @@ import core_md as CM
 import lane_call as LC
 import model_registry as MR
 import receipt_disclosures as RD
+from test_slim_builder_routes_2717 import compose_argv, passed
 
 THREE_VENDORS = ["claude", "codex", "cursor"]
 SPECIALISTS = ("security-reviewer", "premortem-reviewer")
@@ -270,6 +271,46 @@ def test_i2_codex_engine_with_an_unknown_host_keeps_the_claude_fallback_family_o
     for seat, entry in receipt["seats"].items():
         assert entry["source"] == SM.UNFILLED_SOURCE and entry["family"] is None, seat
     assert len([d for d in receipt["degradations"] if d["constraint"] == "host-model-unknown"]) == 1
+
+
+def _host_model_per_family():
+    """One host model for each family the registry can host, plus the unknown host."""
+    by_family = {}
+    for model in MR.claude_models() + MR.codex_models() + MR.cursor_models():
+        by_family.setdefault(MR.host_family(model), model)
+    return [*by_family.values(), ""]
+
+
+@pytest.mark.parametrize("host_model", _host_model_per_family(), ids=lambda m: m or "unknown-host")
+@pytest.mark.parametrize("engine", [v for v in MR.VENDORS if MR.family_for("implementer", v) is not None])
+def test_a_session_that_typed_the_code_never_gets_a_reviewer_of_its_family(capsys, engine, host_model):
+    # axis: whatever engine compose is given as the author, the host's family sits on no seat. This is the
+    # safe reading with AUTHOR_ENGINE unset; the next test is the build whose configured engine wrote nothing.
+    receipt = _compose(capsys, "--live-vendors", "claude,codex,cursor", "--implementation-engine", engine,
+                       "--host-model", host_model, "--pr-number", "2717")
+    host = MR.host_family(host_model) or "anthropic"
+    makers = {host, MR.family_for("implementer", engine)}
+    assert set(receipt["makerFamilies"]) == makers
+    assert set(receipt["seats"]) == set(SM.PANEL_ROSTER)
+    # Three families are live and at most two are makers, so an empty panel is a failure too.
+    for seat, entry in receipt["seats"].items():
+        assert entry["source"] != SM.UNFILLED_SOURCE, seat
+        assert entry["family"] and entry["family"] not in makers, seat
+
+
+def test_an_unused_implementation_engine_can_review_code_the_session_typed(capsys):
+    # axis: with the author read from the session's own engine, the configured engine's family fills every seat — see bite-proof record wo_2717_slim_builder
+    live = ("--live-vendors", "claude,codex", "--host-model", "claude-opus-5", "--pr-number", "2717")
+    receipt = _compose(capsys, *live, "--implementation-engine", "claude")
+    assert receipt["makerFamilies"] == ["anthropic"]
+    assert all(e["source"] != SM.UNFILLED_SOURCE for e in receipt["seats"].values())
+    assert _filled_families(receipt) == {"openai"}
+    # the recipe reads AUTHOR_ENGINE and falls back to the configured engine, the safe reading
+    for env, engine in (({"AUTHOR_ENGINE": "claude"}, "claude"), ({}, "codex")):
+        assert passed(compose_argv(IMPL_ENGINE="codex", **env), "--implementation-engine") == [engine]
+    # a helper that did write code still never reviews it
+    named = _compose(capsys, *live, "--implementation-engine", "claude", "--maker-family", "openai")
+    assert _filled_families(named) == set()
 
 
 def test_i2_codex_engine_on_a_codex_host_adds_no_second_maker(capsys):

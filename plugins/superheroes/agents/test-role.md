@@ -162,9 +162,9 @@ Collect findings under these named smells; **every finding cites its smell by na
   a git `user.email`, so a fixture's own commits succeeded locally **by construction**, the local
   run read ready, and the stack went red only in CI. The production half of that escape is
   `premortem-reviewer`'s, and the two halves take opposite remedies: production commits inherit the
-  *resolved* identity and a missing one parks, while a throwaway repo a fixture creates has no
-  configured identity on a CI runner and its commits pass an explicit inline one. Both are stated in
-  the workhorse charter's §2. What the fixture
+  *resolved* identity and a missing one parks (`rubric/launch-doctrine.md`, the `git-identity` ruling,
+  which covers production commits only), while a throwaway repo a fixture creates has no
+  configured identity on a CI runner, so its commits pass an explicit inline one. What the fixture
   half owes this smell is the red showing: that the check fails when the ambient identity is absent.
 
 ## Break-it tests

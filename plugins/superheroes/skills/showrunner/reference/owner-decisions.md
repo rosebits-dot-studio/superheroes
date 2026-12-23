@@ -800,8 +800,7 @@ never on its own schedule. Three things, and the duties above are untouched by t
 standing rule of the pass, not a ninth duty.
 
 - **Apply the memory-versus-plugin-surface routing test to what memory already holds.** The test
-  itself is not restated here — it is the **workhorse** charter's `## Memory` section, and the
-  charter's memory duty already points there. What the pass adds is *when*: the test is applied at
+  itself is not restated here — the showrunner charter's memory duty states it. What the pass adds is *when*: the test is applied at
   write time to one entry, and **here to the whole store**, where a rule that should have shipped has
   been sitting unnoticed — shipped to nobody, and reading as covered because the one session that
   remembers it keeps honouring it. A rule the test routes outward **moves to the surface**, and the

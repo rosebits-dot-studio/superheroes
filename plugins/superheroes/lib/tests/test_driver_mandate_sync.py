@@ -1,11 +1,10 @@
 """Drift guard for a driver-mandate fact across enumerated surfaces (CONVENTIONS §11.2 pattern 2).
 
 Guards one pinned clause: BACKGROUNDABLE_VERIFY, on
-``skills/review-code/reference/round-driver.md`` and ``skills/workhorse/SKILL.md`` (symmetric
-two-surface pin: whole-file count == 1 on each copy-holder; neither surface is authoritative).
+``skills/review-code/reference/round-driver.md`` (whole-file count == 1).
 
 What is guaranteed is **presence** of the pinned literal verbatim modulo ``*``-stripping and
-whitespace collapse. It is pinned **whole-file** because its surfaces carry `` ``` `` fences
+whitespace collapse. It is pinned **whole-file** because its surface carries `` ``` `` fences
 inside section-scoped regions.
 
 The guard does **not** detect a literal that is present but neutralized by surrounding prose;
@@ -29,7 +28,6 @@ _BACKGROUNDABLE_VERIFY = (
 
 _BACKGROUNDABLE_VERIFY_SURFACES = [
     "skills/review-code/reference/round-driver.md",
-    "skills/workhorse/SKILL.md",
 ]
 
 
@@ -44,7 +42,7 @@ def _read(rel):
 @pytest.mark.parametrize(
     "rel",
     _BACKGROUNDABLE_VERIFY_SURFACES,
-    ids=["round-driver", "workhorse"],
+    ids=["round-driver"],
 )
 def test_backgroundable_verify_present(rel):
     # axis: presence of BACKGROUNDABLE_VERIFY literal whole-file, exactly once

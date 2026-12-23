@@ -101,12 +101,11 @@ machine, under the same review, vet and merge rules either way.
 ## Workhorse — the builder session
 
 **Takes one routed issue to a ready PR.** A disposable session, one active builder per issue:
-it writes a short **build brief** (shape, contracts & state, reuse plan, hard seams, rejected
-alternatives, consequential flags), gets it checked pre-code by a fresh reviewer at
-comparable tier and from another vendor, then builds test-first with tiered subagents in small
-diffs, verifies UI work in a real browser via test-pilot, runs multi-model review with every
+it posts a short plan on the issue before code (the **build brief**), has it checked by one
+reviewer from outside its model family, types the code itself or hands parts to helpers, tries
+the change in the running app via test-pilot, runs multi-model review with every
 finding dispositioned in the PR body, and hands back a **ready PR**. That is the full lane; a
-small, low-risk change the advisor calls light gets the builder's own typing and one independent
+small, low-risk change the advisor calls light also posts a plan, which nobody checks, and gets one independent
 reviewer (plus the test reviewer when the change touches a test), and a change touching one of the project's risk areas, or whose risk is unclear (every
 change, until the project has done its Risk and trust sitting), always gets the full lane. It
 runs on the owner's machine or, for a project with cloud builds on, headless in a cloud session.
@@ -145,8 +144,8 @@ specifying; or a park note, when it stops before reaching an answer — never si
 
 ## Review Crew
 
-**The multi-model, cross-vendor review layer.** It checks the build brief before any code
-is written and reviews code with an auto-fix loop (`review-code`). A spec is reviewed by the three spec checks Discovery
+**The multi-model, cross-vendor review layer.** In the full lane it checks the build brief before any code
+is written. It reviews code with an auto-fix loop (`review-code`). A spec is reviewed by the three spec checks Discovery
 runs — gap review, the source check both ways, and grounding (see the-architect, above).
 Panels are composed to be vendor-complementary — models that didn't write the code (or the
 brief, or the spec) are the ones reviewing it, and no reviewer from a maker's family runs without
@@ -194,7 +193,7 @@ roll out across the guardian arc; this is the sweep it runs them in.
 
 - **Specs carry intent.** An owner-approved spec is the *what* — the contract a PR is held
   accountable to. The *how* stays the builder's: spelled out explicitly in the build brief,
-  checked once before code, and vetted against at the PR. No plan documents, no doc-review
+  checked once before code in the full lane, and vetted against at the PR. No plan documents, no doc-review
   treadmills.
 - **Review is structurally independent.** Cross-vendor panels mean models that didn't write
   the code review it; the advisor vets every PR with fresh context; merge approval stays with
