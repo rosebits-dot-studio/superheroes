@@ -418,8 +418,11 @@ The wave watch shows it as an ordinary park. The `cloud_parked.py` verbs read a 
    nothing was pushed, and write in the issue's STATE line that the plan check is still owed. Then launch
    its premise with `launcher.py launch --place cloud --cloud-sessions-file <file>`. When the premise
    carries `adoptsBranch`, the file is one JSON array of the cloud helper's `get_session` reads, one for
-   every earlier cloud session on the issue, step 3's included (§ Adoption mechanics, step 4); with no
-   head pushed, leave the flag out. The lane's recorded `park` stands.
+   each earlier cloud session on the issue that the launcher still checks, step 3's included (§ Adoption
+   mechanics, "Send a NOT-READY back", says which lanes need no read). When one of those sessions is
+   gone and `get_session` cannot return it, pass one complete session listing in place of the array,
+   under that section's conditions. With no head pushed, leave the flag out. The lane's recorded `park`
+   stands.
 
 **Checks after an account's first setup need no `/remote-env` pick.** A renewal or a new check on an
 account with a ready setup record names the record's environment, and `cloud_environment.py compare`
@@ -455,9 +458,9 @@ whose session started **after** the renewal goes to `sendBack`. A lane whose ses
    (`skills/workhorse/reference/cloud.md` § Workspace).
 3. When the builder's self-archive record is on the issue, or the session reads archived, run
    `cloud_recover.py assess` and follow § Adoption mechanics, step 4 (`successor`, then
-   `launcher.py launch`). Until one of those shows, wait. Nothing launches, and the next `send-back`
-   lists the lane under `adopting` as the reminder. The platform may still show the owner its own
-   prompt to allow the archive; recovery never waits on it.
+   `launcher.py launch` with the session read that step names). Until one of those shows, wait.
+   Nothing launches, and the next `send-back` lists the lane under `adopting` as the reminder. The
+   platform may still show the owner its own prompt to allow the archive; recovery never waits on it.
 4. If the builder says it has no tool that archives a session and posts no self-archive record, ask
    the owner to archive that one session. This is the only case the owner is asked.
 
@@ -622,7 +625,9 @@ Follow the doctrine rather than reconstructing a takeover from memory, which is 
      `delivered: true` nor `nothingReached: true`, and not at all after `nothingReached: true`.
   4. On `stopped`, record the lane's outcome `died` with `record-outcome`, post
      `cloud_builder.py superseded-notice --launch-id <the stopped lane>`'s `comment` on the issue,
-     then run `successor` and launch that premise with `launcher.py launch`. The notice comes before
+     then run `successor` and launch that premise with `launcher.py launch`, adding
+     `--cloud-sessions-file <file>` when the premise carries `adoptsBranch` and the launcher still needs
+     a session read for a lane ("Send a NOT-READY back" below says which). The notice comes before
      `successor`: a stamped original that wakes after the reset sees the notice (it names its launch
      id) and stands down, which covers a never-pushed lane too, and the notice stops it even when the
      successor runs on the owner's machine. `successor` reads the limit again just before it records
