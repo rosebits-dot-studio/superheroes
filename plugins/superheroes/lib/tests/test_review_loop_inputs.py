@@ -138,6 +138,27 @@ def test_no_pull_request_is_refused_and_says_draft(tmp_path):
     assert project.refusal().reason == "no-branch"
 
 
+def test_a_pull_request_that_conflicts_is_refused_before_anything_is_read(tmp_path):
+    # axis: a conflicting pull request starts no review; an unknown or missing answer does not stop one
+    project = Project(tmp_path)
+    project.pr["mergeable"] = "CONFLICTING"
+    assert project.refusal().reason == "pull-request-conflicts"
+    for value in ("UNKNOWN", "MERGEABLE", None):
+        project.pr["mergeable"] = value
+        assert project.start()["pr"] == 7
+    assert "mergeable" in inputs.PR_FIELDS.split(",")
+
+
+def test_a_rule_the_target_branch_changed_since_the_fork_is_given_as_the_target_has_it(tmp_path):
+    # axis: stale rules; a linked rules file only the target branch changed, left to the reviewers' old checkout
+    project = in_repo(tmp_path, base={"CLAUDE.md": "Read `docs/rules.md`.\n", "docs/rules.md": "old rule\n"})
+    git(project.root, "checkout", "--quiet", "main")
+    project.commit({"docs/rules.md": "new rule\n"})
+    project.push("main")
+    git(project.root, "checkout", "--quiet", "feature")
+    assert "## docs/rules.md\n\nnew rule" in read(project.calibration()["compiledPath"])
+
+
 def test_guard_refuses_another_branch(tmp_path):
     # axis: a branch that is neither named nor tracking the pull request's head is refused
     project = Project(tmp_path)

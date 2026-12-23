@@ -18,7 +18,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_loop_flow as flow  # noqa: E402
 import review_loop_state as rls  # noqa: E402
 
-START = "start.json"
 _SAVED = ("repoRoot", "maker", "pr", "replay", "focus", "noSweep", "proof", "lane", "resultFile")
 
 
@@ -49,13 +48,17 @@ def _refused(reason, detail):
 
 
 def _set_aside(session, state):
-    """Move away answers left in the folder, so a new review never takes another's."""
-    path = os.path.join(session, flow.ANSWERS)
-    if os.path.exists(path):
-        os.replace(path, os.path.join(session, "answers-before-%s.json" % state["generation"]))
+    """Move away answers and rulings left in the folder, so a new review never takes another's."""
+    for name in (flow.ANSWERS, flow.RULINGS):
+        path = os.path.join(session, name)
+        if os.path.exists(path):
+            kept = "%s-before-%s.json" % (os.path.splitext(name)[0], state["generation"])
+            os.replace(path, os.path.join(session, kept))
 
 
 def _fresh(session, args, why):
+    # a result left by an earlier review must not read as this one's
+    flow.write_result_file(args["resultFile"], "halt", 0, "the review has not ended")
     state = flow.new_state(args, why)
     _set_aside(session, state)
     rls.save(session, state)
@@ -65,7 +68,7 @@ def _fresh(session, args, why):
 def _again(session, why):
     """A new review from the saved arguments of a damaged one, or None when those cannot be read."""
     try:
-        with open(os.path.join(session, START), encoding="utf-8") as fh:
+        with open(os.path.join(session, flow.START), encoding="utf-8") as fh:
             args = json.load(fh)
     except (OSError, ValueError, RecursionError):
         return None
@@ -95,7 +98,7 @@ def _open(args, session):
         return out, state or {}
     saved = dict(zip(_SAVED, (os.path.abspath(args.repo_root), args.maker, args.pr, args.replay, args.focus,
                               args.no_sweep, args.proof and os.path.abspath(args.proof), args.lane, result)))
-    rls.write_file(session, START, json.dumps(saved))
+    rls.write_file(session, flow.START, json.dumps(saved))
     return None, _fresh(session, saved, why)
 
 

@@ -611,7 +611,7 @@ def test_the_result_file_is_clean_only_for_a_passed_review_and_never_overwrites(
     assert (refused["reason"], read(result)) == ("result-file-not-ours", "my notes\n")
     os.remove(result)
     out = world.run("--result-file", result)
-    assert not os.path.exists(result)
+    assert json.loads(read(result)) == {"action": "halt", "round": 0, "reason": "the review has not ended"}
     put(str(tmp_path), "result.json", "other notes\n")
     assert world.fix(out)["ending"] == "reviewed" and read(result) == "other notes\n"
     os.remove(result)
@@ -808,6 +808,293 @@ def test_a_proven_copy_is_left_out_of_the_reviewers_patch(tmp_path):
     world.run("--proof", str(tmp_path / "proof.json"))
     left = json.loads(read(world.engine.call("look-A-1")["leave_out_file"]))
     assert left == {"schema": "leave-out/1", "files": ["copy.py"]}
+
+
+def family(job):
+    return model_registry.model_family(job["seat"]["vendor"], job["seat"]["model"])
+
+
+def running(world, *keys):
+    """Leave the runs of `keys` unfinished."""
+    engine = world.seams["dispatch"]
+    world.seams["dispatch"] = lambda **job: (
+        {"ok": False, "terminal": False} if job["order_id"].split("-", 2)[2].rsplit("-", 1)[0] in keys
+        else engine(**job))
+
+
+def test_a_ruling_gone_before_the_record_holds_the_finding_for_the_owner(tmp_path):
+    # axis: a ruling is checked again before the record is written; a finding settled by a ruling taken back
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    assert world.call("next")["action"] == "run-tests"
+    world.comment = dict(world.comment, body="taken back")
+    out = world.drive(world.call("next"))
+    assert (out["action"], out.get("ending")) == ("done", "waiting for the owner"), out
+    held = world.record()["ending"]["held"]
+    assert [x["id"] for x in held] == ["LA1-1"]
+    assert held[0]["why"].startswith("its ruling is not on record any more: the ruling's comment")
+
+
+@pytest.mark.parametrize("status", ["not-reviewed", None])
+def test_a_result_is_clean_only_when_the_record_clears(tmp_path, status):
+    # axis: the record's status; a clean result beside a record that does not clear, or has no status
+    world = World(tmp_path)
+    write = world.seams["write_record"]
+    world.seams["write_record"] = lambda *args, **kwargs: dict(write(*args, **kwargs), status=status)
+    result = str(tmp_path / "result.json")
+    out = world.run("--result-file", result)
+    assert (out["ending"], out["testsPassed"]) == ("reviewed", True), out
+    assert json.loads(read(result))["action"] == "halt"
+    assert out["why"] == ["the record's status is %s" % (status or "missing")]
+
+
+def test_a_new_review_replaces_an_earlier_clean_result_at_once(tmp_path):
+    # axis: a stale result; an earlier review's clean result read while this one has not ended
+    result = str(tmp_path / "result.json")
+    put(str(tmp_path), "result.json", json.dumps({"action": "exit_clean", "round": 1, "reason": "old"}))
+    world = World(tmp_path / "w")
+    assert world.start("--result-file", result)["action"] == "run-tests"
+    assert json.loads(read(result)) == {"action": "halt", "round": 0, "reason": "the review has not ended"}
+
+
+def test_a_result_is_never_clean_while_head_is_not_the_reviewed_commit(tmp_path):
+    # axis: the commit a clean result names; a later commit read as passed
+    result = str(tmp_path / "result.json")
+    world = World(tmp_path / "w")
+    assert world.run("--result-file", result)["action"] == "done"
+    assert json.loads(read(result))["action"] == "exit_clean"
+    reviewed = world.head()
+    world.commit()
+    out = world.call("next")
+    assert json.loads(read(result))["action"] == "halt", out
+    assert out["action"] == "moved" and reviewed in out["detail"]
+    git(world.root, "reset", "--quiet", "--hard", reviewed)
+    assert world.call("next")["action"] == "done" and json.loads(read(result))["action"] == "exit_clean"
+
+
+def test_fixes_made_on_another_branch_are_not_taken(tmp_path):
+    # axis: the branch of the fixes; a commit on another branch, or on none, accepted as the fix
+    world = with_finding(tmp_path)
+    out = world.run()
+    git(world.root, "checkout", "--quiet", "-b", "side")
+    made = world.commit()
+    world.answer(out, commits=[made])
+    got = world.call("next")
+    assert (got["action"], got.get("fault")) == (
+        "fix", "the checked-out branch is side, but the review started on feature"), got
+    git(world.root, "checkout", "--quiet", "--detach")
+    assert "the checked-out branch is no branch" in faulted(world, out, commits=[made])
+    assert state_of(world)["turns"] == 0
+
+
+def test_a_fixed_answer_names_every_family_that_wrote_the_fix(tmp_path):
+    # axis: the makers of a fix; a fix taken with no list of who wrote it, or with a family nobody knows
+    world = with_finding(tmp_path)
+    out = world.run()
+    assert '"makers"' in out["answersShape"] and "helpers included" in out["answersShape"]
+    made = world.commit()
+    for makers in (None, [], "openai", [3], ["anthropic", None]):
+        world.answer(out, commits=[made], makers=makers)
+        got = world.call("next")
+        assert got["action"] == "fix", (makers, got)
+        assert "give makers" in got["fault"] and "helpers included" in got["fault"], makers
+    fault = faulted(world, out, commits=[made], makers=["mystery"])
+    assert fault.startswith("makers mystery cannot be used") and "abandon" not in fault, fault
+    assert (state_of(world)["turns"], state_of(world)["args"]["maker"]) == (0, ["anthropic"])
+    seats = state_of(world)["seats"]
+    assert world.fix(out, commits=[made], makers=["anthropic", "anthropic"])["action"] == "done"
+    assert (state_of(world)["args"]["maker"], state_of(world)["seats"]) == (["anthropic"], seats)
+
+
+def test_a_helper_that_joins_during_the_fixes_gets_new_seats_before_anything_is_asked(tmp_path):
+    # axis: independence of the fixes check; a seat of a helper's family checking the helper's fix
+    world = with_finding(tmp_path)
+    out = world.run()
+    helper = family(world.engine.call("check-1"))
+    world.fix(out, makers=["anthropic", helper])
+    assert family(world.engine.call("fixes-1")) not in ("anthropic", helper)
+    assert state_of(world)["args"]["maker"] == ["anthropic", helper]
+    assert [m["family"] for m in world.record()["makers"]] == ["anthropic", helper]
+
+
+def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):
+    # axis: no independent reviewer; the turn used or the maker added when nobody is left to check
+    world = with_finding(tmp_path)
+    out = world.run()
+    every = sorted({model_registry.family_for(role, vendor) for role in model_registry.roles()
+                    for vendor in model_registry.vendors()} - {None})
+    fault = faulted(world, out, makers=every)
+    assert "abandon the review if nobody else can write these fixes" in fault, fault
+    assert (state_of(world)["turns"], state_of(world)["args"]["maker"]) == (0, ["anthropic"])
+    assert json.loads(read(os.path.join(world.session, "start.json")))["maker"] == ["anthropic"]
+    assert "fixes-1" not in world.engine.keys()
+
+
+def test_a_review_that_starts_again_knows_the_helper(tmp_path):
+    # axis: the makers after damage; a review that starts again seating the family of a helper
+    world = with_finding(tmp_path)
+    out = world.run()
+    helper = family(world.engine.call("check-1"))
+    world.answer(out, makers=["anthropic", helper])
+    world.call("next")
+    put(world.session, rls.STATE_NAME, "{}")
+    world.engine.calls = []
+    assert world.call("next")["startedAgain"]
+    assert state_of(world)["args"]["maker"] == ["anthropic", helper]
+    assert helper not in [family(call) for call in world.engine.calls]
+
+
+def reviewers(world):
+    return [(r["name"], r["ran"]) for r in world.record()["reviewers"]]
+
+
+@pytest.mark.parametrize("other", ["running", FAILS])
+def test_an_abandoned_review_keeps_what_its_finished_looks_raised(tmp_path, other):
+    # axis: abandon during the looks; a finished look's findings, run and answer left out of the record
+    world = with_finding(tmp_path)
+    if other == FAILS:
+        world.engine.answers["look-B-1"] = FAILS
+        running(world, "look-groups", "check-1")
+    running(world, "look-B-1")
+    out = world.start("--max-wait", "0", replay="yes")
+    assert (out["action"], out["step"]) == ("again", "look"), out
+    if other == FAILS:
+        world.seams["dispatch"] = world.engine
+        running(world, "check-1")
+    out = world.call("abandon", "--why", "stopping")
+    assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
+    record = world.record()
+    assert [f["id"] for f in record["findings"]] == ["LA1-1"]
+    assert reviewers(world) == [("look-A-1", "engine-record"), ("look-B-1", "not-run")]
+    assert [x["file"] for x in record["rawOutputs"]] == ["answer-look-A-1.json"]
+
+
+def test_an_abandoned_review_with_no_finished_look_still_ends(tmp_path):
+    # axis: abandon with nothing finished; the abandoning stopped by runs that are still going
+    world = with_finding(tmp_path)
+    running(world, "look-A-1")
+    assert world.start("--max-wait", "0")["step"] == "look"
+    out = world.call("abandon", "--why", "stopping")
+    assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
+    assert world.record()["findings"] == []
+
+
+def test_abandoning_during_the_second_look_keeps_what_it_raised(tmp_path):
+    # axis: abandon during the second look; its findings lost because the fixes check was still going
+    world = with_finding(tmp_path)
+    world.engine.answers["look-B-1"] = look(finding("late", file="pay.py"))
+    running(world, "fixes-1")
+    out = world.run()
+    world.answer(out, commits=[world.commit("p = 1\n", "pay.py")])
+    out = world.call("next", "--max-wait", "0")
+    assert (out["action"], out["step"]) == ("again", "fixes"), out
+    world.call("abandon", "--why", "stopping")
+    assert [f["id"] for f in world.record()["findings"]] == ["LA1-1", "LB1-1"]
+    assert ("look-B-1", "engine-record") in reviewers(world)
+    commits = {r["name"]: r["commit"] for r in world.record()["reviewers"]}
+    assert commits["look-B-1"] == world.head() != commits["look-A-1"]
+
+
+def test_abandoning_takes_no_answer_given_for_another_commit(tmp_path):
+    # axis: the commit of a finished look; an answer about another commit taken as this review's
+    world = with_finding(tmp_path)
+    running(world, "look-B-1")
+    assert world.start("--max-wait", "0", replay="yes")["step"] == "look"
+    state = state_of(world)
+    state["head"] = world.commit()
+    rls.save(world.session, state)
+    world.call("abandon", "--why", "stopping")
+    assert world.record()["findings"] == []
+    assert reviewers(world) == [("look-A-1", "not-run"), ("look-B-1", "not-run")]
+
+
+def test_abandoning_leaves_a_saved_finding_as_it_was(tmp_path):
+    # axis: a finding already checked; taken again from its look's answer and saved as never checked
+    world = with_finding(tmp_path)
+    running(world, "fixes-1")
+    world.answer(world.run(), done="not a problem")
+    assert world.call("next", "--max-wait", "0")["step"] == "fixes"
+    world.call("abandon", "--why", "stopping")
+    assert [f["became"] for f in state_of(world)["findings"]] == ["open"]
+
+
+def test_abandoning_over_a_changed_answer_starts_again(tmp_path):
+    # axis: a saved answer changed on disk is never posted, at an abandoning either
+    world = with_finding(tmp_path)
+    running(world, "look-B-1")
+    assert world.start("--max-wait", "0", replay="yes")["step"] == "look"
+    put(world.session, "answer-look-A-1.json", "{}")
+    out = world.call("abandon", "--why", "stopping")
+    assert (out["action"], out.get("reason")) == ("refused", "nothing-to-abandon") and out["startedAgain"], out
+    assert world.records() == 0
+
+
+def test_a_new_start_moves_the_old_rulings_away(tmp_path):
+    # axis: rulings after a new start; an old ruling applied to a new finding of the same id
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    put(world.session, rls.STATE_NAME, "{}")
+    out = world.drive(world.call("next"))
+    assert out["action"] == "fix", out
+    assert not os.path.exists(os.path.join(world.session, "rulings.json"))
+    assert [name for name in os.listdir(world.session) if name.startswith("rulings-before-")]
+
+
+def check_that_says(why):
+    """A fixes check that settles everything with `why` as its reason."""
+    def answer(prompt):
+        got = settled()(prompt)
+        for row in got["settled"]:
+            row["why"] = why
+        return got
+    return answer
+
+
+def test_not_a_problem_is_dropped_only_with_a_file_and_line(tmp_path):
+    # axis: proof of "not a problem"; a finding dropped on words with no file and line
+    world = with_finding(tmp_path)
+    for key in ("fixes-1", "fixes-2"):
+        world.engine.answers[key] = check_that_says("it is fine")
+    out = world.fix(world.run(), done="not a problem", how="it cannot happen")
+    assert (out["action"], out.get("turn")) == ("fix", 2), out
+    assert state_of(world)["findings"][0]["why"] == "no file and line proves it wrong"
+    assert world.fix(out, done="not a problem", how="users.py:1 guards it")["ending"] == "reviewed"
+    dropped = world.record()["ending"]["dropped"]
+    assert [x["why"] for x in dropped] == ["the check: it is fine; the builder: users.py:1 guards it"]
+
+
+def test_the_checks_file_and_line_is_proof_enough(tmp_path):
+    # axis: proof of "not a problem"; the check's own file and line not counted
+    world = with_finding(tmp_path)
+    assert world.fix(world.run(), done="not a problem", how="it cannot happen")["ending"] == "reviewed"
+    assert [x["why"] for x in world.record()["ending"]["dropped"]] == [
+        "the check: users.py:1 holds; the builder: it cannot happen"]
+
+
+def test_what_the_last_look_missed_is_read_once_more_in_its_groups(tmp_path):
+    # axis: the last look's unread files; kept as a line only, never sent again nor counted as unread
+    world = World(tmp_path, change=SIXTY)
+    world.engine.answers["look-groups"] = look(notRead=["users.py", "m59.py", "the table"])
+    world.engine.answers["look-groups-again"] = look(notRead=["users.py", "another table"])
+    world.run()
+    assert world.engine.keys()[-2:] == ["look-groups", "look-groups-again"]
+    prompt = world.engine.call("look-groups-again")["prompt"]
+    assert "Group 1: m59.py, users.py" in prompt and "Group 2:" not in prompt and "m00.py" not in prompt
+    state = state_of(world)
+    assert state["unreadFiles"] == ["users.py"]
+    assert state["unread"] == ["look-groups: users.py was not read", "look-groups: the table",
+                               "look-groups: another table"]
+    assert world.record()["ending"]["codeRead"] is False
+
+
+def test_a_last_look_that_did_not_run_is_not_asked_about_what_it_missed(tmp_path):
+    # axis: a failed last look reads as not reviewed and asks nothing further
+    world = World(tmp_path, change=SIXTY)
+    world.engine.answers["look-groups"] = FAILS
+    assert world.run()["ending"] == "not reviewed"
+    assert "look-groups-again" not in world.engine.keys()
 
 
 def test_the_record_names_every_seat_and_raw_answer(tmp_path):

@@ -25,7 +25,7 @@ import review_record  # noqa: E402
 import sanitized_view  # noqa: E402
 import stack_check  # noqa: E402
 
-PR_FIELDS = "number,title,headRefName,headRefOid,baseRefName,url,state,body,closingIssuesReferences"
+PR_FIELDS = "number,title,headRefName,headRefOid,baseRefName,url,state,mergeable,body,closingIssuesReferences"
 TOPIC_LINE = "A label such as `security`, `test` or `architecture` names a topic for every reader, not a reader."
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _LABEL = re.compile(r"^(?:\*\*)?([A-Z][^\s:*]*(?: [^\s:*]+){0,4})(?:\*\*)?:(?=\s|\*\*|$)")
@@ -143,6 +143,9 @@ def start(repo_root, session_dir, pr=None, run=run):
     _write(session_dir, "pr.json", json.dumps({k: v for k, v in view.items() if k != "body"}, indent=2))
     if view.get("state") != "OPEN":
         raise Refused("pull-request-not-open", "Pull request %d is not open." % view["number"])
+    if view.get("mergeable") == "CONFLICTING":
+        raise Refused("pull-request-conflicts", "Pull request %d conflicts with its base. Resolve the conflicts "
+                                                "and run again." % view["number"])
     _branch_guard(root, run, branch, head, view)
     if _git(root, run, "status", "--porcelain", "--untracked-files=normal") != "":
         raise Refused("uncommitted-changes",
@@ -350,7 +353,8 @@ def calibration(ctx, session_dir, run=run):
               "checks": _model(root, "reviewChecksModel", core_copy)}
 
     rules = _rules(ctx, claude, run)
-    code, names, err = run(["git", "diff", "--name-only", "--no-renames", "-z", ctx["main"], "HEAD"], root)
+    # against the target commit, not the merge base: the reviewers must get the target branch's text of a rule
+    code, names, err = run(["git", "diff", "--name-only", "--no-renames", "-z", ctx["baseRef"], "HEAD"], root)
     if code != 0:
         raise Refused("calibration-unreadable", "The changed files could not be listed: %s" % err.strip())
     changed = set(names.split("\0"))

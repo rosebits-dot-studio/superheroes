@@ -162,12 +162,13 @@ class World:
     def commit(self, text="a = 3\n", file="users.py"):
         return self.project.commit({file: text})
 
-    def answer(self, out, done="fixed", commits=None, how="users.py:1"):
+    def answer(self, out, done="fixed", commits=None, how="users.py:1", makers=("anthropic",)):
         """Write `answers.json` for every problem of a `fix`, after a commit when one is said to be fixed."""
         if commits is None:
             commits = [self.commit("a = %d\n" % (out["turn"] + 2))] if done == "fixed" else []
         rows = [{"id": p["id"], "done": done, "how": how} for p in listed(out["prompt"], "The problems:\n")]
-        self.write("answers.json", {"answers": rows, "commits": commits})
+        self.write("answers.json", {"answers": rows, "commits": commits,
+                                    **({} if makers is None else {"makers": makers})})
 
     def fix(self, out, **kwargs):
         self.answer(out, **kwargs)

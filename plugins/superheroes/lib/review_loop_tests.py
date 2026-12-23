@@ -150,7 +150,7 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
     import round_driver
     ci = seams.get("ci") or round_driver._VerifyCi()
     read_pr = seams.get("pull_request") or _read_pull_request
-    start, counted_at = ci.clock(), None
+    start = ci.clock()
     while True:
         entries = None
         try:
@@ -163,17 +163,20 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if pr["mergeable"] == "CONFLICTING":
                 return _end(line, "stopped", "the pull request conflicts with its base")
             if pr["headRefOid"] != line["head"]:
+                line["countedAt"] = None
                 return line, "push"
             if pr["mergeable"] == "MERGEABLE":
                 entries = _kept_runs(ctx, cal, line["head"], pr, ci)
         now = ci.clock()
         # A poll counts unless CI's own queue holds every unfinished kept run, at least one; so an
-        # unreadable poll counts too. Time is added between two counting polls of one call.
+        # unreadable poll counts too. Time is added between two counting polls, of one call or of two.
         unfinished = [entry["status"] for entry in entries or [] if entry["status"] != "completed"]
         counts = not unfinished or any(status not in _HELD for status in unfinished)
-        if counts and counted_at is not None:
+        counted_at = line.get("countedAt")
+        # a saved time later than now is from before the machine restarted, so it counts for nothing
+        if counts and counted_at is not None and counted_at <= now:
             line["spent"] += now - counted_at
-        counted_at = now if counts else None
+        line["countedAt"] = now if counts else None
         decided = round_driver._ci_decide(entries or [], line["rerunOf"])
         if decided:
             first_fail = decided == "fail" and line["rerunOf"] is None
@@ -228,9 +231,8 @@ def _counts(run, ctx, cal, head, pr):
     changed, created = pr["baseChangedAt"], run.get("created_at")
     if changed and not (isinstance(created, str) and created > changed):
         return False
-    return all((listed.get("base") or {}).get("ref") == pr["baseRefName"]
-               for listed in run.get("pull_requests") or []
-               if listed.get("number") == int(ctx["pr"]))
+    return any(listed.get("number") == int(ctx["pr"]) and (listed.get("base") or {}).get("ref") == pr["baseRefName"]
+               for listed in run.get("pull_requests") or [])
 
 
 def _read_pull_request(ctx):

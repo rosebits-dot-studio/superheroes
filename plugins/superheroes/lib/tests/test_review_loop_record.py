@@ -225,14 +225,33 @@ def test_what_comes_back_splits_unsettled_from_settled(tmp_path):
     assert [(x["id"], x["why"], x["key"]) for x in back["open"]] == [
         ("E-La-1", "the fix left one caller", rec["findings"][0]["findingKey"]),
         ("E-La-2", "the fix left one caller", rec["findings"][1]["findingKey"])]
-    assert [(x["id"], x["outcome"], x["link"]) for x in back["earlier"]] == [("La-3", "shown-wrong", rec["url"])]
+    assert [(x["id"], x["outcome"], x["link"]) for x in back["earlier"]] == [("E-La-3", "shown-wrong", rec["url"])]
     old = {"url": "u", "findings": [{"id": "E-La-1", "title": "old one", "outcome": None, "findingKey": "rr1:1"},
                                     {"id": "b", "title": "old two", "outcome": "left-for-owner", "findingKey": "rr1:2"},
                                     {"id": "c", "title": "done", "outcome": "fixed", "findingKey": "rr1:3"}]}
     back = rl.from_record(old)
     assert [(x["id"], x["effect"], x["proof"], x["key"]) for x in back["open"]] == [
         ("E-La-1", "old one", "", "rr1:1"), ("E-b", "old two", "", "rr1:2")]
-    assert [x["id"] for x in back["earlier"]] == ["c"]
+    assert [x["id"] for x in back["earlier"]] == ["E-c"]
+
+
+def test_two_earlier_findings_never_come_back_under_one_id():
+    # axis: carried ids; a bare id renamed onto an id the same earlier record already holds
+    rows = [{"id": i, "title": i, "outcome": outcome, "findingKey": "rr1:%d" % n} for n, (i, outcome) in enumerate(
+        [("LA1-1", None), ("E-LA1-1", None), ("E-E-LA1-1", "fixed")])]
+    old = {"url": "u", "findings": rows}
+    back = rl.from_record(old)
+    assert [x["id"] for x in back["open"]] == ["E-E-E-LA1-1", "E-LA1-1"]
+    assert [x["id"] for x in back["earlier"]] == ["E-E-LA1-1"]
+    assert [x["id"] for x in rl.relist(old, [])] == ["E-E-E-LA1-1", "E-LA1-1", "E-E-LA1-1"]
+
+
+@pytest.mark.parametrize("severity", ["Minor", "Nit"])
+def test_no_unsettled_security_finding_may_be_left_out_of_the_block(tmp_path, severity):
+    # axis: the cross-check; a small security finding with no outcome absent from `open` and `held`
+    acct = rl.account(data(tmp_path, found(severity=severity, security="yes")))
+    acct["ending"] = dict(acct["ending"], ending="reviewed", open=[])
+    assert "leaves out" in refused(acct)
 
 
 def test_every_kind_of_outcome_is_written(tmp_path):
