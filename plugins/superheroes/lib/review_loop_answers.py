@@ -9,11 +9,11 @@ import re
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
 FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:\d+(?:-\d+)?")
 
-NOT_REVIEWED = "not reviewed"
+ENDED_NOT_REVIEWED = "not reviewed"
 WAITING = "waiting for the owner"
 OPEN_PROBLEMS = "reviewed, with these open problems"
-REVIEWED = "reviewed"
-ENDINGS = (NOT_REVIEWED, WAITING, OPEN_PROBLEMS, REVIEWED)
+ENDED_REVIEWED = "reviewed"
+ENDINGS = (ENDED_NOT_REVIEWED, WAITING, OPEN_PROBLEMS, ENDED_REVIEWED)
 
 _NOTHING = ("none", "nothing", "n/a")
 _INHERITABLE = ("shown-wrong", "ruling", "craft")
@@ -209,9 +209,9 @@ def take_hits(problem, payload, changed_files, number):
 def ending(not_run, held, still_open):
     """The one of `ENDINGS` the review ends with."""
     if not_run:
-        return NOT_REVIEWED
+        return ENDED_NOT_REVIEWED
     if held:
         return WAITING
     if any(must_fix(problem) for problem in still_open):
         return OPEN_PROBLEMS
-    return REVIEWED
+    return ENDED_REVIEWED

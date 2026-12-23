@@ -29,9 +29,18 @@ def _bad(detail):
     return rr.Refusal("review-account-invalid", detail)
 
 
-def _carried(fid):
-    """An earlier review's finding id as this review shows it, prefixed once."""
-    return fid if fid.startswith(CARRIED) else CARRIED + fid
+def _carried(fid, taken):
+    """An earlier record's finding id as this review shows it; `taken` are the ids that record holds."""
+    if fid.startswith(CARRIED):
+        return fid
+    fid = CARRIED + fid
+    while fid in taken:
+        fid = CARRIED + fid
+    return fid
+
+
+def _ids(record):
+    return {f.get("id") for f in record.get("findings") or []}
 
 
 def _identity(f):
@@ -208,10 +217,10 @@ def verify_rulings(ctx, rulings, findings, residuals=None, readers=None):
     return accepted, refused
 
 
-def _relisted(f):
+def _relisted(f, taken):
     """An earlier record's finding as an account finding: what it stored, less the writer's own stamps."""
     row = {k: v for k, v in f.items() if k not in _WRITER_STAMPS}
-    return dict(row, id=_carried(f.get("id") or rr._key(f)), findingKey=rr._key(f), outcome=f.get("outcome"),
+    return dict(row, id=_carried(f.get("id") or rr._key(f), taken), findingKey=rr._key(f), outcome=f.get("outcome"),
                 title=f.get("title") or "(no title)", severity=f.get("severity") or "unknown",
                 security=f.get("security") or "no",
                 why=f.get("why") or f.get("reason") or "open since an earlier review")
@@ -221,22 +230,22 @@ def from_record(record):
     """What a change that came back starts from: the unsettled findings to raise again, and the settled ones."""
     block = record.get("ending") or {}
     items = {x["id"]: x for x in [*block.get("open", []), *block.get("held", [])]}
-    opened, earlier = [], []
+    opened, earlier, taken = [], [], _ids(record)
     for f in record.get("findings") or []:
         item = items.get(f.get("id"))
         # axis: only a settled finding is listed as earlier; every unsettled one is raised again
         if item is None and f.get("outcome") not in (None, HELD):
-            earlier.append({"id": f.get("id"), "title": f.get("title"), "file": f.get("file"),
+            earlier.append({"id": _carried(str(f.get("id")), taken), "title": f.get("title"), "file": f.get("file"),
                             "outcome": f["outcome"], "link": record.get("url")})
             continue
         if item is None:
-            item = dict(_item(_relisted(f)), tried=f.get("tried") or "", why=f.get("why") or f.get("reason") or "",
-                        effect=f.get("effect") or f.get("title") or "")
-        opened.append(dict(item, id=_carried(item["id"]), key=rr._key(f)))
+            item = dict(_item(_relisted(f, taken)), tried=f.get("tried") or "",
+                        why=f.get("why") or f.get("reason") or "", effect=f.get("effect") or f.get("title") or "")
+        opened.append(dict(item, id=_carried(item["id"], taken), key=rr._key(f)))
     return {"open": opened, "earlier": earlier}
 
 
 def relist(record, findings):
     """The earlier record's findings `findings` does not name by `key`, to add to them, so none is left out."""
-    named = {f.get("key") for f in findings}
-    return [_relisted(f) for f in record.get("findings") or [] if rr._key(f) not in named]
+    named, taken = {f.get("key") for f in findings}, _ids(record)
+    return [_relisted(f, taken) for f in record.get("findings") or [] if rr._key(f) not in named]

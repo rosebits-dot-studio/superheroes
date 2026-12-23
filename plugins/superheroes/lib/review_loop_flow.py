@@ -30,8 +30,10 @@ import size_count
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_loop.py")
 TURNS = 2
 ANSWERS, RULINGS, DELTA = "answers.json", "rulings.json", "changed-since-review.patch"
+START = "start.json"
 SHAPE = ('{"answers": [{"id": "...", "done": "fixed|not a problem", "how": "one or two sentences with '
-         'file:line"}], "commits": ["<full sha of each fix commit>"]}')
+         'file:line"}], "commits": ["<full sha of each fix commit>"], '
+         '"makers": ["<model family of everyone who wrote these fixes, helpers included>"]}')
 TESTS_NOT_RUN = "Tests: not run, because the review stopped."
 SEARCH = """You are a searcher. You search a fixed list of files for one described mistake and report every place that makes it. You do not review the change, judge how serious a place is, or fix anything.
 
@@ -171,15 +173,19 @@ def _ask(r, jobs):
     if got is None:
         return None
     for job in jobs:
-        answer = got[job["key"]]
-        if not answer["ok"]:
-            continue
-        for row in s["rows"]:
-            if row["name"] == job["key"]:
-                row.update(ran=True, runDir=answer["runDir"], commit=job["commit"])
-        if answer["raw"] not in s["raw"]:
-            s["raw"].append(answer["raw"])
+        if got[job["key"]]["ok"]:
+            _ran(s, job["key"], got[job["key"]], job["commit"])
     return got
+
+
+def _ran(s, key, answer, commit):
+    """Mark a reviewer as run and link its answer, which is returned."""
+    for row in s["rows"]:
+        if row["name"] == key:
+            row.update(ran=True, runDir=answer["runDir"], commit=commit)
+    if answer["raw"] not in s["raw"]:
+        s["raw"].append(answer["raw"])
+    return answer
 
 
 def _tests_of(s, start, files):
@@ -202,10 +208,13 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     got = _ask(r, jobs + list(alongside))
     if got is None:
         return None
-    more, missed = [], {}
-    if last and len(groups) > 1:
-        more.append(_job(r, "look-groups", "look", "looks",
-                         prompts.groups_look(_names(s), groups, delta=since, note=note), delta=delta))
+
+    def across(key, over):
+        return _job(r, key, "look", "looks", prompts.groups_look(_names(s), over, delta=since, note=note), delta=delta)
+
+    more, missed, grouped = [], {}, last and len(groups) > 1
+    if grouped:
+        more.append(across("look-groups", groups))
     for key, (start, files) in parts.items():
         if got[key]["ok"]:
             lost = answers.unread(got[key]["payload"], files, _tests_of(s, start, files))["files"]
@@ -217,6 +226,17 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
         if rest is None:
             return None
         got.update(rest)
+    if grouped:
+        key, every = "look-groups", [path for files in groups for path in files]
+        parts[key] = (None, every)
+        lost = answers.unread(got[key]["payload"], every)["files"] if got[key]["ok"] else []
+        if lost:
+            missed[key] = lost
+            cut = [[path for path in files if path in lost] for files in groups]
+            rest = _ask(r, [across(key + "-again", [files for files in cut if files])])
+            if rest is None:
+                return None
+            got.update(rest)
     _take_looks(s, parts, missed, got)
     return got
 
@@ -232,7 +252,8 @@ def _take_looks(s, parts, missed, got):
         payload = answer["payload"]
         out = answers.raise_findings(key[len("look-"):].replace("-", ""), payload)
         for finding in out["raised"]:
-            _keep(s, finding, became="raised")
+            if not any(f["id"] == finding["id"] for f in s["findings"]):
+                _keep(s, finding, became="raised")
         for finding in out["refused"]:
             row = dict(finding, title=finding["title"] or "(no title)")
             if row not in s["refused"]:
@@ -254,9 +275,19 @@ def _take_looks(s, parts, missed, got):
         _lines(s, "unreadFiles", left)
         _lines(s, "unread", ["%s: %s was not read" % (key, path) for path in left])
         _lines(s, "unread", ["%s: %s" % (key, text) for text in other])
-    if "look-groups" in got and got["look-groups"]["ok"]:
-        _lines(s, "unread", ["look-groups: %s" % text
-                             for text in answers.unread(got["look-groups"]["payload"], [])["other"]])
+
+
+def _take_finished(s):
+    """Take what the looks that finished on this head raised, for a review abandoned before it took them."""
+    got = {}
+    for key, run in s["runs"].items():
+        if key.startswith("look-") and (run["answer"] or {}).get("ok"):
+            answer = rls._saved_answer(run["answer"])
+            with open(answer["raw"], encoding="utf-8") as fh:
+                commit = json.load(fh)["commit"]
+            if commit == s["head"]:
+                got[key] = _ran(s, key, answer, commit)
+    _take_looks(s, {}, {}, got)
 
 
 def _proof(args):
@@ -278,8 +309,9 @@ def _leave_out(r):
 def _earlier_ending(earlier):
     if isinstance(earlier.get("ending"), dict):
         return earlier["ending"]["ending"]
-    words = {"reviewed": answers.REVIEWED, "awaits-owner": answers.WAITING}
-    return words.get(earlier.get("status"), answers.NOT_REVIEWED)
+    if review_record.cleared(earlier.get("status")):
+        return answers.ENDED_REVIEWED
+    return answers.WAITING if earlier.get("status") == "awaits-owner" else answers.ENDED_NOT_REVIEWED
 
 
 def _plan(r):
@@ -305,7 +337,7 @@ def _plan(r):
             read = "full"
         proven = [entry["file"] for entry in changed["proven"]]
         s.update(now=changed, provenAtPlan=proven, read=read, returning=returning["open"],
-                 earlier=[dict(e, id=record._carried(str(e["id"]))) for e in returning["earlier"]])
+                 earlier=returning["earlier"])
         if read == "none":
             s.update(step="tests", earlierEnding=_earlier_ending(earlier), recordUrl=earlier.get("url"),
                      recordStatus=earlier.get("status"))
@@ -487,8 +519,26 @@ def _fix_action(r, fault):
             "fault": "; ".join(faults) or None, "held": [_view(f, _ASKED) for f in _those(s, "held")]}
 
 
+def _makers(r, payload, fixed):
+    """(why, None), or (None, (makers, seats)) with every family that wrote these fixes counted as a maker."""
+    s, given, known = r.s, payload.get("makers"), r.s["args"]["maker"]
+    if fixed and not (isinstance(given, list) and given and all(isinstance(m, str) for m in given)):
+        return ("an answer says fixed: give makers, a list of the model family of everyone who wrote these fixes, "
+                "helpers included"), None
+    new = [m for m in dict.fromkeys(given) if m not in known] if fixed else []
+    if not new:
+        return None, (known, s["seats"])
+    try:
+        seats = looks.seats(s["ctx"]["repoRoot"], known + new, s["cal"]["models"], live=r.seam("live"))
+    except looks.PlanError as exc:
+        alone = "; abandon the review if nobody else can write these fixes"
+        return "makers %s cannot be used: %s%s" % (
+            ", ".join(new), exc.detail, alone if exc.reason == "no-independent-reviewer" else ""), None
+    return None, (known + new, seats)
+
+
 def _check_answers(r, ids, raw):
-    """(why the answers cannot be used, None), or (None, (answers, commits))."""
+    """(why the answers cannot be used, None), or (None, (answers, commits, makers, seats))."""
     s = r.s
     try:
         payload = json.loads(raw)
@@ -497,6 +547,10 @@ def _check_answers(r, ids, raw):
     got = answers.builder_answers(payload, ids)
     if got["fault"]:
         return got["fault"], None
+    ref, branch = r.git("symbolic-ref", "--quiet", "HEAD") or "", s["ctx"]["branch"]
+    if ref != (branch and "refs/heads/" + branch):
+        return "the checked-out branch is %s, but the review started on %s" % (
+            ref.replace("refs/heads/", "", 1) or "no branch", branch or "no branch"), None
     if r.git("merge-base", "--is-ancestor", s["fixFrom"], "HEAD") is None:
         return "HEAD no longer holds the commit the fix started from, %s" % s["fixFrom"], None
     if r.git("status", "--porcelain", "--untracked-files=normal") != "":
@@ -515,7 +569,8 @@ def _check_answers(r, ids, raw):
             return "%s is not the full sha of a commit made since %s" % (sha, s["fixFrom"]), None
         if not r.git("diff", "--name-only", sha + "^1", sha):
             return "commit %s changes no file" % sha, None
-    return None, (got["answers"], commits)
+    why, team = _makers(r, payload, fixed)
+    return (why, None) if why else (None, (got["answers"], commits, *team))
 
 
 def _fix(r):
@@ -547,8 +602,12 @@ def _fix(r):
         delta = looks.change(root, s["fixFrom"], head)
     except (inputs.Refused, looks.PlanError) as exc:
         return _fix_action(r, "the fixed change cannot be read: %s" % exc.detail)
-    s.update(answers=taken[0], commits=taken[1], listed=ids, lastAnswers=digest, turns=s["turns"] + 1, head=head,
-             now=now, fixDelta=delta, line=None, step="fixes")
+    if taken[2] != s["args"]["maker"]:
+        # saved for a review that starts again after damage, before the state that counts on them
+        s["args"]["maker"] = taken[2]
+        rls.write_file(r.dir, START, json.dumps(s["args"]))
+    s.update(answers=taken[0], commits=taken[1], seats=taken[3], listed=ids, lastAnswers=digest,
+             turns=s["turns"] + 1, head=head, now=now, fixDelta=delta, line=None, step="fixes")
     _leave_out(r)
     rls.save(r.dir, s)
     os.replace(r.path(ANSWERS), r.path("answers-%d.json" % s["turns"]))
@@ -577,10 +636,13 @@ def _fixes(r):
     if got[key]["ok"]:
         out = answers.check_fixes(listed, got[key]["payload"], turn)
         for problem in out["settled"]:
-            if s["answers"][problem["id"]]["done"] == "fixed":
+            answer, said = s["answers"][problem["id"]], problem["settledWhy"]
+            if answer["done"] == "fixed":
                 _keep(s, problem, became="fixed", commit=s["commits"][-1])
+            elif answers.FILE_LINE.search(said) or answers.FILE_LINE.search(answer["how"]):
+                _keep(s, problem, became="dropped", why="the check: %s; the builder: %s" % (said, answer["how"]))
             else:
-                _keep(s, problem, became="dropped", why=problem["settledWhy"])
+                _keep(s, problem, became="open", why="no file and line proves it wrong")
         for problem in out["open"] + out["new"]:
             _keep(s, problem, became="open")
         for finding in out["refused"]:
@@ -684,6 +746,14 @@ def _record_data(s, session, relisted):
                    "missingTest": s["missingTest"], "needsProof": s["needsProof"], "tests": s["testsSaid"]}}
 
 
+def _recheck_rulings(r):
+    """Hold for the owner each ruled finding whose ruling is not on record any more."""
+    s = r.s
+    ruled = [f["ruling"] for f in _those(s, "ruled")]
+    for x in record.verify_rulings(s["ctx"], ruled, s["findings"], s["cal"]["residuals"], r.seam("readers"))[1]:
+        _keep(s, {"id": x["id"]}, became="held", why="its ruling is not on record any more: %s" % x["why"])
+
+
 def _record(r):
     """Post the record, unless a call that died already did."""
     s, ctx = r.s, r.s["ctx"]
@@ -695,6 +765,7 @@ def _record(r):
     if final and posted.get("sessionId") == session and final.get("sha") == s["head"]:
         out = posted
     else:
+        _recheck_rulings(r)
         relisted = record.relist(posted, s["findings"]) if posted.get("ok") else []
         out = record.write(_record_data(s, session, relisted), r.dir,
                            writer=r.seam("write_record", review_record.write))
@@ -740,9 +811,15 @@ def _done(r):
     why += ["%s (%s) %s; tried: %s; why: %s" % (f["id"], f["severity"], f["title"], f.get("tried") or "nothing",
                                                f.get("why") or "not fixed") for f in opened]
     why += s["ruleFaults"] + s["goFaults"]
-    clean = word == answers.REVIEWED and s["testsPassed"]
-    write_result_file(s["args"]["resultFile"], "exit_clean" if clean else "halt", s["turns"] + 1,
+    clean = word == answers.ENDED_REVIEWED and s["testsPassed"]
+    if clean and not review_record.cleared(s.get("recordStatus")):
+        why.append("the record's status is %s" % (s.get("recordStatus") or "missing"))
+        clean = False
+    moved = clean and r.head() != s["head"]
+    write_result_file(s["args"]["resultFile"], "exit_clean" if clean and not moved else "halt", s["turns"] + 1,
                       "%s. %s" % (word, s["testsSaid"]))
+    if moved:
+        return _moved(s)
     return {"action": "done", "ending": word, "why": why, "tests": s["testsSaid"], "testsPassed": s["testsPassed"],
             "read": s["read"], "recordUrl": s["recordUrl"], "recordStatus": s["recordStatus"]}
 
@@ -785,6 +862,8 @@ def abandon(state, session_dir, why, seams=None):
     if state["step"] in ("plan", "done"):
         reason = "already-done" if state["step"] == "done" else "nothing-to-abandon"
         return {"action": "refused", "reason": reason, "detail": "There is nothing to post for this review."}
+    if state["step"] in ("look", "fixes"):
+        _take_finished(state)
     state.update(abandoned=why.strip() or "no reason given", step="record",
                  testsSaid=state["testsSaid"] or TESTS_NOT_RUN)
     rls.save(session_dir, state)

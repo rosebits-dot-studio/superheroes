@@ -267,6 +267,44 @@ def test_only_the_failed_run_of_two_is_rerun():
     assert (line["result"], want, ci.reruns) == ("pass", None, [1])
 
 
+# axis: a green run that names no pull request, or only another one, does not count
+def test_a_green_run_that_names_no_pull_request_does_not_count():
+    other = {"number": 8, "base": {"ref": "main"}}
+    for listed in (None, [], [other]):
+        line, want = wait_ci(FakeCi([ci_run(pull_requests=listed)]))
+        assert (line["result"], want) == (None, "wait"), listed
+    line, _ = wait_ci(FakeCi([ci_run(pull_requests=[other, {"number": 7, "base": {"ref": "main"}}])]))
+    assert line["result"] == "pass"
+
+
+# axis: the time between the polls of two calls is counted, so calls that never wait still reach the limit
+def test_calls_that_never_wait_still_reach_the_limit():
+    ci, line = FakeCi([running()]), None
+    for _ in range(3):
+        line, want = wait_ci(ci, line, timeout=60)
+        line = json.loads(json.dumps(line))
+        ci.now += 30
+    assert (line["result"], want, line["spent"]) == ("timeout", None, 60)
+
+
+# axis: a clock that went back, a push, a queued poll or an old line starts the interval again
+def test_the_interval_between_two_calls_starts_again():
+    line, _ = wait_ci(FakeCi([running()]))
+    ci = FakeCi([running()])
+    ci.now = 500
+    line, _ = wait_ci(ci, line)
+    behind, want = wait_ci(ci, line, pr=pull_request(headRefOid="c" * 40))
+    ci.now = 540
+    after, _ = wait_ci(ci, behind)
+    assert (line["spent"], want, after["spent"], after["countedAt"]) == (500, "push", 500, 540)
+    queued, _ = wait_ci(FakeCi([running("queued")]), after)
+    assert queued["countedAt"] is None
+    old = {key: value for key, value in queued.items() if key != "countedAt"}
+    for saved in (queued, old, dict(after, countedAt=9000)):
+        got, want = wait_ci(ci, saved)
+        assert (got["spent"], want, got["countedAt"]) == (500, "wait", 540), saved
+
+
 # axis: a restart keeps the time already counted and the attempt already retried
 def test_the_wait_goes_on_from_the_saved_line():
     line, want = wait_ci(FakeCi([running()]), max_wait=30, timeout=60)

@@ -984,10 +984,10 @@ def _ending_fault(e, findings):
         return ".open or .held (an id that does not name exactly one finding)"
     if any(f["id"] in [x["id"] for x in e["held"]] and f.get("outcome") != _LEFT_FOR_OWNER for f in findings):
         return ".held (its finding is not left-for-owner)"
-    # axis: an unsettled Critical or Important is never left out of the block
-    if any(f.get("outcome") is None and f.get("severity") in ("Critical", "Important") and f["id"] not in listed
-           for f in findings):
-        return ".open (leaves out a Critical or Important finding with no outcome)"
+    # axis: an unsettled Critical, Important or security finding is never left out of the block
+    if any(f.get("outcome") is None and f["id"] not in listed
+           and (f.get("severity") in ("Critical", "Important") or f.get("security") == "yes") for f in findings):
+        return ".open (leaves out a Critical, Important or security finding with no outcome)"
     return None
 
 
