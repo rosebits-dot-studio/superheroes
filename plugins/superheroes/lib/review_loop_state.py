@@ -22,7 +22,7 @@ import round_commit
 import session_contract
 
 STATE_NAME = "review-loop.json"
-SCHEMA = "review-loop/1"
+SCHEMA = "review-loop/2"
 LOCK_NAME = "review-loop.lock"
 AT_ONCE = 6
 LAUNCH_SLICE = 20

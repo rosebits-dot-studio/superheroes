@@ -74,7 +74,7 @@ def test_state_is_saved_and_loaded_and_absent_is_none(session):
     # axis: what was saved is what loads, and no file is None rather than a damaged review
     assert rls.load(session) is None
     state = rls.new({"round": 1})
-    assert state["schema"] == "review-loop/1" and state["runs"] == {} and len(state["generation"]) == 12
+    assert state["schema"] == "review-loop/2" and state["runs"] == {} and len(state["generation"]) == 12
     rls.save(session, state)
     assert rls.load(session) == state
 
@@ -109,7 +109,7 @@ def test_a_state_file_of_the_wrong_shape_is_damaged(session, change):
 
 def test_another_schema_and_an_unreadable_state_are_damaged(session):
     # axis: a well-summed state of another schema is damaged, and so is a path that cannot be read
-    rls.save(session, dict(rls.new({}), schema="review-loop/2"))
+    rls.save(session, dict(rls.new({}), schema="review-loop/1"))
     with pytest.raises(rls.Damaged):
         rls.load(session)
     os.unlink(state_path(session))

@@ -76,8 +76,7 @@ def change(repo_root, base, head, proof=None):
     copied = {entry["file"] for entry in proven}
     files = [f for f in by_file if f not in copied]
     counted = countable_lines.count(text, repo_root, proven, head=head)
-    lines = diff_scope.parse_touched_lines(text)
-    touched = {f: sorted(lines[f]) if f in lines else None if "\n@@ " in by_file[f] else [] for f in files}
+    touched = touched_lines({f: by_file[f] for f in files})
     unsettled = sum(row["lines"] for row in counted["files"] if row["why"] == "unsettled")
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,

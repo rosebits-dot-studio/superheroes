@@ -639,7 +639,9 @@ def _fix(r):
         rls.write_file(r.dir, START, json.dumps(s["args"]))
     s.update(answers=taken[0], commits=taken[1], seats=taken[3], listed=ids, lastAnswers=digest,
              fixCommits=s["fixCommits"] + (["turn %d: %s" % (s["turns"] + 1, ", ".join(taken[1]))] if taken[1] else []),
-             turns=s["turns"] + 1, head=head, now=now, fixDelta=delta, line=None, step="fixes")
+             turns=s["turns"] + 1, head=head, now=now, fixDelta=delta, line=None, step="fixes",
+             # axis: a file read before a fix changed it was not read as it is now
+             filesRead=[path for path in s["filesRead"] if path not in delta["files"]])
     _leave_out(r)
     rls.save(r.dir, s)
     os.replace(r.path(ANSWERS), r.path("answers-%d.json" % s["turns"]))
@@ -708,6 +710,7 @@ def _tests(r):
     after = "done" if s["read"] == "none" else "record"
     copies = set(s["provenAtPlan"]) & set(s["now"]["files"]) if s["head"] != s["planHead"] else set()
     _lines(s, "unreadFiles", sorted(copies - set(s["filesRead"])))
+    s["unreadFiles"] = [path for path in s["unreadFiles"] if path in s["now"]["files"]]
     if not s["notRun"]:
         # axis: a changed file no look read ends the review as not reviewed, unless the owner let that file go
         let = [entry["reviewer"] for entry in s["goAheads"]]

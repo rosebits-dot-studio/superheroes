@@ -109,7 +109,12 @@ def _issues(body, raw_view, repo):
     """Issue numbers: the body's closing lines, then GitHub's own closing links in this repository."""
     found = []
     # axis: a closing line inside a code fence or a comment is an example, not a link
-    for line in review_record._markdown_prose(body or "").splitlines():
+    lines = (body or "").splitlines()
+    scan = md_fence.scan(lines)
+    closed = (scan.unterminated_opener_line or len(lines) + 1) - 1
+    # axis: a fence that was closed hides only itself, so a closing line after it still counts
+    open_text = "\n".join("" if scan.inert[i] and i < closed else line for i, line in enumerate(lines))
+    for line in review_record._markdown_prose(open_text).splitlines():
         match = stack_check.CLOSING_REF_RE.match(line)
         if match:
             slug = match.group("slug") or match.group("uslug")
