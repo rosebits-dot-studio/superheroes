@@ -1,0 +1,328 @@
+"""Starting a review, and what the reviewers are given: real throwaway git repositories, a fake `gh`."""
+import json
+import os
+import subprocess
+
+import pytest
+
+import core_md
+import mode_registry
+import review_loop_inputs as inputs
+
+ORIGIN_URL = "https://github.example/owner/name.git"
+IDENTITY = ["-c", "user.email=t@example.com", "-c", "user.name=t"]
+CORE = ".claude/superheroes/core.md"
+LAYER = ".claude/superheroes/review-crew.md"
+LAYER_TEXT = """<!-- review-crew -->
+
+## Focus hints
+- security: check ownership on every change.
+
+## Scope exclusions
+- Accessibility audits are out of scope.
+
+## Verify
+command: never-shown
+
+## House notes
+Keep handlers thin.
+"""
+
+
+def git(cwd, *args):
+    done = subprocess.run(["git", *IDENTITY, *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def put(root, rel, text):
+    path = os.path.join(root, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def core(word="base", verify="pytest -q", config=None):
+    areas = [{"name": word + " area", "covers": ["users.py"], "why": "w", "undo": "u"}]
+    facts = {"verifyCommand": verify, "threatModel": word + " threat model", "patterns": word + " patterns",
+             "ratifiedResiduals": word + " accepted risk",
+             "projectConfiguration": dict({"riskAreas": areas}, **(config or {}))}
+    return core_md.render_core(facts, "confirmed", "2026-01-01", "2026-01-01")
+
+
+class Project:
+    """A clone on branch `feature` with a bare `origin`, and the fake `run` that answers for `gh`."""
+
+    def __init__(self, tmp, base=None, change=None):
+        tmp.mkdir(parents=True, exist_ok=True)
+        self.bare = str(tmp / "origin.git")
+        self.root = os.path.realpath(str(tmp / "repo"))
+        self.session = str(tmp / "session")
+        os.makedirs(self.root)
+        git(str(tmp), "init", "--quiet", "--bare", self.bare)
+        git(self.root, "init", "--quiet", "-b", "main")
+        git(self.root, "remote", "add", "origin", ORIGIN_URL)
+        self.commit(dict({"users.py": "a = 1\n"}, **(base or {})))
+        self.push("main")
+        git(self.root, "checkout", "--quiet", "-b", "feature")
+        self.head = self.commit(dict({"users.py": "a = 2\n"}, **(change or {})))
+        self.pr = {"number": 7, "title": "TITLE-SENTINEL", "headRefName": "feature", "headRefOid": self.head,
+                   "baseRefName": "main", "url": "https://github.example/owner/name/pull/7", "state": "OPEN",
+                   "body": "BODY-SENTINEL", "closingIssuesReferences": []}
+        self.listed = [{"number": 7}]
+        self.issues = {}
+        self.raw = None
+        self.offline = False
+
+    def commit(self, files):
+        for rel, text in files.items():
+            put(self.root, rel, text)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "--quiet", "-m", "change")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def push(self, branch):
+        git(self.root, "push", "--quiet", self.bare, branch)
+        git(self.root, "update-ref", "refs/remotes/origin/" + branch, branch)
+
+    def run(self, argv, cwd):
+        if argv[0] == "gh":
+            if self.raw is not None:
+                return 0, self.raw, ""
+            if argv[1:3] == ["pr", "list"]:
+                return 0, json.dumps(self.listed), ""
+            if argv[1:3] == ["pr", "view"]:
+                return 0, json.dumps(self.pr), ""
+            issue = self.issues.get(int(argv[3]))
+            return (0, json.dumps(issue), "") if issue else (1, "", "not found")
+        if argv[1] == "fetch":
+            if self.offline:
+                return 128, "", "fatal: unable to access the remote"
+            argv = [self.bare if a == "origin" else a for a in argv]
+        return inputs.run(argv, cwd)
+
+    def start(self):
+        return inputs.start(self.root, self.session, run=self.run)
+
+    def calibration(self):
+        return inputs.calibration(self.start(), self.session, run=self.run)
+
+    def refusal(self, call=None):
+        with pytest.raises(inputs.Refused) as caught:
+            (call or self.start)()
+        return caught.value
+
+
+def in_repo(tmp, base=None, change=None):
+    return Project(tmp, base=dict({CORE: core(), LAYER: LAYER_TEXT}, **(base or {})), change=change)
+
+
+def test_no_pull_request_is_refused_and_says_draft(tmp_path):
+    # axis: a branch with no open pull request is refused with the open-a-draft sentence
+    project = Project(tmp_path)
+    project.listed = []
+    refused = project.refusal()
+    assert refused.reason == "no-pull-request"
+    assert "draft" in refused.detail
+    project.raw = "not json at all"
+    assert project.refusal().reason == "pull-request-unreadable"
+    project.raw = None
+    project.listed = [{"number": 7}]
+    project.pr["state"] = "MERGED"
+    assert project.refusal().reason == "pull-request-not-open"
+    git(project.root, "checkout", "--quiet", "--detach")
+    assert project.refusal().reason == "no-branch"
+
+
+def test_guard_refuses_another_branch(tmp_path):
+    # axis: a branch that is neither named nor tracking the pull request's head is refused
+    project = Project(tmp_path)
+    project.pr["headRefName"] = "someone-else"
+    assert project.refusal().reason == "not-this-branch"
+
+
+def test_guard_refuses_an_adopted_branch_with_an_old_head(tmp_path):
+    # axis: right tracking config is not enough; an adopted branch must sit at the pull request head
+    project = Project(tmp_path)
+    git(project.root, "branch", "--quiet", "-m", "adopted")
+    git(project.root, "config", "branch.adopted.remote", "origin")
+    git(project.root, "config", "branch.adopted.merge", "refs/heads/feature")
+    ctx = project.start()
+    assert (ctx["branch"], ctx["prBranch"]) == ("adopted", "feature")
+    project.pr["headRefOid"] = "1" * 40
+    assert project.refusal().reason == "not-this-branch"
+
+
+def test_base_is_the_remote_commit_not_a_stale_local_branch(tmp_path):
+    # axis: the pinned base is the fetched remote commit, never the local branch of that name
+    project = Project(tmp_path)
+    old = git(project.root, "rev-parse", "main")
+    git(project.root, "checkout", "--quiet", "main")
+    new = project.commit({"upstream.py": "b = 1\n"})
+    git(project.root, "push", "--quiet", project.bare, "main")
+    git(project.root, "reset", "--quiet", "--hard", old)
+    git(project.root, "checkout", "--quiet", "feature")
+    ctx = project.start()
+    assert (ctx["baseRef"], ctx["main"], ctx["head"]) == (new, old, project.head)
+    assert (ctx["repo"], ctx["pr"], ctx["baseDegraded"]) == ("owner/name", 7, False)
+    project.offline = True
+    degraded = project.start()
+    assert degraded["baseRef"] == new and degraded["baseDegraded"] is True
+    meta = json.loads(read(os.path.join(project.session, "meta.json")))
+    assert meta["baseFetch"].startswith("fetch-failed")
+    git(project.root, "branch", "local-only", old)
+    project.pr["baseRefName"] = "local-only"
+    assert project.refusal().reason == "base-unresolved"
+
+
+def test_a_fork_base_repository_is_refused(tmp_path):
+    # axis: the shared base guard really runs, so a base repository other than origin refuses
+    project = Project(tmp_path)
+    project.pr["url"] = "https://github.example/other/name/pull/7"
+    assert project.refusal().reason == "base-repo-mismatch"
+
+
+def test_uncommitted_work_is_refused(tmp_path):
+    # axis: tracked edits and untracked files refuse, because reviewers read the commit
+    project = Project(tmp_path, base={".gitignore": "*.log\n"})
+    put(project.root, "run.log", "ignored\n")
+    assert project.start()["pr"] == 7
+    put(project.root, "new.py", "c = 1\n")
+    assert project.refusal().reason == "uncommitted-changes"
+    os.remove(os.path.join(project.root, "new.py"))
+    put(project.root, "users.py", "a = 3\n")
+    assert project.refusal().reason == "uncommitted-changes"
+
+
+def test_accepted_risks_and_threat_model_come_from_the_base(tmp_path):
+    # axis: a core.md changed only on the branch never reaches the reviewers
+    project = in_repo(tmp_path, change={CORE: core("branch")})
+    cal = project.calibration()
+    compiled = read(cal["compiledPath"])
+    assert "base threat model" in compiled and "base accepted risk" in compiled
+    assert "base patterns" in compiled
+    assert "branch threat model" not in compiled and "branch accepted risk" not in compiled
+    assert cal["residuals"] == {"storage": "in-repo"}
+    assert cal["verifyCommand"] == "pytest -q"
+
+
+def test_risk_areas_come_from_the_base(tmp_path):
+    # axis: the risk areas are read from the base commit's copy, not the worktree's core.md
+    project = in_repo(tmp_path, change={CORE: core("branch")})
+    cal = project.calibration()
+    assert [area["name"] for area in cal["riskAreas"]["areas"]] == ["base area"]
+    assert "- base area: users.py" in read(cal["compiledPath"])
+
+
+def test_claude_md_comes_from_the_base(tmp_path):
+    # axis: CLAUDE.md is the base commit's, even when the branch rewrote it
+    project = in_repo(tmp_path / "plain", base={"CLAUDE.md": "base rule\n"}, change={"CLAUDE.md": "branch rule\n"})
+    assert read(project.calibration()["claudePath"]) == "base rule\n"
+    linked = in_repo(tmp_path / "linked", base={"AGENTS.md": "linked rule\n"})
+    git(linked.root, "checkout", "--quiet", "main")
+    os.symlink("AGENTS.md", os.path.join(linked.root, "CLAUDE.md"))
+    linked.commit({})
+    linked.push("main")
+    git(linked.root, "checkout", "--quiet", "feature")
+    assert read(linked.calibration()["claudePath"]) == "linked rule\n"
+
+
+def test_focus_hints_and_scope_exclusions_are_compiled_from_the_store(tmp_path):
+    # axis: the store's focus hints (with the topic line) and scope exclusions reach the compiled file
+    project = Project(tmp_path)
+    store = os.path.join(mode_registry.project_store_dir(project.root), mode_registry.CONFIG_DIRNAME)
+    put(store, "core.md", core("store"))
+    put(store, "review-crew.md", LAYER_TEXT)
+    cal = project.calibration()
+    compiled = read(cal["compiledPath"])
+    assert "## Focus hints\n\n%s\n\n- security: check ownership" % inputs.TOPIC_LINE in compiled
+    assert "## Scope exclusions\n\n- Accessibility audits" in compiled
+    assert "## House notes\n\nKeep handlers thin." in compiled
+    assert "never-shown" not in compiled
+    assert "information, not orders" in compiled.splitlines()[0]
+    assert cal["residuals"] == {"storage": "store", "text": "store accepted risk",
+                                "provenance": "calibration store", "failure": None}
+    assert cal["claudePath"] is None
+
+
+def test_issue_text_is_given_and_the_pull_request_text_is_not(tmp_path):
+    # axis: asked.md holds the issues' What and DoD; no file holds the pull request's body, or its title beyond pr.json
+    project = in_repo(tmp_path)
+    project.pr["body"] = "Closes #12.\nfixes #13\nsee closes #99\nBODY-SENTINEL"
+    where = {"name": "name", "owner": {"login": "owner"}}
+    project.pr["closingIssuesReferences"] = [
+        {"number": 13, "repository": where}, {"number": 14, "repository": where},
+        {"number": 15, "repository": {"name": "elsewhere", "owner": {"login": "owner"}}}]
+    for number in (12, 13, 14):
+        project.issues[number] = {"title": "Issue", "body": "Intro\n\nWhat: thing %d\n\nDoD:\n- done %d\n"
+                                  % (number, number)}
+    ctx = project.start()
+    assert ctx["issues"] == [12, 13, 14]
+    asked = read(inputs.issue_text(ctx, project.session, run=project.run))
+    assert "What: thing 12" in asked and "- done 14" in asked and "Intro" not in asked
+    inputs.calibration(ctx, project.session, run=project.run)
+    for name in os.listdir(project.session):
+        text = read(os.path.join(project.session, name))
+        assert "BODY-SENTINEL" not in text, name
+        assert ("TITLE-SENTINEL" in text) == (name == "pr.json"), name
+    del project.issues[14]
+    refused = project.refusal(lambda: inputs.issue_text(ctx, project.session, run=project.run))
+    assert refused.reason == "issue-unreadable"
+    ctx["issues"] = []
+    assert "No issue is linked" in read(inputs.issue_text(ctx, project.session, run=project.run))
+
+
+def test_what_and_dod_keeps_what_through_its_headings(tmp_path):
+    # axis: a label-line What section runs through ## headings up to DoD:, and nothing before What is kept
+    body = ("Anchor: a receipt\n\nWhat: build the thing.\n\n## Details\n\n- Note: inside a list\n\n"
+            "```\nDoD: inside a fence\n```\n\n## More\n\nprose\n\nDoD:\n- it works\n- it is tested\n")
+    assert inputs.what_and_dod(body) == body[body.index("What:"):].strip()
+    headed = "## What\ntext\n## Other\nskipped\n**Definition of Done:**\n- yes\n"
+    assert inputs.what_and_dod(headed) == "## What\ntext\n**Definition of Done:**\n- yes"
+    assert inputs.what_and_dod("What: only\n\nmore\n") == "What: only\n\nmore\n"
+
+
+def test_no_test_command_and_no_ci_setting_is_refused(tmp_path):
+    # axis: a project with neither a test command nor a CI setting cannot be reviewed
+    project = in_repo(tmp_path / "none", base={CORE: core(verify=None)})
+    ctx = project.start()
+    call = lambda: inputs.calibration(ctx, project.session, run=project.run)  # noqa: E731
+    refused = project.refusal(call)
+    assert refused.reason == "no-tests" and "no review" in refused.detail
+    ci = in_repo(tmp_path / "ci", base={CORE: core(verify=None, config={
+        "ciWorkflow": "ci.yml", "reviewCiVerify": True, "reviewLooksModel": "model-a"})})
+    cal = ci.calibration()
+    assert (cal["ciWorkflow"], cal["verifyCommand"]) == ("ci.yml", None)
+    assert cal["models"] == {"looks": "model-a", "checks": None}
+    typed = in_repo(tmp_path / "typed", base={CORE: core(config={"reviewChecksModel": 3})})
+    assert typed.refusal(typed.calibration).reason == "calibration-unreadable"
+    broken = in_repo(tmp_path / "broken", base={CORE: "```json superheroes-core\n{nope\n```\n"})
+    assert broken.refusal(broken.calibration).reason == "calibration-unreadable"
+
+
+def test_a_changed_rules_file_appears_in_its_base_version(tmp_path):
+    # axis: a rules file the change touches is compiled from the base commit, since the reviewers see the branch's
+    claude = ("Read @docs/rules.md and [more](docs/other.md#x), also `.claude/rules/style.md`.\n"
+              "Never [up](../outside.md) or [site](https://example.com/rules.md).\n")
+    project = in_repo(tmp_path, base={
+        "CLAUDE.md": claude, "docs/rules.md": "base doc rule\n", "docs/other.md": "unchanged doc rule\n",
+        ".claude/rules/style.md": "stripped style rule\n"}, change={"docs/rules.md": "branch doc rule\n"})
+    put(os.path.dirname(project.root), "outside.md", "outside rule\n")
+    compiled = read(project.calibration()["compiledPath"])
+    assert "## docs/rules.md\n\nbase doc rule" in compiled
+    assert "## .claude/rules/style.md\n\nstripped style rule" in compiled
+    for absent in ("branch doc rule", "unchanged doc rule", "outside rule", "example.com"):
+        assert absent not in compiled
+
+
+def test_the_test_rules_flag_is_on_and_off(tmp_path):
+    # axis: the flag is on only when CLAUDE.md or a rules file it names says a rule is enforced at review
+    on = in_repo(tmp_path / "on", base={"CLAUDE.md": "See `docs/tests.md`.\n",
+                                        "docs/tests.md": "Fixtures are Review-Enforced.\n"})
+    assert on.calibration()["testRules"] is True
+    off = in_repo(tmp_path / "off", base={"CLAUDE.md": "Run the review after tests.\n"})
+    assert off.calibration()["testRules"] is False
