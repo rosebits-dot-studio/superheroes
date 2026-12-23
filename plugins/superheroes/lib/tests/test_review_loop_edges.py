@@ -19,8 +19,8 @@ import review_record as rr
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
 from test_review_loop import Ci, SEARCHED, check_that_says, next_session, ruling, with_finding
-from test_review_loop_inputs import git, in_repo
-from test_review_loop_record import DOC, LINK, data, found, readers, record
+from test_review_loop_inputs import Project, git, in_repo
+from test_review_loop_record import DOC, LINK, Fake, data, found, post, readers, record
 
 
 def result_of(path):
@@ -199,6 +199,35 @@ def test_a_closing_line_after_a_closed_fence_links_its_issue(tmp_path):
     project = in_repo(tmp_path)
     project.pr["body"] = "```\nCloses #98\n```\n\nCloses #12.\n\n~~~\nCloses #97\n"
     assert project.start()["issues"] == [12]
+
+
+def test_a_plain_folder_is_refused_as_no_repository(tmp_path):
+    # axis: the first check; a folder outside git refused for its branch
+    project = Project(tmp_path / "p")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    project.root = str(plain)
+    assert project.refusal(project.start).reason == "not-a-repository"
+
+
+def test_a_long_ending_is_posted_however_its_text_grows(tmp_path):
+    # axis: the head comment's size; rows that grow when their mentions are wrapped keep the record from being posted
+    long = "`" * 40 + " " + " ".join(chr(64) + "a%d" % i for i in range(60))
+    rows = [found("La-%d" % i, why=long, tried=long) for i in range(1, 101)]
+    fake = Fake()
+    out = post(tmp_path, fake, data(tmp_path, *rows, blk={"codeRead": False, "unread": [long] * 100}))
+    assert out["ok"], out
+    head = fake.marked()[-1]["body"]
+    assert len(head) <= rr.MAX_BODY_CHARS and "Still open: 100 " in head and "Still unread: 100 " in head
+    assert len(rr.read(7, readers=readers(fake))["ending"]["open"]) == 100
+
+
+def test_a_stop_reason_formats_nothing_in_the_record(tmp_path):
+    # axis: a pasted reason; its lines or its marks shaping the text that follows it
+    reason = "look-A-1 did not run: <details>\n\n# boom\n<!--"
+    rec = record(tmp_path, ending="not reviewed", blk={"notRun": [reason]})
+    assert "Left: `look-A-1 did not run: <details> # boom <!--`." in rr.render(rec).split("\n")[1]
+    assert rec["ending"]["notRun"] == [reason]
 
 
 def test_a_retarget_after_the_tests_passed_ends_without_a_pass(tmp_path):

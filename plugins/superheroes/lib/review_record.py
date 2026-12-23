@@ -3602,7 +3602,7 @@ def _test_lens_line(r):
 def _ending_section(e, level):
     """The `How this review ended` lines; none without the block. The compact form (level 1) counts the dropped,
     left and unasked lists instead of listing them. The smallest (level 2) lists the open, held and unread rows only
-    up to ENDING_ROWS_CHARS characters a list, and counts the rest."""
+    up to ENDING_ROWS_CHARS characters a list, and counts the rest. The last resort (level 3) only counts them."""
     if not isinstance(e, dict):
         return []
     compact = level >= 1
@@ -3622,7 +3622,8 @@ def _ending_section(e, level):
     def block(head, rows, shed=False, note=""):
         if not rows:
             return []
-        if shed and compact:
+        # axis: with every list only counted, no text of an ending can keep the head comment over its limit
+        if compact and (shed or level >= 3):
             return [f"{head}: {len(rows)}{note} {LISTED}."]
         shown, chars = rows, 0
         if level >= 2:
@@ -3686,7 +3687,9 @@ def _summary(r, level):
         checked = [f"Reviewers that ran: {ran_text}{kept_text}"] if checked else []
         left_text = f"{_plural(len(missing), 'item', 'items')} {LISTED}" if missing else "nothing"
     else:
-        left_text = "; ".join(missing) or "nothing"
+        # axis: a reason a run gave is shown as quoted text on one line, so none of it formats the rest of the record
+        unrun = (r.get("ending") or {}).get("notRun", [])
+        left_text = "; ".join(_inline_code(" ".join(m.split())) if m in unrun else m for m in missing) or "nothing"
     if r["status"] == AWAITS_OWNER:
         head = (f"reviewed; {_plural(len(left), 'finding', 'findings')} {'waits' if len(left) == 1 else 'wait'} for your decision "
                 + (LISTED if compact else "(" + ", ".join(left) + ")"))
@@ -3942,7 +3945,7 @@ def render_plan(record):
                 "carries the hash that checks them.")
         # A head over the cap takes the compact summary, then the one-count reviewer line; the full lists
         # stay in the record's parts.
-        for level in (0, 1, 2):
+        for level in (0, 1, 2, 3):
             # axis: the head comment's prose summary has each bare at-sign mention wrapped in a code span; the index block is untouched — see bite-proof record wo_2453_mention_guard
             out = (f"{MARKER}\n{mention_guard.wrap(_summary(r, level))}\n\n{note}\n\n<details><summary>Full record (in parts)</summary>"
                    f"\n\n```json\n{index}\n```\n</details>")
