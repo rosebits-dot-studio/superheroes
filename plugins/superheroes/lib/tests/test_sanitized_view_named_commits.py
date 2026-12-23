@@ -281,6 +281,20 @@ def test_named_notice_names_what_is_present(tmp_path):
     assert "Left out of this copy" not in none_left
 
 
+def test_named_notice_does_not_say_read_it_first():
+    # axis: named mode drops "read it first" from both notice lines, and only named mode does
+    named = dict(_FULL_VIEW, namedCommits={"main": "d" * 40})
+    patch = "the patch at %s" % named["diffPath"]
+    config = "under review is in %s" % named["configDiffPath"]
+    for mode in ("review", "brief-check"):
+        for view, line in ((named, patch), (dict(named, diffPath=None), config)):
+            text = sv.sanitized_view_notice(view, mode=mode)
+            assert line + ". " in text
+            assert "read it first" not in text
+            plain = sv.sanitized_view_notice(dict(view, namedCommits=None), mode=mode)
+            assert line + " — read it first. " in plain
+
+
 def test_status_is_clean_with_patch_and_extra_file(tmp_path):
     # axis: generated files are ignored, the index matches HEAD and no conversion dirties it
     repo = _repo(tmp_path)
