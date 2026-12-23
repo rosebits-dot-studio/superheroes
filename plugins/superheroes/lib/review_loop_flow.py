@@ -137,21 +137,28 @@ def _failed(s, key, why):
     _not_run(s, key, "%s did not run: %s" % (key, why))
 
 
-def _names(s):
-    return {"diff": sanitized_view.REVIEW_DIFF_FILE_NAME, "calibration": "calibration.md", "issue": "asked.md"}
+def _names(r):
+    """What a reviewer's copy calls the files made for it: names the project tracks nothing under at its top folder."""
+    tracked = {name.lower() for name in (r.git("ls-tree", "--name-only", "-z", r.s["head"]) or "").split("\0")}
+    names = {"calibration": "calibration.md", "issue": "asked.md", "since": DELTA}
+    for what, name in names.items():
+        while name in tracked:
+            name = "review-" + name
+        names[what] = name
+    return dict(names, diff=sanitized_view.REVIEW_DIFF_FILE_NAME)
 
 
 def _job(r, key, kind, seat, prompt, asked=True, delta=False, before=None):
     """One engine run of `ask_all`: what it reads is the merge base, the head and the files named here."""
-    s, main = r.s, r.s["ctx"]["main"]
-    extra = {"calibration.md": s["cal"]["compiledPath"]}
+    s, main, names = r.s, r.s["ctx"]["main"], _names(r)
+    extra = {names["calibration"]: s["cal"]["compiledPath"]}
     if asked:
-        extra["asked.md"] = r.path("asked.md")
+        extra[names["issue"]] = r.path("asked.md")
     claude = s["cal"]["claudePath"]
     if claude and os.path.getsize(claude):
         extra["CLAUDE.md"] = claude
     if delta:
-        extra[DELTA] = r.path(DELTA)
+        extra[names["since"]] = r.path(DELTA)
     named = {"main": main}
     if s["reviewed"]:
         named["reviewed"] = s["reviewed"]
@@ -203,10 +210,11 @@ def _unread(s, answer, start, files, final=False):
 def _looks(r, starts, groups, delta, alongside=(), last=True):
     """Each start's look over every group beside the jobs `alongside`, then the last look over the groups and one
     more reading of what a look left unread. Takes what they raised; returns {key: answer}, None while going."""
-    s, note, since = r.s, r.s["args"]["focus"], DELTA if delta else None
+    s, note, names = r.s, r.s["args"]["focus"], _names(r)
+    since = names["since"] if delta else None
 
     def job(key, start, part):
-        prompt = prompts.look(start, _names(s), test_rules=s["cal"]["testRules"], delta=since, part=part, note=note)
+        prompt = prompts.look(start, names, test_rules=s["cal"]["testRules"], delta=since, part=part, note=note)
         return _job(r, key, "look", "looks", prompt, asked=False, delta=delta)
 
     parts = {"look-%s-%d" % (start, k): (start, files) for k, files in enumerate(groups, 1) for start in starts}
@@ -217,7 +225,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
         return None
 
     def across(key, over):
-        prompt = prompts.groups_look(_names(s), over, delta=since, note=note)
+        prompt = prompts.groups_look(names, over, delta=since, note=note)
         return _job(r, key, "look", "looks", prompt, asked=False, delta=delta)
 
     more, missed, grouped = [], {}, last and len(groups) > 1
@@ -398,7 +406,7 @@ def _check(r):
     told = [{name: value for name, value in x.items() if name != "decidedBy"} for x in known]
 
     def job(key, again=None):
-        prompt = prompts.findings_check(_names(s), s["plan"]["looks"], raised, told, s["cal"]["testRules"],
+        prompt = prompts.findings_check(_names(r), s["plan"]["looks"], raised, told, s["cal"]["testRules"],
                                         s["args"]["focus"], again)
         return _job(r, key, "findings-check", "checks", prompt)
 
@@ -639,7 +647,7 @@ def _fixes(r):
     s, turn = r.s, r.s["turns"]
     listed = [f for f in s["findings"] if f["id"] in s["listed"]]
     key = "fixes-%d" % turn
-    prompt = prompts.fixes_check(_names(s), "before", answers.pair(listed, s["answers"]),
+    prompt = prompts.fixes_check(_names(r), "before", answers.pair(listed, s["answers"]),
                                  [_view(x, _RULED) for x in s["rulings"]], s["args"]["focus"])
     check = _job(r, key, "fixes-check", "checks", prompt, asked=False, before=s["fixFrom"])
     root, risk = s["ctx"]["repoRoot"], s["cal"]["riskAreas"]

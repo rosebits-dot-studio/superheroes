@@ -7,6 +7,7 @@ import pytest
 import model_registry
 import review_loop_state as rls
 import review_record as rr
+import sanitized_view
 from review_loop_fakes import (CALM, FAILS, LINK, WORDS, World, entry, finding, kept, listed, look, settled)
 from test_review_loop_inputs import git, put
 
@@ -317,6 +318,29 @@ def test_no_look_gets_the_issue_and_no_job_gets_the_pull_requests_words(tmp_path
     assert "asked.md" not in world.engine.call("fixes-1")["extra_files"]
 
 
+def test_a_projects_own_file_of_a_made_files_name_stops_no_reviewer(tmp_path):
+    # axis: the names of the files made for a reviewer; one the project tracks used, in any letter case, or a prompt naming another
+    world = with_finding(tmp_path)
+    for name in ("Calibration.md", "asked.md", "review-asked.md", "changed-since-review.patch"):
+        world.commit("theirs\n", name)
+    left_open(world, world.run())
+    calls = list(world.engine.calls)
+    next_session(world)
+    world.commit("b = 1\n", "app.py")
+    world.run()
+    calls += world.engine.calls
+    used = set()
+    for call in calls:
+        made = set(call["extra_files"] or ()) - {"CLAUDE.md"}
+        used |= made
+        assert all(name in call["prompt"] for name in made), call["key"]
+        if made:
+            view = sanitized_view.build_sanitized_view(world.root, extra_files=call["extra_files"])
+            assert read(os.path.join(view["path"], "asked.md")) == "theirs\n"
+            sanitized_view.destroy_sanitized_view(view["path"])
+    assert used == {"review-calibration.md", "review-review-asked.md", "review-changed-since-review.patch"}
+
+
 def faulted(world, out, **answers):
     world.answer(out, **answers)
     got = world.call("next")
@@ -462,10 +486,12 @@ def test_a_returning_change_reads_the_delta_and_checks_the_open_findings_again(t
     # axis: a change that came back; the whole change read again, or an open finding forgotten
     world = with_finding(tmp_path)
     assert left_open(world, world.run())["ending"] == "reviewed, with these open problems"
+    reviewed = world.head()
     next_session(world)
     world.commit("b = 1\n", "app.py")
     out = world.run()
     assert (out["action"], world.engine.keys()) == ("fix", ["look-A-1", "check-1"]), out
+    assert world.engine.call("look-A-1")["named_commits"]["reviewed"] == reviewed
     assert "git show reviewed:<path>" in world.engine.call("look-A-1")["prompt"]
     delta = read(os.path.join(world.session, "changed-since-review.patch"))
     assert "app.py" in delta and "users.py" not in delta

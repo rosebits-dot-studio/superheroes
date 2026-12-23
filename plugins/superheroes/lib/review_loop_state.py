@@ -178,17 +178,17 @@ def _why_not(job, result):
     return None
 
 
-def _step(session_dir, state, job, wait, dispatch, head):
-    """Look at one unfinished job once, and save its answer when the run has ended."""
+def _step(session_dir, state, job, left, dispatch, head):
+    """Look at one unfinished job once, each try for `left()` seconds, and save its answer when the run has ended."""
     key = job["key"]
     run = _run(state, key)
-    run_dir, result = _send(session_dir, state, job, wait, dispatch, head)
+    run_dir, result = _send(session_dir, state, job, left(), dispatch, head)
     if result.get("detail") == dispatch_outcome.DETAIL_RUN_DIR_NOT_EMPTY_UNOPENED:
-        run_dir, result = _send(session_dir, state, job, wait, dispatch, head, fresh=True)
+        run_dir, result = _send(session_dir, state, job, left(), dispatch, head, fresh=True)
     if (result.get("terminal") is True and not result.get("ok") and not result.get("attempts")
             and not run["refused"]):
         run["refused"] = 1
-        run_dir, result = _send(session_dir, state, job, wait, dispatch, head, fresh=True)
+        run_dir, result = _send(session_dir, state, job, left(), dispatch, head, fresh=True)
     if result.get("terminal") is not True:
         return
     why = _why_not(job, result)
@@ -242,4 +242,4 @@ def ask_all(session_dir, state, jobs, max_wait=0, dispatch=None, head=None, cloc
                      if _open_dir(session_dir, _run(state, job["key"]), _asked(job)) is None]
         for job in launching + [job for job in window if job not in launching]:
             cap = LAUNCH_SLICE if job in launching else POLL_SLICE
-            _step(session_dir, state, job, int(max(0, min(cap, end - clock()))), dispatch, head)
+            _step(session_dir, state, job, lambda cap=cap: int(max(0, min(cap, end - clock()))), dispatch, head)

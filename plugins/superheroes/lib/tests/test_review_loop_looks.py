@@ -10,6 +10,7 @@ _LIB = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _LIB not in sys.path:
     sys.path.insert(0, _LIB)
 
+import liveness_cache  # noqa: E402
 import model_registry  # noqa: E402
 import preflight_probe  # noqa: E402
 import returning_review as R  # noqa: E402
@@ -462,9 +463,11 @@ def test_live_reviewers_are_probed_for_the_pinned_and_rotation_cells(monkeypatch
     monkeypatch.setattr(preflight_probe, "live_vendors_for_composition", fake)
     seats({"openai"}, looks=model("reviewer-deep", "cursor"), live=None)
     assert seen["engines"] == ["codex", "cursor"]
-    assert [model("reviewer-deep", "cursor"), "xhigh"] in seen["needed_override"]["cursor"]
+    pinned = model("reviewer-deep", "cursor")
+    effort = model_registry.resolve_dispatch("reviewer-deep", "cursor", pinned, None)["effort"]
+    assert [pinned, effort] in seen["needed_override"]["cursor"]
     assert seen["needed_override"]["codex"]
-    assert seen["cache_path"].endswith("composition-liveness.json")
+    assert seen["cache_path"] == liveness_cache.receipt_path(".")
 
 
 # --------------------------------------------------------------------------------------------
