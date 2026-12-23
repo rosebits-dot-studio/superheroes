@@ -75,8 +75,9 @@ def _inherits(problem, entry):
     return entry["outcome"] != "craft" or (problem["severity"] == "Minor" and problem["security"] != "yes")
 
 
-def check_findings(raised, payload, earlier=(), final=False):
-    """Account for every raised finding: a problem, a drop with its proof, or still to ask."""
+def check_findings(raised, payload, earlier=(), final=False, prefix="C"):
+    """Account for every raised finding: a problem, a drop with its proof, or still to ask.
+    `prefix` numbers the entries that name no raised finding."""
     by_id = {row["id"]: row for row in raised}
     past = {entry["id"]: entry for entry in earlier}
     problems, used, own = [], set(), 0
@@ -85,7 +86,7 @@ def check_findings(raised, payload, earlier=(), final=False):
         ident = next((i for i in sources if i not in used), None)
         if ident is None:
             own += 1
-            ident = "C-%d" % own
+            ident = "%s-%d" % (prefix, own)
         used.add(ident)
         problem = dict(entry, id=ident, unanswered=False, **{"from": sources})
         before = past.get(entry["repeats"])

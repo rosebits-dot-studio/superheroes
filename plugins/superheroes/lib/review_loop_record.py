@@ -165,12 +165,31 @@ def _ruling_fault(ctx, ruling, findings, residuals, rd):
     finding = next((f for f in findings if f.get("id") == ruling["id"]), None)
     if finding is None:
         return "no finding has that id"
+    return _on_record_fault(ctx, ruling, _identity(finding), residuals, rd)
+
+
+def _on_record_fault(ctx, ruling, finding, residuals, rd):
+    """Why the decision `ruling` cites is not on record for `finding`, or None when it is."""
     decided_by = _decision(ruling)
     a = {"repoRoot": ctx.get("repoRoot"), "repo": ctx.get("repo") or rd["repo_name"](ctx.get("repoRoot")),
          "pr": ctx["pr"], "baseRef": ctx.get("baseRef"), "pinnedResiduals": residuals, "rounds": {"count": 0}}
     sources = rr.decision_source_reader(a, rd, lambda: [{"decidedBy": decided_by, "outcome": RULING}])
-    ok, text = finding_outcomes.on_record(decided_by, rr._finding_sources(sources(), _identity(finding)))
+    ok, text = finding_outcomes.on_record(decided_by, rr._finding_sources(sources(), finding))
     return None if ok else text
+
+
+def verify_go_ahead(ctx, entry, residuals=None, readers=None):
+    """None when the owner's word to go on without one run is on record, else why not. Never raises."""
+    try:
+        if not all(isinstance(entry.get(k), str) and entry[k].strip() for k in ("goAhead", "words", "where")):
+            return "a go-ahead needs a job, the owner's words and a link"
+        # axis: only the owner's word lets a review go on without a run
+        if entry.get("kind") != "owner-words" or entry.get("by", "owner") != "owner":
+            return "only the owner's words let a review go on"
+        ruling = {"by": "owner", "link": entry["where"], "note": entry["words"]}
+        return _on_record_fault(ctx, ruling, {"title": entry["goAhead"]}, residuals, rr._readers(readers))
+    except Exception as e:  # noqa: BLE001 — fail closed: a word that cannot be checked lets nothing on
+        return f"the go-ahead could not be checked ({type(e).__name__})"
 
 
 def verify_rulings(ctx, rulings, findings, residuals=None, readers=None):
