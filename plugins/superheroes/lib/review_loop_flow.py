@@ -14,6 +14,7 @@ import time
 
 import calibration_pin
 import countable_lines
+import returning_review
 import review_loop_answers as answers
 import review_loop_inputs as inputs
 import review_loop_looks as looks
@@ -63,7 +64,7 @@ def new_state(args, started_again=None):
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
                         turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
                         abandoned=None, missingTest=None, line=None, lastAnswers=None, testsSaid=None,
-                        testsPassed=False, joined={}, **{"pass": 0}))
+                        testsPassed=False, joined={}, sinceLines={}, **{"pass": 0}))
 
 
 class Review:
@@ -202,9 +203,9 @@ def _tests_of(s, start, files):
     return [f for f in files if f in s["testFiles"]] if start == "A" and s["cal"]["testRules"] else []
 
 
-def _unread(s, answer, start, files, final=False):
-    """What one look's answer says it left of `files`: the one place its `notRead` is read."""
-    return answers.unread(answer["payload"], files, _tests_of(s, start, files), s["now"]["touched"], final)
+def _unread(s, answer, start, files, lines, final=False):
+    """What one look's answer says it left of `files`, whose lines to read are `lines`: the one place its `notRead` is read."""
+    return answers.unread(answer["payload"], files, _tests_of(s, start, files), lines, final)
 
 
 def _looks(r, starts, groups, delta, alongside=(), last=True):
@@ -212,6 +213,8 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     more reading of what a look left unread. Takes what they raised; returns {key: answer}, None while going."""
     s, note, names = r.s, r.s["args"]["focus"], _names(r)
     since = names["since"] if delta else None
+    # axis: a look at what changed since the last review leaves unread what that change touched, not only the PR's lines
+    lines = s["sinceLines"] if delta else s["now"]["touched"]
 
     def job(key, start, part):
         prompt = prompts.look(start, names, test_rules=s["cal"]["testRules"], delta=since, part=part, note=note)
@@ -233,7 +236,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
         more.append(across("look-groups", groups))
     for key, (start, files) in parts.items():
         if got[key]["ok"]:
-            lost = _unread(s, got[key], start, files)["files"]
+            lost = _unread(s, got[key], start, files, lines)["files"]
             if lost:
                 missed[key] = lost
                 more.append(job(key + "-again", start, {"k": 1, "n": 1, "files": lost}))
@@ -245,7 +248,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     if grouped:
         key, every = "look-groups", [path for files in groups for path in files]
         parts[key] = (None, every)
-        lost = _unread(s, got[key], None, every)["files"] if got[key]["ok"] else []
+        lost = _unread(s, got[key], None, every, lines)["files"] if got[key]["ok"] else []
         if lost:
             missed[key] = lost
             cut = [[path for path in files if path in lost] for files in groups]
@@ -253,11 +256,11 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
             if rest is None:
                 return None
             got.update(rest)
-    _take_looks(s, parts, missed, got)
+    _take_looks(s, parts, missed, got, lines)
     return got
 
 
-def _take_looks(s, parts, missed, got):
+def _take_looks(s, parts, missed, got, lines):
     """Keep what the looks raised and what stayed unread."""
     for key in [key for key in got if key.startswith("look-")]:
         answer = got[key]
@@ -282,10 +285,10 @@ def _take_looks(s, parts, missed, got):
     for key, (start, files) in parts.items():
         if not got[key]["ok"]:
             continue
-        other = _unread(s, got[key], start, files)["other"]
+        other = _unread(s, got[key], start, files, lines)["other"]
         left, again = missed.get(key, []), got.get(key + "-again")
         if again and again["ok"]:
-            second = _unread(s, again, start, left, final=True)
+            second = _unread(s, again, start, left, lines, final=True)
             left, other = second["files"], other + second["other"]
         if start:  # the last look over the groups reads for how they fit, so it reads no file for the others
             _lines(s, "filesRead", [path for path in files if path not in left])
@@ -306,7 +309,7 @@ def _take_finished(s):
                 commit = json.load(fh)["commit"]
             if commit == s["head"]:
                 got[key] = _ran(s, key, answer, commit)
-    _take_looks(s, {}, {}, got)
+    _take_looks(s, {}, {}, got, {})
 
 
 def _proof(args):
@@ -368,6 +371,7 @@ def _plan(r):
             planned = {"files": files, "counted": back["counted"] or 0, "movedFrom": changed["movedFrom"],
                        "testFiles": [f for f in files if size_count.is_test_path(f)],
                        "unsized": [f for f in files if f in changed["unsized"]]}
+            s["sinceLines"] = looks.touched_lines(returning_review._sections_by_file(back["delta"]) or {})
             text = back["delta"].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
             rls.write_file(r.dir, DELTA, text or "(no text changed)\n")
             if r.git("cat-file", "-e", "%s^{commit}" % back["lastReviewed"]) is not None:

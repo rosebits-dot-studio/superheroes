@@ -48,6 +48,18 @@ class PlanError(Exception):
         self.detail = detail
 
 
+def touched_lines(sections):
+    """{file: the head lines its diff section touched}, for ``{file: section}``; none when no text changed."""
+    out = {}
+    for name, section in sections.items():
+        at = section.find("\n@@ ")
+        # axis: the file is named by its section and all after the first hunk is content, however git writes the
+        # path in the header and whatever an added line starts with
+        text = "+++ b/f" + section[at:].replace("\n+++ ", "\n+ ") if at >= 0 else ""
+        out[name] = sorted(diff_scope.parse_touched_lines(text).get("f", ()))
+    return out
+
+
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
     copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines

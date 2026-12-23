@@ -16,7 +16,11 @@ FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:0*[1-9]\d*(?
 
 # Line ranges right after a path, with nothing but a remark in brackets behind them.
 _SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
-_SPANS = r"(?:\s*:\s*|[\s,(]+lines?\s+)(" + _SPAN + r"(?:\s*(?:,|and)\s*" + _SPAN + r")*)(?=\s*(?:[()]|\.?\s*$))"
+_SPANS = (r"(?:\s*:\s*|[\s,(]+lines?\s+)(" + _SPAN + r"(?:\s*(?:,|and)\s*" + _SPAN + r")*)"
+          r"(?=\s*(?:\)|\([^()\d]*\))?\s*\.?\s*$)")
+# An entry that names unchanged parts of a file and nothing else.
+_UNCHANGED = re.compile(r"[\s(:,-]*(?:(?:only|just|the|its|all)\s+)*unchanged"
+                        r"(?:\s+(?!(?:and|or|but|except|plus|with|also|new|added|changed)\b)[\w-]+){0,4}[\s).]*", re.I)
 _NOTHING = ("none", "nothing", "n/a")
 _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
@@ -57,7 +61,8 @@ def _names(text, path, then=""):
 
 def _leaves(entry, path, lines, final):
     """Whether a `notRead` entry says the look left a changed part of `path`; `lines` are its changed lines."""
-    if not _names(entry, path) or lines == []:
+    named = _names(entry, path)
+    if not named or lines == []:
         return False
     spans = _names(entry, path, _SPANS)
     if spans and lines is not None:
@@ -65,7 +70,7 @@ def _leaves(entry, path, lines, final):
         ends = [re.findall(r"\d+", span) for span in re.split(r",|and", spans.group(1))]
         return any(int(end[0]) <= line <= int(end[-1]) for end in ends for line in lines)
     # axis: a second try that names only unchanged parts has read what changed
-    return not (final and re.search(r"\bunchanged\b", entry) and not re.search(r"\bchanged\b", entry))
+    return not (final and _UNCHANGED.fullmatch(entry[:named.start()] + " " + entry[named.end():]))
 
 
 def unread(payload, files, test_files=(), touched=None, final=False):

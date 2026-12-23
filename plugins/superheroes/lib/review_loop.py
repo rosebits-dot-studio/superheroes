@@ -93,8 +93,9 @@ def _open(args, session):
     elif state is not None:
         out = _refused("already-started", "This folder holds a review already; go on with `next`.")
     if out:
-        # axis: a refused start leaves the result of the review that ended in this folder as it is
-        if not (state and state["step"] == "done" and state["args"]["resultFile"] == result):
+        # axis: a refused start leaves the result of the review that ended in this folder, while HEAD is what it read
+        if not (state and state["step"] == "done" and state["args"]["resultFile"] == result
+                and rls._git_head(state["args"]["repoRoot"]) == state["head"]):
             flow.write_result_file(result, "halt", 0, out["detail"])
         return out, state or {}
     saved = dict(zip(_SAVED, (os.path.abspath(args.repo_root), args.maker, args.pr, args.replay, args.focus,
