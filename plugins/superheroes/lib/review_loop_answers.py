@@ -186,7 +186,7 @@ def check_fixes(problems, payload, turn):
 
 
 def take_hits(problem, payload, changed_files, number):
-    """The search's hits: raised findings inside the change, one line for those outside it."""
+    """The search's hits: raised findings inside the change, the places of those outside it."""
     seen = {"%s:%s" % (problem["file"], problem["line"]), *problem.get("places", ())}
     raised, outside = [], []
     for hit in payload["hits"]:
@@ -195,15 +195,15 @@ def take_hits(problem, payload, changed_files, number):
             continue
         seen.add(spot)
         if hit["file"] not in changed_files:
-            outside.append(spot)
+            outside.append({"file": hit["file"], "line": hit["line"]})
             continue
         raised.append({
             "id": "S%s-%d" % (number, len(raised) + 1), "severity": problem["severity"],
             "title": "Same mistake: %s" % problem["kind"], "file": hit["file"], "line": hit["line"],
             "situation": problem["situation"], "effect": problem["effect"], "proof": hit["what"],
             "fix": problem["fix"]})
-    line = "%s: %s" % (problem["kind"], ", ".join(outside)) if outside else None
-    return {"raised": raised, "outside": line}
+    listing = {"kind": problem["kind"], "hits": outside} if outside else None
+    return {"raised": raised, "outside": listing}
 
 
 def ending(not_run, held, still_open):

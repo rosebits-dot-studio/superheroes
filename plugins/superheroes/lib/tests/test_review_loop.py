@@ -245,6 +245,32 @@ def test_not_a_problem_does_not_close_a_finding_by_itself(tmp_path):
     assert world.fix(out, done="not a problem")["ending"] == "reviewed, with these open problems"
 
 
+def test_answers_left_by_a_call_that_died_take_no_second_turn(tmp_path, monkeypatch):
+    # axis: leftover answers; the file a dead call already took is read as the next turn's
+    class Killed(BaseException):
+        pass
+
+    world = with_finding(tmp_path)
+    world.engine.answers["fixes-1"] = settled(ok=False)
+    world.answer(world.run(), done="not a problem")
+    save = rls.save
+
+    def save_then_die(folder, state):
+        save(folder, state)
+        if state["step"] == "fixes":
+            raise Killed
+
+    monkeypatch.setattr(rls, "save", save_then_die)
+    with pytest.raises(Killed):
+        world.call("next")
+    monkeypatch.setattr(rls, "save", save)
+    out = world.drive(world.call("next"))
+    assert (out["action"], out.get("turn"), out.get("fault")) == ("fix", 2, None), out
+    assert state_of(world)["turns"] == 1 and "fixes-2" not in world.engine.keys()
+    assert os.path.exists(os.path.join(world.session, "answers-1.json"))
+    assert not os.path.exists(os.path.join(world.session, "answers.json"))
+
+
 def test_a_not_a_problem_the_check_agrees_with_is_dropped(tmp_path):
     # axis: an agreed "not a problem" is recorded as shown wrong, never as fixed or open
     world = with_finding(tmp_path)
@@ -612,6 +638,20 @@ def test_a_record_posted_by_a_call_that_died_is_not_posted_twice(tmp_path):
     out = world.call("next")
     assert (out["action"], out["ending"], world.records()) == ("done", "reviewed", 1), out
     assert out["recordUrl"] == world.record()["url"]
+
+
+def test_a_record_that_cannot_be_read_is_not_posted_over(tmp_path):
+    # axis: the record; a read that failed is taken as no record, so a second one may be posted
+    world = World(tmp_path)
+    reader = world.seams["read_record"]
+    assert world.start()["action"] == "run-tests"
+    world.call("tests")
+    world.seams["read_record"] = lambda pr, repo: {"ok": False, "reason": "gh-failed", "detail": "d"}
+    out = world.call("next")
+    assert (out["action"], out.get("reason"), out.get("detail"), out["step"], world.records()) == (
+        "record-refused", "gh-failed", "d", "record", 0), out
+    world.seams["read_record"] = reader
+    assert world.call("next")["ending"] == "reviewed" and world.records() == 1
 
 
 def test_a_refused_record_is_tried_again(tmp_path):

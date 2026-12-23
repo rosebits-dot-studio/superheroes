@@ -426,9 +426,7 @@ def _search(r):
         for finding in out["raised"]:
             _keep(s, finding, became="raised")
         if out["outside"]:
-            spots = [spot.rpartition(":") for spot in out["outside"][len(kind) + 2:].split(", ")]
-            s["outside"].append({"kind": kind, "from": problem["id"],
-                                 "hits": [{"file": path, "line": int(line)} for path, _, line in spots]})
+            s["outside"].append(dict(out["outside"], **{"from": problem["id"]}))
     s.update(searched=True, step="check")
     return None
 
@@ -535,8 +533,11 @@ def _fix(r):
     except OSError as exc:
         return _fix_action(r, "answers.json cannot be read: %s" % exc)
     digest = hashlib.sha256(raw).hexdigest()
-    if digest == s["lastAnswers"]:
-        return _fix_action(r, "answers.json still holds the answers already taken")
+    kept = r.path("answers-%d.json" % s["turns"])
+    if digest == s["lastAnswers"] and not os.path.exists(kept):
+        # the call that took these answers died before the rename
+        os.replace(r.path(ANSWERS), kept)
+        return _fix_action(r, None)
     fault, taken = _check_answers(r, ids, raw)
     if fault:
         return _fix_action(r, fault)
@@ -688,6 +689,8 @@ def _record(r):
     s, ctx = r.s, r.s["ctx"]
     session = "%s-%d" % (s["generation"], s["pass"])
     posted = r.seam("read_record", review_record.read)(ctx["pr"], ctx["repo"])
+    if not posted.get("ok") and posted.get("reason") not in ("review-record-missing", "review-record-unreadable"):
+        return {"action": "record-refused", "reason": posted.get("reason"), "detail": posted.get("detail")}
     final = posted.get("finalCommit") if posted.get("ok") else None
     if final and posted.get("sessionId") == session and final.get("sha") == s["head"]:
         out = posted
