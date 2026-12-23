@@ -52,6 +52,7 @@ import dispatch_outcome  # noqa: E402
 import finding_outcomes  # noqa: E402
 import gh_pages  # noqa: E402
 import lane_call  # noqa: E402
+import loop_plan_common  # noqa: E402
 import mention_guard  # noqa: E402
 import model_registry  # noqa: E402
 import pr_comment  # noqa: E402
@@ -87,6 +88,7 @@ ACCOUNT_SCHEMA = "review-account/1"
 RECORD_SCHEMA = "review-record/1"
 FORBIDDEN_CLAIMS = ("no bugs", "bug-free", "bug free")
 MAX_BODY_CHARS = 65000
+ENDING_ROWS_CHARS = 10000  # what one list of the `ending` block may take of the smallest summary
 GITHUB_MAX_CHARS = 65536
 SESSION = "reported by the session"
 # The record certifies the commit its session reviewed (the account's finalCommit); the final commit's source says
@@ -986,7 +988,7 @@ def _ending_fault(e, findings):
         return ".held (its finding is not left-for-owner)"
     # axis: an unsettled Critical, Important or security finding is never left out of the block
     if any(f.get("outcome") is None and f["id"] not in listed
-           and (f.get("severity") in ("Critical", "Important") or f.get("security") == "yes") for f in findings):
+           and (f.get("severity") in loop_plan_common.BLOCKING or f.get("security") == "yes") for f in findings):
         return ".open (leaves out a Critical, Important or security finding with no outcome)"
     return None
 
@@ -3597,11 +3599,13 @@ def _test_lens_line(r):
             + ".")
 
 
-def _ending_section(e, compact):
-    """The `How this review ended` lines; none without the block. The open and held problems and the ending are
-    always listed; the compact form counts the dropped, left and unasked lists instead."""
+def _ending_section(e, level):
+    """The `How this review ended` lines; none without the block. The compact form (level 1) counts the dropped,
+    left and unasked lists instead of listing them. The smallest (level 2) lists the open, held and unread rows only
+    up to ENDING_ROWS_CHARS characters a list, and counts the rest."""
     if not isinstance(e, dict):
         return []
+    compact = level >= 1
 
     def say(text):  # one line each, so no text starts a Markdown block of its own
         return " ".join(str(_clip(text) if compact else text).split())
@@ -3620,7 +3624,17 @@ def _ending_section(e, compact):
             return []
         if shed and compact:
             return [f"{head}: {len(rows)}{note} {LISTED}."]
-        return [f"{head}:", *rows]
+        shown, chars = rows, 0
+        if level >= 2:
+            # axis: the smallest summary stays bounded however many rows an ending has
+            shown = []
+            for row in rows:
+                chars += len(row)
+                if chars > ENDING_ROWS_CHARS:
+                    break
+                shown.append(row)
+        rest = len(rows) - len(shown)
+        return [f"{head}: {len(rows)}, {rest} of them only {LISTED}." if rest else f"{head}:", *shown]
 
     # axis: a dropped finding is shown with its reason, and a security one is marked
     dropped = [f"- {say(x['id'])} · {say(x['title'])}{place(x)}{' · security' if x['security'] == 'yes' else ''}: "
@@ -3702,7 +3716,7 @@ def _summary(r, level):
     unread_line = _unread_line(r.get("unreadShare"))
     recovery_line = _recovery_line(r.get("sliceRecoveries"))
     # the lines that carry reviewer or session text, left out of the claim check by the line objects built here
-    ending_lines = _ending_section(r.get("ending"), compact)
+    ending_lines = _ending_section(r.get("ending"), level)
     quoted_lines = [*findings_lines, *outside_lines, *candidate_lines, *proven_lines, *([roles_line] if roles_line else []),
                     *ending_lines]
     refused = r.get("refused") or []
@@ -3761,12 +3775,18 @@ def _summary(r, level):
     # part of that line, every other occurrence of the same text, and every other line is still checked. Compact mode
     # shows no `whatIsMissing` text, so nothing is removed there; a record with no such entry removes nothing.
     # axis: only the displayed withheld-certificate entry in the first line's `Left:` text is left out of the claim check — see bite-proof record i2395_uncertified_record
-    checked_first = first_line
-    if r.get("uncertified") and r["uncertified"].get("source") == "session" and not compact:
-        at = next((i for i, m in enumerate(missing) if m.startswith(UNCERTIFIED_OPENING)), None)
-        if at is not None:
-            kept = "; ".join(missing[:at] + missing[at + 1:]) or "nothing"
-            checked_first = f"**Review record: {head}.** Checked: " + "; ".join(checked) + ". Left: " + kept + "."
+    # The same holds for each entry the `ending` block's `notRun` list gave: it carries the session's and the owner's words.
+    checked_first, literal = first_line, []
+    if r.get("uncertified") and r["uncertified"].get("source") == "session":
+        literal = [m for m in missing if m.startswith(UNCERTIFIED_OPENING)][:1]
+    # axis: only the displayed `notRun` entries are left out of the claim check, once each
+    literal += (r.get("ending") or {}).get("notRun", [])
+    if literal and not compact:
+        kept = list(missing)
+        for entry in [m for m in literal if m in missing]:
+            kept.remove(entry)
+        checked_first = (f"**Review record: {head}.** Checked: " + "; ".join(checked) + ". Left: "
+                         + ("; ".join(kept) or "nothing") + ".")
     checked_text = "\n".join((checked_first if l is first_line else l) for l in lines
                              if l is not floor_line and l is not withheld_line and l is not refusals_line
                              and l is not transit_line and l is not watchdog_line and l is not unbound_line and l not in wider_lines and all(l is not q for q in quoted_lines))

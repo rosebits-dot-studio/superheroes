@@ -124,6 +124,16 @@ def test_a_product_choice_waits_for_the_owner(tmp_path):
     assert [x["id"] for x in world.record()["ending"]["held"]] == ["LA1-1"]
 
 
+def test_an_abandoned_review_posts_a_reason_that_quotes_a_claim(tmp_path):
+    # axis: the owner's own words; a record refused for a phrase the owner quoted
+    world = with_finding(tmp_path)
+    assert world.run()["action"] == "fix"
+    why = "The previous reviewer said no bugs, but this run timed out"
+    out = world.call("abandon", "--why", why)
+    assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
+    assert any(why in line for line in world.record()["ending"]["notRun"])
+
+
 def test_a_failed_look_ends_not_reviewed_and_runs_no_tests(tmp_path):
     # axis: the not-reviewed ending; a look that did not run reading reviewed
     world = World(tmp_path)

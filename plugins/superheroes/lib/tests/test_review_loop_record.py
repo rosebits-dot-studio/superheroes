@@ -69,6 +69,36 @@ def refused(acct):
     return got.value.detail
 
 
+@pytest.mark.parametrize("name", ["open", "held", "unread"])
+def test_the_smallest_summary_bounds_every_list_and_counts_the_rest(tmp_path, name):
+    # axis: the size of the head comment; a long list that keeps the whole record from being posted
+    long = "x" * 280
+    if name == "unread":
+        d = data(tmp_path, ending="reviewed", blk={"codeRead": False, "unread": [long + str(i) for i in range(400)]})
+    else:
+        became, ending = {"open": ("open", "reviewed, with these open problems"),
+                          "held": ("held", "waiting for the owner")}[name]
+        rows = [found("La-%d" % i, became, why=long, tried=long) for i in range(1, 201)]
+        d = data(tmp_path, *rows, ending=ending)
+    fake = Fake()
+    assert post(tmp_path, fake, d)["ok"]
+    head = fake.marked()[-1]["body"]
+    listed = {"unread": "Still unread: 400, ", "open": "Still open: 200, ", "held": "Waiting for your decision: 200, "}
+    assert len(head) <= rr.MAX_BODY_CHARS and listed[name] in head and long[:200] in head
+    assert len(rr.read(7, readers=readers(fake))["ending"][name]) == (400 if name == "unread" else 200)
+
+
+def test_only_the_reasons_a_review_stopped_for_are_left_out_of_the_claim_check(tmp_path):
+    # axis: the claim check; the exemption for a quoted reason spreading to what the record itself says
+    reason = "the check that said no bugs did not run"
+    rec = record(tmp_path, ending="not reviewed", blk={"notRun": [reason]})
+    assert reason in rr.render(rec).split("\n")[1]
+    with pytest.raises(rr.Refusal):
+        rr.render(dict(rec, whatIsMissing=rec["whatIsMissing"] + [reason]))
+    with pytest.raises(rr.Refusal):
+        rr.render(dict(rec, whatIsMissing=rec["whatIsMissing"] + ["bug-free"]))
+
+
 def test_a_record_without_the_block_is_byte_identical():
     # axis: the additions; an account with no ending block writes or renders any byte differently from before
     acct = account(reviewers=[reviewer(model="fixture-model", runDir=None)], findings=[finding()])
