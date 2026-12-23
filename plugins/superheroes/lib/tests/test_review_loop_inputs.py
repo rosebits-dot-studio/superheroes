@@ -297,6 +297,24 @@ def test_issue_text_is_given_and_the_pull_request_text_is_not(tmp_path):
     assert "No issue is linked" in read(inputs.issue_text(ctx, project.session, run=project.run))
 
 
+def test_a_closing_line_in_a_code_fence_or_a_comment_links_nothing(tmp_path):
+    # axis: an example of a closing line; its number taken for an issue this change was asked for
+    project = in_repo(tmp_path)
+    project.pr["body"] = "Closes #12.\n\n```\nCloses #98\n```\n\n<!--\nCloses #97\n-->\n"
+    assert project.start()["issues"] == [12]
+
+
+def test_a_change_to_a_submodule_alone_is_a_change(tmp_path):
+    # axis: git told to hide submodules; a change that only moves one refused as empty
+    project = Project(tmp_path)
+    git(project.root, "config", "diff.ignoreSubmodules", "all")
+    git(project.root, "reset", "--quiet", "--hard", "main")
+    git(project.root, "update-index", "--add", "--cacheinfo", "160000,%s,vendored" % ("a" * 40))
+    git(project.root, "commit", "--quiet", "-m", "gitlink")
+    project.pr["headRefOid"] = git(project.root, "rev-parse", "HEAD")
+    assert project.start()["head"] == project.pr["headRefOid"]
+
+
 def test_what_and_dod_keeps_what_through_its_headings(tmp_path):
     # axis: a label-line What section runs through ## headings up to DoD:, and nothing before What is kept
     body = ("Anchor: a receipt\n\nWhat: build the thing.\n\n## Details\n\n- Note: inside a list\n\n"

@@ -135,10 +135,10 @@ def account(data):
     return {
         "schema": rr.ACCOUNT_SCHEMA, "pr": ctx["pr"], "repo": ctx.get("repo"), "sessionId": data["session"],
         "lane": data.get("lane"), "finalCommit": ctx["head"], "reviewBase": ctx["baseRef"], "baseRef": ctx["baseRef"],
-        "makers": [{"family": m} for m in data["makers"]],
+        "makers": data["makers"],
         "rounds": {"count": rounds, "cap": cap, "stoppedAtCap": rounds >= cap and bool(opened)},
         "pinnedRiskAreas": data.get("riskAreas"), "pinnedResiduals": data.get("residuals"),
-        "reviewers": [dict({k: s.get(k) for k in ("name", "vendor", "model", "ran", "runDir", "commit")}, planned=True)
+        "reviewers": [dict({k: s.get(k) for k in ("name", "vendor", "model", "ran", "runDir", "commit", "step")}, planned=True)
                       for s in data["seats"]],
         # axis: every look's and check's full answer is posted with the record and linked from it
         "rawFindingsFiles": list(data["raw"]),

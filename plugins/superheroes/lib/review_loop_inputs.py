@@ -107,7 +107,8 @@ def _pin_base(root, run, base):
 def _issues(body, raw_view, repo):
     """Issue numbers: the body's closing lines, then GitHub's own closing links in this repository."""
     found = []
-    for line in (body or "").splitlines():
+    # axis: a closing line inside a code fence or a comment is an example, not a link
+    for line in review_record._markdown_prose(body or "").splitlines():
         match = stack_check.CLOSING_REF_RE.match(line)
         if match:
             slug = match.group("slug") or match.group("uslug")
@@ -164,7 +165,7 @@ def start(repo_root, session_dir, pr=None, run=run):
     main = _git(root, run, "merge-base", base, "HEAD")
     if not main:
         raise Refused("base-unresolved", "The base and this branch share no history.")
-    code, _, err = run(["git", "diff", "--quiet", main, "HEAD"], root)
+    code, _, err = run(["git", "diff", "--quiet", "--ignore-submodules=none", main, "HEAD"], root)
     if code == 0:
         raise Refused("empty-change", "This branch changes nothing against its base.")
     if code != 1:
@@ -216,8 +217,11 @@ def _inside(rel):
     return None if rel in (".", "..") or rel.startswith(("../", "/")) else rel
 
 
-def _at_base(ctx, rel, run, follow=True):
-    """The text of `rel` at the base commit, following one link in the tree; None when there is no file."""
+def _at_base(ctx, rel, run, follow=True, read=None):
+    """The text of `rel` at the base commit, following one link in the tree; None when there is no file.
+    Each path read is added to the list `read`."""
+    if read is not None:
+        read.append(rel)
     root, spec = ctx["repoRoot"], "%s:%s" % (ctx["baseRef"], rel)
     code, entry, err = run(["git", "ls-tree", ctx["baseRef"], "--", rel], root)
     if code == 0 and entry.split()[1:2] != ["blob"]:
@@ -228,7 +232,7 @@ def _at_base(ctx, rel, run, follow=True):
         raise Refused("calibration-unreadable", "%s could not be read: %s" % (spec, err.strip()))
     if follow and entry.startswith("120000"):
         target = _inside(posixpath.join(posixpath.dirname(rel), text))
-        return _at_base(ctx, target, run, follow=False) if target else None
+        return _at_base(ctx, target, run, follow=False, read=read) if target else None
     return text
 
 
@@ -263,7 +267,7 @@ def _model(root, key, core_path):
 
 
 def _rules(ctx, claude, run):
-    """[(path, text at base)] for every `.md` file CLAUDE.md names that exists at the base."""
+    """[(path, text at base, the paths it was read from)] for every `.md` file CLAUDE.md names that exists at the base."""
     found = {}
     for groups in _POINTER.findall(claude or ""):
         raw = "".join(groups).split("#")[0].lstrip("@").rstrip(".,;:")
@@ -271,8 +275,9 @@ def _rules(ctx, claude, run):
             continue
         rel = _inside(raw)
         if rel and rel != "CLAUDE.md" and rel not in found:
-            found[rel] = _at_base(ctx, rel, run)
-    return [(rel, text) for rel, text in found.items() if text is not None]
+            read = []
+            found[rel] = (_at_base(ctx, rel, run, read=read), read)
+    return [(rel, text, read) for rel, (text, read) in found.items() if text is not None]
 
 
 def _sections(text):
@@ -358,8 +363,9 @@ def calibration(ctx, session_dir, run=run):
     if code != 0:
         raise Refused("calibration-unreadable", "The changed files could not be listed: %s" % err.strip())
     changed = set(names.split("\0"))
-    unseen = [(path, text) for path, text in rules
-              if path in changed or sanitized_view._rel_path_would_be_stripped(path)]
+    # axis: a linked rule is compiled when the link or the file it leads to is changed or stripped
+    unseen = [(path, text) for path, text, read in rules
+              if any(p in changed or sanitized_view._rel_path_would_be_stripped(p) for p in read)]
     risk = core_md.read_risk_areas(root, path=core_copy)
     source = "the target branch at %s" % ctx["baseRef"][:12]
     if _inside(os.path.relpath(core_src, root)) is None:
@@ -368,7 +374,7 @@ def calibration(ctx, session_dir, run=run):
     residuals = {"storage": "in-repo"} if in_repo else {
         "storage": "store", "text": facts["ratifiedResiduals"], "provenance": "calibration store",
         "failure": None}
-    texts = [claude or ""] + [text for _, text in rules]
+    texts = [claude or ""] + [text for _, text, _ in rules]
     return {"corePath": core_copy, "claudePath": claude_copy,
             "compiledPath": _write(session_dir, "calibration.md", compiled),
             "riskAreas": risk, "residuals": residuals, "settings": settings, "ciWorkflow": ci,

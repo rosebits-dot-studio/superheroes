@@ -40,7 +40,7 @@ def data(tmp_path, *findings, ending="reviewed, with these open problems", sessi
     seat = {"name": "code-reviewer", "vendor": "codex", "model": CODEX, "runDir": "/run/code-reviewer",
             "commit": HEAD, "ran": True}
     return {"ctx": {"repoRoot": str(tmp_path), "repo": "o/r", "pr": 7, "baseRef": EARLIER, "head": HEAD},
-            "session": session, "lane": "full", "makers": ["anthropic"], "rounds": 2, "cap": 3, "riskAreas": None,
+            "session": session, "lane": "full", "makers": [{"family": "anthropic"}], "rounds": 2, "cap": 3, "riskAreas": None,
             "residuals": None, "settings": {}, "seats": [seat], "raw": [], "findings": list(findings), "refused": [],
             "outside": [], "goAheads": [], "abandoned": None, "ending": block(ending, **(blk or {})), **over}
 

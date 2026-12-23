@@ -1036,7 +1036,12 @@ def test_a_helper_that_joins_during_the_fixes_gets_new_seats_before_anything_is_
     world.fix(out, makers=["anthropic", helper])
     assert family(world.engine.call("fixes-1")) not in ("anthropic", helper)
     assert state_of(world)["args"]["maker"] == ["anthropic", helper]
-    assert [m["family"] for m in world.record()["makers"]] == ["anthropic", helper]
+    # axis: a maker who joined on a fix counts from that fix on, so the check that read before it still counts
+    record = world.record()
+    assert record["makers"] == [{"family": "anthropic"}, {"family": helper, "fromStep": 1}]
+    assert {x["name"]: x["step"] for x in state_of(world)["rows"]} == {"look-A-1": 0, "check-1": 0, "fixes-1": 1}
+    early = next(x for x in record["reviewers"] if x["name"] == "check-1")
+    assert (early["family"], early["ran"]) == (helper, "engine-record"), early
 
 
 def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):

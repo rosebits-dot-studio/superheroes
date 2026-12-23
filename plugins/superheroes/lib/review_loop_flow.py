@@ -63,7 +63,7 @@ def new_state(args, started_again=None):
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
                         turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
                         abandoned=None, missingTest=None, line=None, lastAnswers=None, testsSaid=None,
-                        testsPassed=False, **{"pass": 0}))
+                        testsPassed=False, joined={}, **{"pass": 0}))
 
 
 class Review:
@@ -167,7 +167,8 @@ def _ask(r, jobs):
     s = r.s
     for job in jobs:
         if job["kind"] != "search" and not any(row["name"] == job["key"] for row in s["rows"]):
-            s["rows"].append({"name": job["key"], "vendor": job["seat"]["vendor"], "model": job["seat"]["model"],
+            # axis: `step` is the turn a reviewer read after, so a maker who joined later is not held against it
+            s["rows"].append({"name": job["key"], "step": s["turns"], "vendor": job["seat"]["vendor"], "model": job["seat"]["model"],
                               "ran": False, "runDir": None, "commit": None})
     got = rls.ask_all(r.dir, s, jobs, max_wait=r.left(), dispatch=r.seam("dispatch"), head=r.seam("head"),
                       clock=r.seam("clock", time.monotonic))
@@ -614,6 +615,7 @@ def _fix(r):
     except (inputs.Refused, looks.PlanError) as exc:
         return _fix_action(r, "the fixed change cannot be read: %s" % exc.detail)
     if taken[2] != s["args"]["maker"]:
+        s["joined"].update({m: s["turns"] + 1 for m in taken[2] if m not in s["args"]["maker"]})
         # saved for a review that starts again after damage, before the state that counts on them
         s["args"]["maker"] = taken[2]
         rls.write_file(r.dir, START, json.dumps(s["args"]))
@@ -756,7 +758,9 @@ def _record_data(s, session, relisted):
            if x["reviewer"].startswith(UNREAD)]
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
-        "session": session, "lane": s["args"]["lane"], "makers": s["args"]["maker"], "rounds": 1 + s["turns"],
+        "session": session, "lane": s["args"]["lane"], "rounds": 1 + s["turns"],
+        "makers": [dict({"family": m}, **({"fromStep": s["joined"][m]} if m in s["joined"] else {}))
+                   for m in s["args"]["maker"]],
         "cap": TURNS, "riskAreas": cal["riskAreas"], "residuals": cal["residuals"], "settings": cal["settings"],
         "seats": s["rows"], "raw": s["raw"], "findings": _account_rows(s) + relisted, "refused": s["refused"],
         "outside": s["outside"], "goAheads": s["goAheads"], "abandoned": s["abandoned"],
