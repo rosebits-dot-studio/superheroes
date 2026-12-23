@@ -1,8 +1,8 @@
 # #2717 bite-proof — the tests re-pointed for the slim builder charter
 
-**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 16 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
+**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 17 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
-**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record.
+**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker.
 
 **Every run below** is `scripts/pinned-python -B -X pycache_prefix=/tmp/t-pyc -m pytest <node> -q`, one node per run. Each neutralization was one targeted edit with the edit tool, undone by its inverse edit (no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. Long red captures are cut to the failing assertion and the summary, and each cut is marked. Nothing needed redaction.
 
@@ -388,4 +388,30 @@ FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_
 ```
 .                                                                        [100%]
 1 passed in 0.38s
+```
+
+## 17 — the standalone advisor-vet marker
+
+- **guarded element:** `plugins/superheroes/skills/workhorse/SKILL.md`, the skeleton's advisor-vet marker line; **axis:** a marker that shares its line with other text is refused, as the handback check refuses it.
+- **node:** `plugins/superheroes/lib/tests/test_ssot_drift.py::test_stamp_instructions_name_the_body_marker_specifically`
+- **neutralization:** `<!-- superheroes:advisor-vet -->` → `The slot: <!-- superheroes:advisor-vet -->`.
+
+**raw red** (exit 1; the traceback is cut to the assertion, and the worktree's path is shortened):
+```
+F                                                                        [100%]
+>       assert len(vet_slot._find_live_standalone_markers(skeleton, body_marker)) == 1
+E       assert 0 == 1
+E        +  where 0 = len([])
+E        +    where [] = <function _find_live_standalone_markers at 0x7f90a6d5e8e0>("Closes #<issue>.\n\n## What's changing, and why\n## What we're accepting\n## How to see it\n## Advisor vet\nThe slo
+E        +      where <function _find_live_standalone_markers at 0x7f90a6d5e8e0> = <module 'vet_slot' from '<worktree>/plugins/superheroes/lib/vet_slot.py'>._fin
+FAILED plugins/superheroes/lib/tests/test_ssot_drift.py::test_stamp_instructions_name_the_body_marker_specifically
+1 failed in 0.66s
+```
+
+- **restore:** the marker is alone on its line again.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.47s
 ```
