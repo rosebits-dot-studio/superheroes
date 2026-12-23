@@ -32,7 +32,7 @@ def found(fid="La-1", became="open", severity="Important", **over):
 
 
 def block(ending, **over):
-    return {"ending": ending, "notRun": [], "codeRead": True, "unread": [], "unasked": [], "old": [],
+    return {"ending": ending, "notRun": [], "codeRead": True, "unread": [], "unasked": [],
             "missingTest": None, "needsProof": [], "tests": "passed", **over}
 
 
@@ -251,6 +251,13 @@ def test_every_kind_of_outcome_is_written(tmp_path):
     assert rec["findings"][1]["reason"] == "merged into La-1"
     assert [x["id"] for x in rec["ending"]["open"]] == ["La-1", "La-2"]
     assert [h["id"] for x in rec["outsideThisPR"] for h in x["hits"]] == ["La-1.1"]
+
+
+def test_a_block_with_the_removed_old_list_is_refused(tmp_path):
+    # axis: the block's keys; the removed `old` list taken and posted
+    acct = rl.account(data(tmp_path, ending="reviewed"))
+    acct["ending"] = dict(acct["ending"], old=[])
+    assert refused(acct) == "ending"
 
 
 @pytest.mark.parametrize("over", [{"why": " "}, {"security": "maybe"}, {"tried": None}, {"extra": 1}])

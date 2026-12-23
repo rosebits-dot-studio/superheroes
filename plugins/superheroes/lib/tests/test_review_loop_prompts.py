@@ -8,7 +8,7 @@ import pytest
 import review_loop_prompts as prompts
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "review_loop_wording.md"
-FIXTURE_SHA = "5199cf4f47bdc55fec618bcaf3b9440782e6df5b50c9bfec90cec4d64f422faa"
+FIXTURE_SHA = "6bcc96ce56c2cd2cc5eeecc6ab3443df9361bc8c7a49b3a9ac8f00f0cd05131b"
 CONSTANTS = ("LOOK", "START_A", "START_B", "TEST_RULES_LOOK", "TEST_RULES_JSON", "TEST_RULES_CHECK",
              "DELTA_LINE", "DELTA_OUT", "PART", "FOCUS", "GROUPS_LOOK", "FINDINGS_CHECK",
              "FINDINGS_AGAIN", "FIX", "FIXES_CHECK")
@@ -65,16 +65,20 @@ def test_note_reaches_every_prompt(builder):
 
 
 @pytest.mark.parametrize("builder", ["look_a", "look_b", "groups_look", "findings_check"])
-def test_issue_reaches_prompt(builder):
-    # axis: a reviewer is not told what the change was asked to do
-    assert "- What the change was asked to do: ISSUE-TEXT." in BUILDERS[builder](None)
+def test_issue_reaches_the_findings_check_alone(builder):
+    # axis: the check of the findings is not told what the change was asked to do, or a look is
+    prompt = BUILDERS[builder](None)
+    if builder == "findings_check":
+        assert "- What the change was asked to do: ISSUE-TEXT." in prompt
+    else:
+        assert "asked to do" not in prompt and "ISSUE-TEXT" not in prompt
 
 
 def test_test_rules_reach_look_a_and_findings_check_only():
     # axis: the test-rule lines are missing from look A or the check, or sent to look B
     first = prompts.look("A", NAMES, test_rules=True)
     assert prompts.START_A + "\n" + prompts.TEST_RULES_LOOK + "\n" in first
-    assert prompts.TEST_RULES_JSON + '"old": [' in first
+    assert prompts.TEST_RULES_JSON + '"notRead": [' in first
     check = prompts.findings_check(NAMES, 2, [], [], test_rules=True)
     assert "\n" + prompts.TEST_RULES_CHECK + "\nMerge findings that one fix would settle" in check
     second = prompts.look("B", NAMES, test_rules=True)

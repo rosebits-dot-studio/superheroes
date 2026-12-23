@@ -46,7 +46,6 @@ _FINDING = {
 _PAYLOADS = {
     "look": _object({
         "findings": _list(_object(_FINDING)),
-        "old": _list(_S),
         "notRead": _list(_S),
         "tests": _nullable_list(_object({"file": _S, "catches": _S})),
         "missingTest": _SN,
@@ -71,7 +70,7 @@ _PAYLOADS = {
     }),
 }
 
-# Each kind's lists of objects; the text lists (`old`, `notRead`, ...) are not answers on their own.
+# Each kind's lists of objects; the text lists (`notRead`, ...) are not answers on their own.
 _ITEM_LISTS = {
     "look": ("findings",),
     "findings-check": ("findings", "dropped"),

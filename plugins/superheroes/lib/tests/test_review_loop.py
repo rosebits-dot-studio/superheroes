@@ -30,6 +30,11 @@ def state_of(world):
     return rls.load(world.session)
 
 
+def untold(call):
+    """Whether a job was given neither `asked.md` nor the line that names the issue."""
+    return "asked.md" not in call["extra_files"] and "asked to do" not in call["prompt"]
+
+
 def ruling(world, ident, **over):
     world.write("rulings.json", [dict({"id": ident, "ruling": "out-of-scope", "link": LINK, "by": "advisor",
                                        "note": WORDS}, **over)])
@@ -114,6 +119,7 @@ def test_every_group_is_read_by_both_looks_and_the_last_look_runs(tmp_path):
     for start in "AB":
         parts = [world.engine.call("look-%s-%d" % (start, k))["prompt"] for k in (1, 2)]
         assert all(any(name in part for part in parts) for name in ["users.py", *SIXTY])
+    assert all(untold(world.engine.call(key)) for key in keys)
 
 
 def test_an_unread_file_is_read_once_more_and_then_recorded(tmp_path):
@@ -124,6 +130,7 @@ def test_an_unread_file_is_read_once_more_and_then_recorded(tmp_path):
     world.run()
     assert world.engine.keys() == ["look-A-1", "look-A-1-again"]
     assert "Your part (1 of 1) is users.py" in world.engine.call("look-A-1-again")["prompt"]
+    assert untold(world.engine.call("look-A-1-again"))
     block = world.record()["ending"]
     assert "look-A-1: users.py was not read" in block["unread"] and block["codeRead"] is False
     assert "look-A-1: the generated table" in block["unread"]
@@ -153,8 +160,8 @@ def test_every_look_and_check_gets_the_note_and_the_hints(tmp_path):
         assert read(call["extra_files"]["calibration.md"]).startswith("Copied from"), call["key"]
 
 
-def test_looks_get_the_issue_and_no_job_gets_the_pull_requests_words(tmp_path):
-    # axis: what reviewers are told; the issue left out, or the pull request's title or body passed on
+def test_no_look_gets_the_issue_and_no_job_gets_the_pull_requests_words(tmp_path):
+    # axis: what reviewers are told; a look told the issue, the check not told it, or the pull request's words passed on
     world = with_finding(tmp_path)
     world.project.pr["body"] = "Closes #12\nBODY-SENTINEL"
     world.project.issues[12] = {"title": "names", "body": "## What\nWHAT-SENTINEL\n## DoD\nDOD-SENTINEL\n"}
@@ -163,6 +170,8 @@ def test_looks_get_the_issue_and_no_job_gets_the_pull_requests_words(tmp_path):
         held = call["prompt"] + "".join(read(path) for path in call["extra_files"].values())
         assert "TITLE-SENTINEL" not in held and "BODY-SENTINEL" not in held, call["key"]
         if call["expected_result_kind"] == "look":
+            assert untold(call) and "WHAT-SENTINEL" not in held and "DOD-SENTINEL" not in held, call["key"]
+        if call["expected_result_kind"] == "findings-check":
             asked = read(call["extra_files"]["asked.md"])
             assert "WHAT-SENTINEL" in asked and "DOD-SENTINEL" in asked
     assert "asked.md" not in world.engine.call("fixes-1")["extra_files"]
@@ -290,7 +299,7 @@ def test_a_new_risk_in_the_fixes_adds_the_second_look_once(tmp_path):
     assert out["ending"] == "reviewed", out
     keys = world.engine.keys()
     assert keys.count("look-B-1") == 1 and keys.count("look-A-1") == 1, keys
-    assert "asked.md" in world.engine.call("look-B-1")["extra_files"]
+    assert untold(world.engine.call("look-B-1"))
 
 
 def test_search_hits_in_the_change_are_checked_before_anyone_fixes_them(tmp_path):
@@ -576,13 +585,16 @@ def test_no_job_is_given_to_a_makers_family(tmp_path):
 
 
 def test_a_finding_the_check_skipped_twice_stays_open_and_is_named(tmp_path):
-    # axis: a skipped finding; it vanishes, or a Minor one is listed away unanswered
+    # axis: a skipped finding; it vanishes, a Minor one is listed away unanswered, or a check is not told the issue
     world = with_finding(tmp_path, finding(severity="Minor"))
     for key in ("check-1", "check-1-again"):
         world.engine.answers[key] = {"findings": [], "dropped": []}
     out = world.run()
     assert out["action"] == "fix" and "LA1-1" in out["prompt"], out
     assert "You gave no answer for these findings: LA1-1" in world.engine.call("check-1-again")["prompt"]
+    for call in (world.engine.call("check-1"), world.engine.call("check-1-again")):
+        assert "asked.md" in call["extra_files"], call["key"]
+        assert "- What the change was asked to do: asked.md." in call["prompt"], call["key"]
     out = left_open(world, out)
     assert out["ending"] == "reviewed, with these open problems" and out["why"][0].startswith("LA1-1"), out
 
