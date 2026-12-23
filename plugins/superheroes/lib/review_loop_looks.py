@@ -25,12 +25,15 @@ import liveness_cache  # noqa: E402
 import model_registry  # noqa: E402
 import preflight_probe  # noqa: E402
 import returning_review  # noqa: E402
+import review_loop_record  # noqa: E402
 import seat_map  # noqa: E402
 import size_count  # noqa: E402
 
 MANY_FILES = 60
 GROUP_FILES = 40
 MANY_LINES = 600
+# The counter's reasons for a file whose lines it could not count.
+_UNSIZED = ("binary", "content-unreadable")
 
 # (result key, seat_map seat, tier)
 _SEATS = (("looks", "code-reviewer", "reviewer-deep"), ("checks", "test-role", "reviewer"))
@@ -48,7 +51,7 @@ class PlanError(Exception):
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
     copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines
-    (none when no text changed; None when they cannot be told, so all of it counts), and the binary files.
+    (none when no text changed; None when they cannot be told, so all of it counts), the binary files, and the files of unknown size.
     Raises ``PlanError("diff-unreadable")``."""
     code, text = returning_review.production_git(repo_root)(["diff", *returning_review._DIFF_ARGS, base, head])
     if code != 0:
@@ -67,6 +70,7 @@ def change(repo_root, base, head, proof=None):
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
             "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
+            "unsized": [row["file"] for row in counted["unsettled"] if row["reason"] in _UNSIZED],
             "binary": [f for f in files if any(line.startswith(returning_review._BINARY_MARKERS)
                                                for line in by_file[f].splitlines())]}
 
@@ -109,6 +113,8 @@ def look_plan(changed, stored_risk, replay=None, repo_root=None):
         ("risk-area", bool(areas)),
         ("risk-unclear", unclear),
         ("size", changed["counted"] >= MANY_LINES),
+        # axis: a file whose size cannot be told is never taken for a small change
+        ("size-unknown", bool(changed.get("unsized"))),
         ("groups", len(files) > MANY_FILES),
         ("replay-yes", replay == "yes"),
         ("replay-no-answer", replay not in ("yes", "no")),
@@ -148,13 +154,13 @@ def coming_back(ctx, record, stored_risk, proof=None, ci_state=None):
     # axis: an unchanged head never covers an old-shape record that did not finish; decide answers that one
     finished = isinstance(ending, dict) or record.get("status") in returning_review._FINISHED_STATUSES
     if covered["answer"] == head_coverage.PROVEN and finished:
-        if isinstance(ending, dict):
-            if ending.get("codeRead") is not True:
-                return _answer("full", returning_review.WHY_INCOMPLETE,
-                               "the earlier review did not read the code", last_reviewed=sha)
-            if ending.get("open") or ending.get("held"):
-                return _answer("changed", "open-findings", "open findings are checked again",
-                               last_reviewed=sha, delta="", counted=0)
+        if isinstance(ending, dict) and ending.get("codeRead") is not True:
+            return _answer("full", returning_review.WHY_INCOMPLETE,
+                           "the earlier review did not read the code", last_reviewed=sha)
+        # axis: an unsettled finding is checked again whichever format the earlier record has
+        if review_loop_record.from_record(record)["open"]:
+            return _answer("changed", "open-findings", "open findings are checked again",
+                           last_reviewed=sha, delta="", counted=0)
         return dict(_answer("none", last_reviewed=sha), why=covered["why"])
     proven = returning_review._cli_proven(repo_root, base, head, proof)
     got = returning_review.decide(repo_root, base, head, record, proven, ci_state=ci_state,

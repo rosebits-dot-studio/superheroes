@@ -70,6 +70,42 @@ def test_a_whole_review_ends_reviewed(tmp_path):
     assert world.call("next") == out
 
 
+def ruled_before(tmp_path):
+    """A later session of a review whose one finding an advisor's ruling settled."""
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    assert world.drive(world.call("next"))["ending"] == "reviewed"
+    next_session(world)
+    world.commit("a = 9\n", "users.py")
+    world.engine.answers["look-A-1"] = look(finding("the unchecked name again"))
+    world.engine.answers["check-1"] = kept(repeats="E-LA1-1")
+    return world
+
+
+def test_an_inherited_ruling_keeps_its_citation_in_the_record(tmp_path):
+    # axis: the earlier decision's reference; a repeat settled by a ruling nobody can look up
+    world = ruled_before(tmp_path)
+    assert world.run()["ending"] == "reviewed"
+    row = next(f for f in world.record()["findings"] if f["id"] == "LA1-1")
+    assert (row["outcome"], row["decidedBy"]["kind"], row["decidedBy"]["ref"]["url"]) == ("ruling", "scope-ruling", LINK)
+    assert "decidedBy" not in world.engine.call("check-1")["prompt"]
+
+
+def test_an_inherited_ruling_that_was_taken_back_settles_nothing(tmp_path):
+    # axis: an earlier ruling not on record any more; before the check it goes to the builder, after it to the owner
+    world = ruled_before(tmp_path / "before")
+    kept_comment = world.comment
+    world.comment = dict(kept_comment, body="taken back")
+    assert world.run()["action"] == "fix"
+    world = ruled_before(tmp_path / "after")
+    assert world.start()["action"] == "run-tests"
+    world.comment = dict(world.comment, body="taken back")
+    out = world.drive(world.call("next"))
+    assert out["ending"] == "waiting for the owner", out
+    assert world.record()["ending"]["held"][0]["why"].startswith("its ruling is not on record any more")
+
+
 def test_a_problem_left_open_ends_with_open_problems(tmp_path):
     # axis: the open ending; an unsettled Important reading `reviewed`
     world = with_finding(tmp_path)

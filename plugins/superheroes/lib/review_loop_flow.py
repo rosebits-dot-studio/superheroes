@@ -358,7 +358,8 @@ def _plan(r):
         if read == "changed":
             files = [f for f in back["files"] if f not in proven]
             planned = {"files": files, "counted": back["counted"] or 0, "movedFrom": changed["movedFrom"],
-                       "testFiles": [f for f in files if size_count.is_test_path(f)]}
+                       "testFiles": [f for f in files if size_count.is_test_path(f)],
+                       "unsized": [f for f in files if f in changed["unsized"]]}
             text = back["delta"].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
             rls.write_file(r.dir, DELTA, text or "(no text changed)\n")
             if r.git("cat-file", "-e", "%s^{commit}" % back["lastReviewed"]) is not None:
@@ -392,11 +393,12 @@ def _check(r):
         return None
     number = s["checks"] + 1
     raised = [_view(f, _ASKED) for f in pending]
-    earlier = [*s["earlier"], *(_view(x, _RULED) for x in s["rulings"]),
-               *(_view(f, ("id", "title", "file", "became")) for f in _those(s, *_SETTLED))]
+    known = [*s["earlier"], *(_view(x, _RULED) for x in s["rulings"]),
+             *(_view(f, ("id", "title", "file", "became")) for f in _those(s, *_SETTLED))]
+    told = [{name: value for name, value in x.items() if name != "decidedBy"} for x in known]
 
     def job(key, again=None):
-        prompt = prompts.findings_check(_names(s), s["plan"]["looks"], raised, earlier, s["cal"]["testRules"],
+        prompt = prompts.findings_check(_names(s), s["plan"]["looks"], raised, told, s["cal"]["testRules"],
                                         s["args"]["focus"], again)
         return _job(r, key, "findings-check", "checks", prompt)
 
@@ -407,7 +409,7 @@ def _check(r):
     payload = {"findings": [], "dropped": []}
     if got[key]["ok"]:
         payload = got[key]["payload"]
-        missing = answers.check_findings(raised, payload, earlier, prefix=prefix)["ask"]
+        missing = answers.check_findings(raised, payload, known, prefix=prefix)["ask"]
         if missing:
             second = key + "-again"
             rest = _ask(r, [job(second, missing)])
@@ -419,9 +421,13 @@ def _check(r):
                 _failed(s, second, rest[second]["why"])
     else:
         _failed(s, key, got[key]["why"])
-    out = answers.check_findings(raised, payload, earlier, final=True, prefix=prefix)
+    out = answers.check_findings(raised, payload, known, final=True, prefix=prefix)
     ids = {problem["id"] for problem in out["problems"]}
     for problem in out["problems"]:
+        # axis: an earlier ruling settles a repeat only while it holds for the repeat's own severity
+        if "inherited" in problem and record.inherited_fault(s["ctx"], problem, s["cal"]["residuals"],
+                                                             r.seam("readers")):
+            del problem["inherited"]
         _keep(s, problem, became="open")
         if problem["unanswered"]:
             _keep(s, {"id": problem["id"]}, why="the check gave no answer for it")
@@ -776,6 +782,10 @@ def _recheck_rulings(r):
     ruled = [f["ruling"] for f in _those(s, "ruled")]
     for x in record.verify_rulings(s["ctx"], ruled, s["findings"], s["cal"]["residuals"], r.seam("readers"))[1]:
         _keep(s, {"id": x["id"]}, became="held", why="its ruling is not on record any more: %s" % x["why"])
+    for finding in _those(s, "inherited"):
+        why = record.inherited_fault(s["ctx"], finding, s["cal"]["residuals"], r.seam("readers"))
+        if why:
+            _keep(s, {"id": finding["id"]}, became="held", why="its ruling is not on record any more: %s" % why)
 
 
 def _record(r):

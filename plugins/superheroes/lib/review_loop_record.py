@@ -83,7 +83,8 @@ def _outcome(f, by_id, seen=()):
         if outcome == SHOWN_WRONG:
             return _wrong(reason)
         if outcome in (FIXED, CRAFT, RULING):
-            return {"outcome": outcome, "reason": reason}
+            cited = {"decidedBy": earlier["decidedBy"]} if outcome == RULING and earlier.get("decidedBy") else {}
+            return {"outcome": outcome, "reason": reason, **cited}
     into = f.get("into")
     if became == "merged" and into in by_id and into not in seen:
         return dict(_outcome(by_id[into], by_id, (*seen, f["id"])), reason=f"merged into {into}")
@@ -174,12 +175,22 @@ def _ruling_fault(ctx, ruling, findings, residuals, rd):
     finding = next((f for f in findings if f.get("id") == ruling["id"]), None)
     if finding is None:
         return "no finding has that id"
-    return _on_record_fault(ctx, ruling, _identity(finding), residuals, rd)
+    return _on_record_fault(ctx, _decision(ruling), _identity(finding), residuals, rd)
 
 
-def _on_record_fault(ctx, ruling, finding, residuals, rd):
-    """Why the decision `ruling` cites is not on record for `finding`, or None when it is."""
-    decided_by = _decision(ruling)
+def inherited_fault(ctx, finding, residuals=None, readers=None):
+    """Why the earlier ruling `finding` inherits does not settle it as it stands now, or None. Never raises."""
+    earlier = finding["inherited"]
+    if earlier.get("outcome") != RULING:
+        return None
+    try:
+        return _on_record_fault(ctx, earlier.get("decidedBy"), _identity(finding), residuals, rr._readers(readers))
+    except Exception as e:  # noqa: BLE001 — fail closed: a ruling that cannot be checked settles nothing
+        return f"the earlier ruling could not be checked ({type(e).__name__})"
+
+
+def _on_record_fault(ctx, decided_by, finding, residuals, rd):
+    """Why the decision `decided_by` cites is not on record for `finding`, or None when it is."""
     a = {"repoRoot": ctx.get("repoRoot"), "repo": ctx.get("repo") or rd["repo_name"](ctx.get("repoRoot")),
          "pr": ctx["pr"], "baseRef": ctx.get("baseRef"), "pinnedResiduals": residuals, "rounds": {"count": 0}}
     sources = rr.decision_source_reader(a, rd, lambda: [{"decidedBy": decided_by, "outcome": RULING}])
@@ -196,7 +207,7 @@ def verify_go_ahead(ctx, entry, residuals=None, readers=None):
         if entry.get("kind") != "owner-words" or entry.get("by", "owner") != "owner":
             return "only the owner's words let a review go on"
         ruling = {"by": "owner", "link": entry["where"], "note": entry["words"]}
-        return _on_record_fault(ctx, ruling, {"title": entry["goAhead"]}, residuals, rr._readers(readers))
+        return _on_record_fault(ctx, _decision(ruling), {"title": entry["goAhead"]}, residuals, rr._readers(readers))
     except Exception as e:  # noqa: BLE001 — fail closed: a word that cannot be checked lets nothing on
         return f"the go-ahead could not be checked ({type(e).__name__})"
 
@@ -236,7 +247,8 @@ def from_record(record):
         # axis: only a settled finding is listed as earlier; every unsettled one is raised again
         if item is None and f.get("outcome") not in (None, HELD):
             earlier.append({"id": _carried(str(f.get("id")), taken), "title": f.get("title"), "file": f.get("file"),
-                            "outcome": f["outcome"], "link": record.get("url")})
+                            "outcome": f["outcome"], "link": record.get("url"),
+                            **({"decidedBy": f["decidedBy"]} if f.get("decidedBy") else {})})
             continue
         if item is None:
             item = dict(_item(_relisted(f, taken)), tried=f.get("tried") or "",

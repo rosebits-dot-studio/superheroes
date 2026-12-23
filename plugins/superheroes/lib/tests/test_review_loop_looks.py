@@ -251,8 +251,11 @@ def test_a_proven_clean_rebase_with_an_open_problem_reads_changed(tmp_path):
     # axis: an open or held finding is checked again even when the code is proven unchanged
     repo, _, reviewed = reviewed_repo(tmp_path)
     base, head = rebased(repo)
-    for ending in ({"codeRead": True, "open": ["f1"], "held": []}, {"codeRead": True, "open": [], "held": ["f2"]}):
-        got = P.coming_back(context(repo, base, head), dict(earlier_record(reviewed), ending=ending), stored(PAYMENTS))
+    item = {"id": "f1", "title": "a problem"}
+    for name, outcome in (("open", None), ("held", "left-for-owner")):
+        record = dict(earlier_record(reviewed), findings=[dict(item, outcome=outcome)],
+                      ending=dict({"codeRead": True, "open": [], "held": []}, **{name: [item]}))
+        got = P.coming_back(context(repo, base, head), record, stored(PAYMENTS))
         assert (got["read"], got["delta"], got["files"]) == ("changed", "", [])
 
 
@@ -276,6 +279,11 @@ def test_a_proven_head_with_an_unfinished_record_does_not_read_nothing(tmp_path)
         got = P.coming_back(ctx, record, stored(PAYMENTS))
         assert got["read"] == "full", record
         assert got["why"][0].startswith(R.WHY_INCOMPLETE)
+    # axis: an old-shape record with a finding left for the owner; the unchanged head read as finished
+    waiting = dict(earlier_record(reviewed), status="awaits-owner", findings=[
+        {"id": "f1", "title": "a choice", "severity": "Important", "file": "src/app.py", "line": 1,
+         "outcome": "left-for-owner"}])
+    assert P.coming_back(ctx, waiting, stored(PAYMENTS))["read"] == "changed"
     settled = P.coming_back(ctx, pending, stored(PAYMENTS), ci_state=lambda sha: "green")
     assert (settled["read"], settled["files"], settled["delta"]) == ("changed", [], "")
     for status in ("reviewed", "awaits-owner"):
