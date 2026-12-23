@@ -257,7 +257,7 @@ def test_hits_become_a_raised_finding_inside_and_one_line_outside():
     spots = [("users.py", 12), ("users.py", 40), ("accounts.py", 5), ("accounts.py", 5),
              ("a, b.md", 9), ("c.py", 7)]
     hits = {"hits": [{"file": f, "line": n, "what": "writes unlocked"} for f, n in spots]}
-    out = answers.take_hits(problem, hits, {"users.py": [12, 40], "accounts.py": None}, 3)
+    out = answers.take_hits(problem, hits, {"users.py": [12, 40], "accounts.py": [5]}, 3)
     assert out["raised"] == [_finding(
         id="S3-1", title="Same mistake: unlocked write", file="accounts.py", line=5,
         proof="writes unlocked")]

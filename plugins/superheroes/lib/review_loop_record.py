@@ -192,7 +192,8 @@ def inherited_fault(ctx, finding, residuals=None, readers=None):
 def _on_record_fault(ctx, decided_by, finding, residuals, rd):
     """Why the decision `decided_by` cites is not on record for `finding`, or None when it is."""
     a = {"repoRoot": ctx.get("repoRoot"), "repo": ctx.get("repo") or rd["repo_name"](ctx.get("repoRoot")),
-         "pr": ctx["pr"], "baseRef": ctx.get("baseRef"), "pinnedResiduals": residuals, "rounds": {"count": 0}}
+         "pr": ctx["pr"], "baseRef": ctx.get("baseRef"), "pinnedResiduals": residuals,
+         "rounds": {"count": ctx.get("rounds", 0)}}
     sources = rr.decision_source_reader(a, rd, lambda: [{"decidedBy": decided_by, "outcome": RULING}])
     ok, text = finding_outcomes.on_record(decided_by, rr._finding_sources(sources(), finding))
     return None if ok else text

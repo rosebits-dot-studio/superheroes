@@ -68,6 +68,22 @@ def _other_base(ctx, pr):
     return "the pull request now points at %s, but it was reviewed against %s" % (pr["baseRefName"], ctx["baseBranch"])
 
 
+def other_base(ctx, line, read=None):
+    """Why the review stops because its pull request points at another base branch now, or None."""
+    if line and line.get("otherBase"):
+        return line["why"]
+    try:
+        pr = (read or _read_pull_request)(ctx)
+    except Exception:  # noqa: BLE001 - an unreadable pull request stops nothing here
+        pr = None
+    return _other_base(ctx, pr) if pr and pr["baseRefName"] != ctx["baseBranch"] else None
+
+
+def _retargeted(ctx, line, pr):
+    line["otherBase"] = True
+    return _end(line, "stopped", _other_base(ctx, pr))
+
+
 def _end(line, result, why=None):
     """Give the line its final result."""
     line["result"], line["why"] = result, why
@@ -97,7 +113,7 @@ def _local(ctx, cal, line, session_dir, may_run, timeout, seams):
     except Exception:  # noqa: BLE001 - a local run needs no pull request, so an unreadable one stops nothing
         pr = None
     if pr and pr["baseRefName"] != ctx["baseBranch"]:
-        return _end(line, "stopped", _other_base(ctx, pr))
+        return _retargeted(ctx, line, pr)
     if not may_run:
         return line, "run"
     ci = seams.get("ci") or round_driver._VerifyCi()
@@ -172,7 +188,7 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if pr["state"] != "OPEN":
                 return _end(line, "stopped", "no open pull request")
             if pr["baseRefName"] != ctx["baseBranch"]:
-                return _end(line, "stopped", _other_base(ctx, pr))
+                return _retargeted(ctx, line, pr)
             # axis: GitHub's conflict answer is about the pushed commit, so the final one is asked for first
             if pr["headRefOid"] != line["head"]:
                 line["countedAt"] = None

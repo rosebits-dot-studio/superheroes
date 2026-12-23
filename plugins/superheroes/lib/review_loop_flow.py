@@ -64,7 +64,7 @@ def new_state(args, started_again=None):
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
                         turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
                         abandoned=None, missingTest=None, line=None, lastAnswers=None, testsSaid=None,
-                        testsPassed=False, joined={}, sinceLines={}, **{"pass": 0}))
+                        testsPassed=False, joined={}, otherBase=None, sinceLines={}, **{"pass": 0}))
 
 
 class Review:
@@ -136,6 +136,26 @@ def _not_run(s, key, line):
 
 def _failed(s, key, why):
     _not_run(s, key, "%s did not run: %s" % (key, why))
+
+
+def _rounds(s):
+    return 1 + s["turns"]
+
+
+def _merged(s, finding):
+    """The finding with every one merged into it: the record settles them all by the one decision."""
+    return [finding, *(f for f in _those(s, "merged") if f["into"] == finding["id"])]
+
+
+def _inherited_fault(r, finding, members):
+    """Why the ruling `finding` inherits does not settle it and all its `members`, or None."""
+    s = r.s
+    for row in members:
+        why = record.inherited_fault(dict(s["ctx"], rounds=_rounds(s)), dict(row, inherited=finding["inherited"]),
+                                     s["cal"]["residuals"], r.seam("readers"))
+        if why:
+            return why
+    return None
 
 
 def _names(r):
@@ -436,9 +456,9 @@ def _check(r):
     out = answers.check_findings(raised, payload, known, final=True, prefix=prefix)
     ids = {problem["id"] for problem in out["problems"]}
     for problem in out["problems"]:
-        # axis: an earlier ruling settles a repeat only while it holds for the repeat's own severity
-        if "inherited" in problem and record.inherited_fault(s["ctx"], problem, s["cal"]["residuals"],
-                                                             r.seam("readers")):
+        # axis: an earlier ruling settles a repeat only while it holds for it and for each finding merged into it
+        if "inherited" in problem and _inherited_fault(r, problem, [problem, *(
+                f for f in pending if f["id"] in problem["from"] and f["id"] not in ids)]):
             del problem["inherited"]
         _keep(s, problem, became="open")
         if problem["unanswered"]:
@@ -731,7 +751,9 @@ def _tests(r):
         return {"action": "push"}
     if want == "wait":
         return None if r.left() else {"action": "again"}
-    s.update(testsSaid=test_line.text(s["line"]), testsPassed=s["line"]["result"] == "pass", step=after)
+    # axis: a pull request that was retargeted ends as not reviewed, also when nothing new was to be read
+    s.update(testsSaid=test_line.text(s["line"]), testsPassed=s["line"]["result"] == "pass", step=after,
+             otherBase=s["line"]["why"] if s["line"].get("otherBase") else None)
     return None
 
 
@@ -752,6 +774,8 @@ def _ending(s):
     not_run = [entry["line"] for entry in s["notRun"]]
     if s["abandoned"]:
         not_run.append("the review was abandoned before it ended: %s" % s["abandoned"])
+    if s["otherBase"]:
+        not_run.append(s["otherBase"])
     if s.get("read") == "none" and not not_run:
         return s["earlierEnding"], [], [], []
     held = _those(s, "held")
@@ -779,14 +803,14 @@ def _record_data(s, session, relisted):
            if x["reviewer"].startswith(UNREAD)]
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
-        "session": session, "lane": s["args"]["lane"], "rounds": 1 + s["turns"],
+        "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
         "makers": [dict({"family": m}, **({"fromStep": s["joined"][m]} if m in s["joined"] else {}))
                    for m in s["args"]["maker"]],
         "cap": TURNS, "riskAreas": cal["riskAreas"], "residuals": cal["residuals"], "settings": cal["settings"],
         "seats": s["rows"], "raw": s["raw"], "findings": _account_rows(s) + relisted, "refused": s["refused"],
         "outside": s["outside"], "goAheads": s["goAheads"], "abandoned": s["abandoned"],
         "ending": {"ending": word, "notRun": not_run,
-                   "codeRead": s["looked"] and not s["lookFailed"] and not s["unreadFiles"],
+                   "codeRead": s["looked"] and not s["lookFailed"] and not s["unreadFiles"] and not s["otherBase"],
                    "unread": s["unread"] + let, "unasked": s["unasked"], "fixCommits": s["fixCommits"],
                    "missingTest": s["missingTest"], "needsProof": s["needsProof"], "tests": s["testsSaid"]}}
 
@@ -794,11 +818,12 @@ def _record_data(s, session, relisted):
 def _recheck_rulings(r):
     """Hold for the owner each ruled finding whose ruling is not on record any more."""
     s = r.s
-    ruled = [f["ruling"] for f in _those(s, "ruled")]
-    for x in record.verify_rulings(s["ctx"], ruled, s["findings"], s["cal"]["residuals"], r.seam("readers"))[1]:
-        _keep(s, {"id": x["id"]}, became="held", why="its ruling is not on record any more: %s" % x["why"])
+    for finding in _those(s, "ruled"):
+        each = [dict(finding["ruling"], id=f["id"]) for f in _merged(s, finding)]
+        for x in record.verify_rulings(s["ctx"], each, s["findings"], s["cal"]["residuals"], r.seam("readers"))[1]:
+            _keep(s, {"id": finding["id"]}, became="held", why="its ruling is not on record any more: %s" % x["why"])
     for finding in _those(s, "inherited"):
-        why = record.inherited_fault(s["ctx"], finding, s["cal"]["residuals"], r.seam("readers"))
+        why = _inherited_fault(r, finding, _merged(s, finding))
         if why:
             _keep(s, {"id": finding["id"]}, became="held", why="its ruling is not on record any more: %s" % why)
 
@@ -814,6 +839,11 @@ def _record(r):
     if final and posted.get("sessionId") == session and final.get("sha") == s["head"]:
         out = posted
     else:
+        # axis: a review read against one base never posts a pass, or a reading the next review may build on, for another
+        s["otherBase"] = test_line.other_base(ctx, s["line"], r.seam("pull_request"))
+        if s["otherBase"] and s["line"]:
+            s["line"] = dict(s["line"], result="stopped", why=s["otherBase"])
+            s.update(testsSaid=test_line.text(s["line"]), testsPassed=False)
         _recheck_rulings(r)
         relisted = record.relist(posted, s["findings"]) if posted.get("ok") else []
         out = record.write(_record_data(s, session, relisted), r.dir,

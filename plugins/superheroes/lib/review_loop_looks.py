@@ -63,7 +63,7 @@ def touched_lines(sections):
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
     copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines
-    (none when no text changed; None when they cannot be told, so all of it counts), the binary files, and the files of unknown size.
+    (none when no text changed), the binary files, and the files of unknown size.
     Raises ``PlanError("diff-unreadable")``."""
     code, text = returning_review.production_git(repo_root)(["diff", *returning_review._DIFF_ARGS, base, head])
     if code != 0:

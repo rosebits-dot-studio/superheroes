@@ -215,9 +215,8 @@ def take_hits(problem, payload, touched, number):
         if spot in seen:
             continue
         seen.add(spot)
-        lines = touched.get(hit["file"], ())
         # axis: a hit on an unchanged line of a changed file is outside the change
-        if lines is not None and hit["line"] not in lines:
+        if hit["line"] not in touched.get(hit["file"], ()):
             outside.append({"file": hit["file"], "line": hit["line"]})
             continue
         raised.append({

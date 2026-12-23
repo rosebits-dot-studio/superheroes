@@ -4,12 +4,15 @@ import json
 
 import pytest
 
+import canon
 import review_loop_answers as answers
 import review_loop_looks as looks
-from review_loop_fakes import World, finding, look, settled
+import review_loop_record as rl
+from review_loop_fakes import World, entry, finding, listed, look, settled
 from test_returning_review_c1l11 import Repo
-from test_review_loop import next_session, with_finding
+from test_review_loop import next_session, ruling, with_finding
 from test_review_loop_inputs import git, in_repo
+from test_review_loop_record import DOC, LINK, data, found, readers, record
 
 
 def result_of(path):
@@ -17,7 +20,7 @@ def result_of(path):
         return json.load(fh)
 
 
-@pytest.mark.parametrize("name", ["notes.md"])
+@pytest.mark.parametrize("name", ["notes.md", "my file.md", 'a "quoted" name.md', "caf\u00e9.md"])
 def test_a_files_touched_lines_are_told_whatever_its_name_or_text(tmp_path, name):
     # axis: which lines a change touches; lost for a path git writes another way, or cut short by an added line
     repo = Repo(tmp_path)
@@ -120,3 +123,72 @@ def test_a_closing_line_after_a_closed_fence_links_its_issue(tmp_path):
     project = in_repo(tmp_path)
     project.pr["body"] = "```\nCloses #98\n```\n\nCloses #12.\n\n~~~\nCloses #97\n"
     assert project.start()["issues"] == [12]
+
+
+def test_a_retarget_after_the_tests_passed_ends_without_a_pass(tmp_path):
+    # axis: the base branch when the record is posted; a pass for one base posted after the move to another
+    path = str(tmp_path / "result.json")
+    world = World(tmp_path / "w")
+    out = world.start("--result-file", path)
+    assert out["action"] == "run-tests"
+    world.call("tests")
+    read = world.seams["pull_request"]
+    world.seams["pull_request"] = lambda ctx: dict(read(ctx), baseRefName="release")
+    out = world.drive(world.call("next"))
+    assert out["testsPassed"] is False and "now points at release" in out["tests"], out
+    assert out["ending"] == "not reviewed" and result_of(path)["action"] == "halt"
+
+
+def test_a_reading_for_one_base_is_not_built_on_for_another(tmp_path):
+    # axis: the reading a retargeted pull request leaves behind; the next review reads nothing against the new base
+    world = World(tmp_path)
+    read = world.seams["pull_request"]
+    world.seams["pull_request"] = lambda ctx: dict(read(ctx), baseRefName="release")
+    out = world.run()
+    assert (out["ending"], out["read"]) == ("not reviewed", "full"), out
+    assert world.record()["ending"]["codeRead"] is False
+    world.seams["pull_request"] = read
+    next_session(world)
+    out = world.run()
+    assert (out["ending"], out["read"]) == ("reviewed", "full"), out
+
+
+def test_a_retarget_stops_a_review_with_nothing_new_to_read_too(tmp_path):
+    # axis: a returning review that reads nothing; the earlier ending repeated for another base
+    world = World(tmp_path)
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    read = world.seams["pull_request"]
+    world.seams["pull_request"] = lambda ctx: dict(read(ctx), baseRefName="release")
+    out = world.run()
+    assert (out["ending"], out["read"], world.records()) == ("not reviewed", "none", 1), out
+
+
+def test_an_advisors_bound_settles_a_repeat_once_the_rounds_it_names_have_run(tmp_path):
+    # axis: the rounds of this review; a bound measured against none, so that it never holds
+    ctx = data(tmp_path)["ctx"]
+    words = "accept what is left after 2 rounds"
+    doc = dict(DOC, body=canon.ruling_record("2026-10-18", "12:00", words, "finding La-1"))
+    repeat = found(inherited={"id": "E-1", "outcome": "ruling", "link": LINK, "decidedBy": {
+        "kind": "advisor-bound", "ref": {"url": LINK, "words": words}}})
+    assert rl.inherited_fault(dict(ctx, rounds=2), repeat, readers=readers(doc=doc)) is None
+    assert "fewer than" in rl.inherited_fault(dict(ctx, rounds=1), repeat, readers=readers(doc=doc))
+
+
+def test_an_earlier_ruling_that_does_not_cover_a_merged_finding_settles_nothing(tmp_path):
+    # axis: a finding merged into a repeat; settled by a ruling that does not hold for it
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    assert world.drive(world.call("next"))["ending"] == "reviewed"
+    next_session(world)
+    world.commit("a = 9\n")
+    world.engine.answers["look-A-1"] = look(finding(), finding("the batch stops", severity="Critical"))
+
+    def one(prompt):
+        rows = listed(prompt, "The findings:\n")
+        return {"findings": [entry(rows[0], repeats="E-LA1-1", **{"from": [row["id"] for row in rows]})],
+                "dropped": []}
+
+    world.engine.answers["check-1"] = one
+    assert world.run()["action"] == "fix"
