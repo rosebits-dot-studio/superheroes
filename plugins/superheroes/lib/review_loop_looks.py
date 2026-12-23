@@ -81,7 +81,8 @@ def change(repo_root, base, head, proof=None):
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
             "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
-            "unsized": [row["file"] for row in counted["unsettled"] if row["reason"] in _UNSIZED],
+            "unsized": [row["file"] for row in counted["unsettled"]
+                        if row["reason"] in _UNSIZED and "\n@@ " not in by_file.get(row["file"], "")],
             "binary": [f for f in files if any(line.startswith(returning_review._BINARY_MARKERS)
                                                for line in by_file[f].splitlines())]}
 

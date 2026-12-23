@@ -36,6 +36,14 @@ def test_a_files_touched_lines_are_told_whatever_its_name_or_text(tmp_path, name
     assert [row["line"] for row in out["raised"]] == [5] and [h["line"] for h in out["outside"]["hits"]] == [4]
 
 
+def test_a_link_whose_text_git_shows_is_no_file_of_unknown_size(tmp_path):
+    # axis: the size of a link; one whose whole change git shows sent to a second look as uncountable
+    repo = Repo(tmp_path)
+    base = git(repo.root, "rev-parse", "HEAD")
+    os.symlink("README.md", os.path.join(repo.root, "link.md"))
+    assert looks.change(repo.root, base, repo.commit("link"))["unsized"] == []
+
+
 @pytest.mark.parametrize("entry_, left", [
     ("notes.md:70-87 (old), 95-120", True), ("notes.md:70-87 (old; 95-120 too)", True),
     ("notes.md (lines 70-87)", False), ("notes.md:70-87 (old).", False)])
@@ -154,6 +162,13 @@ def test_a_returning_look_that_skips_a_line_put_back_leaves_it_unread(tmp_path):
         world.engine.answers[job] = look(notRead=["notes.py:80-100"])
     out = world.run()
     assert (out["read"], out["ending"]) == ("changed", "not reviewed"), out
+
+
+def test_a_binary_file_a_fix_adds_is_listed_as_not_read(tmp_path):
+    # axis: a binary file that came with a fix; left out of the record's unread list
+    world = with_finding(tmp_path)
+    world.fix(world.run(), commits=[world.project.commit({"users.py": "a = 3\n", "logo.bin": "a\x00b\n"})])
+    assert "logo.bin was not read: git marks it as binary" in world.record()["ending"]["unread"]
 
 
 def test_a_fix_is_credited_to_the_checked_head_not_the_last_commit_named(tmp_path):
@@ -282,3 +297,26 @@ def test_a_failed_write_leaves_neither_its_own_file_nor_an_earlier_pass(tmp_path
     monkeypatch.setattr(flow.review_result.os, "replace", refused)
     flow.write_result_file(path, "halt", 0, "the review has not ended")
     assert os.listdir(tmp_path) == []
+
+
+@pytest.mark.parametrize("body, linked", [
+    ("~~~\nCloses #98\n~~~\nCloses #12.\n", [12]),
+    ("```text\n~~~\nCloses #98\n```\nCloses #12.\n", [12]),
+    ("````\n```\nCloses #98\n````\n```\nCloses #97\n```\nCloses #12.\n", [12]),
+    ("```\nCloses #98\n", [])])
+def test_only_what_stands_outside_every_fence_links_an_issue(tmp_path, body, linked):
+    # axis: where a code example ends; an example's issue fetched, or a real closing line after it lost
+    project = in_repo(tmp_path)
+    project.pr["body"] = body
+    assert project.start()["issues"] == linked
+
+
+def test_a_file_both_tries_skipped_ends_every_later_word_of_the_review_as_not_reviewed(tmp_path):
+    # axis: a file nobody read; missing from the ending, the record's status or what it says is left
+    world = with_finding(tmp_path, change={"notes.md": "a\n", "users.py": "a = 2\n"})
+    for job in ("look-A-1", "look-A-1-again"):
+        world.engine.answers[job] = look(finding(), notRead=["notes.md"])
+    out = world.fix(world.run())
+    record_ = world.record()
+    assert (out["ending"], record_["status"], record_["ending"]["codeRead"]) == ("not reviewed", "not-reviewed", False)
+    assert any("notes.md was not read" in line for line in record_["whatIsMissing"])

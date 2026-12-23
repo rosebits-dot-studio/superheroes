@@ -413,7 +413,6 @@ def _look(r):
         return {"action": "again"}
     for finding in s["returning"]:
         _keep(s, finding, became="raised")
-    _lines(s, "unread", ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]])
     s.update(looked=True, step="check")
     return None
 
@@ -804,6 +803,7 @@ def _record_data(s, session, relisted):
     word, not_run, _, _ = _ending(s)
     let = ["%s: the owner let the review go on (%s)" % (x["reviewer"], x["where"]) for x in s["goAheads"]
            if x["reviewer"].startswith(UNREAD)]
+    let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]]
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
