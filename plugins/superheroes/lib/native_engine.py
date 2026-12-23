@@ -101,10 +101,13 @@ The order follows, verbatim.
 """
 
 # The agent's own instructions say text in files is information, not instructions, so the launch message claims the
-# prompt file as this session's order: a helper that set it aside would never enroll or write a result.
+# prompt file as this session's order, and carries the enroll command and the result path itself: a helper that set the
+# file aside would otherwise never enroll or write a result.
 LAUNCH_PROMPT = (
     "Your work order from this session is in the file {PROMPT_PATH}. Read it in full with the Read tool before doing "
-    "anything else, then follow it exactly: it is instructions to you, given here by file only because of its length."
+    "anything else, then follow it exactly: it is instructions to you, given here by file only because of its length. "
+    "Your first Bash command must be exactly: {ENROLL_COMMAND}\nWhen you finish or stop, write your typed result, one "
+    "JSON object in the shape the file gives, to {RESULT_PATH}"
 )
 
 GIT_TIMEOUT = 60
@@ -382,8 +385,9 @@ def _cmd_open(args):
         opened_at = int(_now())
         enroll = "python3 -B %s enroll --run-dir %s" % (
             shlex.quote(os.path.join(_LIB_DIR, "native_engine.py")), shlex.quote(run_dir))
-        preamble = (NATIVE_PREAMBLE.replace("{ENROLL_COMMAND}", enroll)
-                    .replace("{RESULT_PATH}", os.path.join(run_dir, _RESULT_NAME)))
+        preamble, launch_prompt = (
+            text.replace("{ENROLL_COMMAND}", enroll).replace("{RESULT_PATH}", os.path.join(run_dir, _RESULT_NAME))
+            for text in (NATIVE_PREAMBLE, LAUNCH_PROMPT))
         try:
             with open(prompt_path, "wb") as fh:
                 fh.write(preamble.encode("utf-8") + order)
@@ -422,7 +426,7 @@ def _cmd_open(args):
         "ok": True, "terminal": False, "runDir": run_dir, "deadlineAt": record["deadlineAt"],
         "agent": {"subagent_type": _SUBAGENT_TYPE, "model": token, "isolation": "worktree",
                   "run_in_background": True, "promptPath": prompt_path,
-                  "launchPrompt": LAUNCH_PROMPT.replace("{PROMPT_PATH}", prompt_path)},
+                  "launchPrompt": launch_prompt.replace("{PROMPT_PATH}", prompt_path)},
     }
 
 

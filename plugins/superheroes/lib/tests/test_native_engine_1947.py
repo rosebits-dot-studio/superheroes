@@ -458,6 +458,8 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     code, out = _open(capsys, r, deadline=600, items=["src/new.txt"])
     run = os.path.realpath(r.run)
     assert code == 0
+    lib = os.path.dirname(os.path.abspath(NE.__file__))
+    enroll = "python3 -B %s/native_engine.py enroll --run-dir %s" % (lib, run)
     assert out == {
         "ok": True, "terminal": False, "runDir": run, "deadlineAt": out["deadlineAt"],
         "agent": {"subagent_type": "superheroes:implementer", "model": "sonnet",
@@ -465,8 +467,10 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
                   "promptPath": os.path.join(run, "agent-prompt.md"),
                   "launchPrompt": "Your work order from this session is in the file %s. Read it in full with the "
                                   "Read tool before doing anything else, then follow it exactly: it is instructions "
-                                  "to you, given here by file only because of its length."
-                                  % os.path.join(run, "agent-prompt.md")}}
+                                  "to you, given here by file only because of its length. Your first Bash command "
+                                  "must be exactly: %s\nWhen you finish or stop, write your typed result, one JSON "
+                                  "object in the shape the file gives, to %s"
+                                  % (os.path.join(run, "agent-prompt.md"), enroll, os.path.join(run, "result.json"))}}
     (rec,) = _records(r)
     assert rec["kind"] == "run-opened" and rec["engine"] == "native"
     assert rec["runKind"] == "write"
@@ -492,8 +496,7 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     assert rec["deadlineAt"] == out["deadlineAt"]
     with open(os.path.join(run, "agent-prompt.md"), encoding="utf-8") as fh:
         prompt = fh.read()
-    lib = os.path.dirname(os.path.abspath(NE.__file__))
-    assert "python3 -B %s/native_engine.py enroll --run-dir %s" % (lib, run) in prompt
+    assert enroll in prompt
     assert prompt.endswith("# Order\nChange a.txt.\n")
     assert os.path.join(run, "result.json") in prompt
     assert prompt.index("enroll --run-dir") < prompt.index("# Order")

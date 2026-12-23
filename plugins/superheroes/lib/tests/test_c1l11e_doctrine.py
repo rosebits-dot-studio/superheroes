@@ -76,7 +76,7 @@ def _assert_mid_review_catch_up_is_refused(section):
     """The one sentence about an open review loop forbids; a match on its topic alone also takes the opposite rule."""
     about = [s for s in re.split(r"(?<=[.:]) ", section) if "review loop is open" in s]
     assert len(about) == 1, about
-    assert re.search(r"\b(not|never)\b", about[0]), about[0]
+    assert re.search(r"\bis (not|never) brought current\b[^.:]*\bmerge or rebase\b", about[0]), about[0]
 
 
 def test_native_stacks_keeps_never_bring_current_mid_review():

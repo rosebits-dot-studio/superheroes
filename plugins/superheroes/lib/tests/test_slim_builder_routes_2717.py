@@ -5,6 +5,7 @@ Structure only: a command its own CLI accepts, a citation whose heading exists, 
 import os
 import re
 import shlex
+import subprocess
 from unittest import mock
 
 import pytest
@@ -64,7 +65,10 @@ def test_a_helpers_family_reaches_the_seat_map():
     # axis: the variable the dispatch page tells the builder to fill is the one compose is run with — see bite-proof record wo_2717_slim_builder
     assert "`MAKER_FAMILIES`" in _section(_MECHANICS, "Supervised write dispatch")
     setup = _read(_SETUP)
-    assert "for F in ${MAKER_FAMILIES:-}; do MAKER_ARGS+=(--maker-family" in setup
+    fill = re.search(r"(?m)^MAKER_ARGS=\(\)\nfor F in .*$", setup).group(0)
+    run = subprocess.run(["bash", "-c", fill + '\nprintf "%s\\n" "${MAKER_ARGS[@]}"'], capture_output=True, text=True,
+                         check=True, env={**os.environ, "MAKER_FAMILIES": "openai cursor"})
+    assert run.stdout.split() == ["--maker-family", "openai", "--maker-family", "cursor"]
     compose = [line for line in setup.splitlines() if "seat_map.py\" compose" in line]
     assert compose and all("MAKER_ARGS[@]" in line for line in compose), compose
 

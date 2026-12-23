@@ -1664,7 +1664,7 @@ def _light_changed_paths(repo_root, base_ref, head_sha, last_reviewed=None):
             return None, "%s %r is not a revision" % (flag, value)
     run = returning_review.production_git(repo_root)
     # axis: the read lists a gitlink change even where a repo-local diff.ignoreSubmodules hides it — see bite-proof record i2700_light_test_seat
-    flags = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"]
+    flags = ["diff", "--name-only", "-z", "--no-renames", "--no-relative", "--ignore-submodules=none"]
     reads = [("git diff %s...%s" % (base_ref, head_sha), [*flags, "%s...%s" % (base_ref, head_sha)])]
     # axis: the PR is read as it stood at every commit it holds, so a test it touched in any earlier round keeps the seat — see bite-proof record i2700_light_test_seat
     code, out = run(["rev-list", "%s..%s" % (base_ref, head_sha)])
