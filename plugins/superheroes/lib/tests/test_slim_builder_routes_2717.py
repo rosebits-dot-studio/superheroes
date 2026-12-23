@@ -46,7 +46,7 @@ def test_a_plan_check_park_has_an_advisor_side():
     recovery = _section(_ORCHESTRATION, _PARKS)
     entry = recovery.split("**A plan-check park", 1)[1].split("**Checks after", 1)[0]
     assert "`%s` § Brief-check dispatch" % _MECHANICS in entry
-    for token in ("`launcher.py launch --place cloud`", "§ Adoption mechanics", "`park`", "record-confirmation"):
+    for token in ("`launcher.py launch --place cloud --cloud-sessions-file <file>`", "§ Adoption mechanics", "`park`", "record-confirmation"):
         assert token in entry, token
 
 
@@ -89,7 +89,8 @@ def test_the_handback_page_asks_the_decider_with_a_command_it_accepts():
     with mock.patch.object(R, "_decide_cli", return_value=0) as run:
         assert R.main(argv) == 0
     assert run.call_args.args[0].earlier_record == "x"
-    assert "`lastReviewed`" in page and "lastReviewed" in R._result()
+    assert re.search(r"`--last-reviewed` with the decider's\s+`lastReviewed`", page)
+    assert "lastReviewed" in R._result()
 
 
 def test_the_decide_command_reads_ci_as_the_review_loop_does(tmp_path, capsys):
