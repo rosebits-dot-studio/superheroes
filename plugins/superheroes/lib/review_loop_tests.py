@@ -17,7 +17,9 @@ _PR_QUERY = (
     "timelineItems(last:1,itemTypes:[BASE_REF_CHANGED_EVENT]){nodes{"
     "... on BaseRefChangedEvent{createdAt}}}}}}")
 
-_WORDS = {None: "not decided yet", "pass": "passed", "fail": "failed", "timeout": "timed out",
+_HELD = ("queued", "waiting", "pending", "requested")  # a run CI's own queue has not started
+
+_WORDS = {None:"not decided yet", "pass": "passed", "fail": "failed", "timeout": "timed out",
           "unknown": "gave no result", "stopped": "stopped"}
 
 
@@ -165,9 +167,10 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if pr["mergeable"] == "MERGEABLE":
                 entries = _kept_runs(ctx, cal, line["head"], pr, ci)
         now = ci.clock()
-        # Only time between two polls that both saw CI running, or saw no run at all, is counted.
-        counts = entries is not None and (
-            not entries or any(entry["status"] == "in_progress" for entry in entries))
+        # A poll counts unless CI's own queue holds every unfinished kept run, at least one; so an
+        # unreadable poll counts too. Time is added between two counting polls of one call.
+        unfinished = [entry["status"] for entry in entries or [] if entry["status"] != "completed"]
+        counts = not unfinished or any(status not in _HELD for status in unfinished)
         if counts and counted_at is not None:
             line["spent"] += now - counted_at
         counted_at = now if counts else None
@@ -179,11 +182,14 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if not first_fail:
                 return _end(line, decided)
             _rerun(ctx, line, entries, ci, seams)
-        elif entries is not None and line["spent"] >= timeout:
-            if not entries:
-                return _end(line, "unknown", "no run of %s appeared" % cal["ciWorkflow"])
-            return _end(line, "timeout", "CI workflow %s did not finish within %s seconds"
-                        % (cal["ciWorkflow"], timeout))
+        elif line["spent"] >= timeout:
+            if unfinished:
+                return _end(line, "timeout", "CI workflow %s did not finish within %s seconds"
+                            % (cal["ciWorkflow"], timeout))
+            if entries is None:
+                return _end(line, "unknown", "the pull request or its runs could not be read")
+            return _end(line, "unknown", "the re-run did not start" if entries
+                        else "no run of %s appeared" % cal["ciWorkflow"])
         if now - start >= max_wait:
             return line, "wait"
         ci.sleep(min(round_driver.CI_VERIFY_POLL_SECONDS, max_wait - (now - start)))

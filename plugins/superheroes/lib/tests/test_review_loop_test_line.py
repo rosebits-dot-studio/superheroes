@@ -215,6 +215,58 @@ def test_a_pull_request_behind_the_final_commit_asks_for_a_push():
     assert ".push(" not in source and "_ci_push" not in source and '"push"]' not in source
 
 
+# axis: a re-run that never starts, refused or left without its runs, ends as no result
+def test_a_rerun_that_never_starts_is_unknown():
+    def refuse(cwd, run_id):
+        raise RuntimeError("refused")
+
+    ci = FakeCi([ci_run(conclusion="failure")])
+    ci.rerun_failed = refuse
+    line, want = wait_ci(ci, max_wait=90, timeout=60)
+    assert (line["result"], line["why"], want, line["spent"]) == (
+        "unknown", "the re-run did not start", None, 60)
+    line, _ = wait_ci(FakeCi([ci_run(conclusion="failure")]))
+    line, want = wait_ci(FakeCi([ci_run()]), line, pr=pull_request(baseChangedAt="2026-01-03T00:00:00Z"),
+                         max_wait=90, timeout=60)
+    assert (line["result"], line["why"], want) == ("unknown", "no run of CI appeared", None)
+
+
+# axis: a pull request that cannot be read, or stays unsettled, ends as no result
+def test_an_unreadable_pull_request_is_unknown():
+    unread = loop_tests.step(CTX, CAL, loop_tests.new_line("ci", HEAD), "/path/to/session",
+                             max_wait=90, timeout=60,
+                             seams={"ci": FakeCi([ci_run()]), "pull_request": lambda ctx: None})
+    unsettled = wait_ci(FakeCi([ci_run()]), pr=pull_request(mergeable="UNKNOWN"), max_wait=90,
+                        timeout=60)
+    for line, want in (unread, unsettled):
+        assert (line["result"], line["why"], want, line["spent"]) == (
+            "unknown", "the pull request or its runs could not be read", None, 60)
+
+
+# axis: a completed run beside a queued one is not counted, an in-progress one beside it is
+def test_a_completed_run_beside_a_queued_one_is_not_counted():
+    queued = ci_run(status="queued", conclusion=None, id=2)
+    line, want = wait_ci(FakeCi([ci_run(), queued]), max_wait=90, timeout=60)
+    assert (line["result"], want, line["spent"]) == (None, "wait", 0)
+    line, want = wait_ci(FakeCi([running(), queued]), max_wait=90, timeout=60)
+    assert (line["result"], want, line["spent"]) == ("timeout", None, 60)
+
+
+# axis: CI is used only with the setting on and a workflow named
+def test_via_for_needs_the_setting_and_a_workflow():
+    assert loop_tests.via_for(CAL) == "ci"
+    assert loop_tests.via_for(dict(CAL, ciWorkflow=None)) == "local"
+    assert loop_tests.via_for(dict(CAL, settings={})) == "local"
+
+
+# axis: of two kept runs only the failed one is asked to run again
+def test_only_the_failed_run_of_two_is_rerun():
+    other = ci_run(id=2)
+    ci = FakeCi([other, ci_run(conclusion="failure")], [other, ci_run(2)])
+    line, want = wait_ci(ci, max_wait=30)
+    assert (line["result"], want, ci.reruns) == ("pass", None, [1])
+
+
 # axis: a restart keeps the time already counted and the attempt already retried
 def test_the_wait_goes_on_from_the_saved_line():
     line, want = wait_ci(FakeCi([running()]), max_wait=30, timeout=60)
