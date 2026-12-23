@@ -170,7 +170,7 @@ _ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare"
 ENDINGS = ("reviewed", "reviewed, with these open problems", "waiting for the owner", "not reviewed")
 SECURITY_WORDS = ("yes", "test or comment only", "no")
 HELD_FIELD = "heldForOwner"
-_ENDING_TEXT_LISTS = ("notRun", "leftovers", "unread", "unasked", "old", "needsProof")
+_ENDING_TEXT_LISTS = ("notRun", "leftovers", "unread", "unasked", "needsProof")
 _ENDING_KEYS = {"ending", "codeRead", "open", "held", "dropped", "missingTest", "tests", *_ENDING_TEXT_LISTS}
 _ITEM_KEYS = {"id", "severity", "title", "file", "line", "situation", "effect", "proof", "fix", "security", "tried", "why"}
 _DROPPED_KEYS = {"id", "title", "file", "line", "why", "security"}
@@ -3599,7 +3599,7 @@ def _test_lens_line(r):
 
 def _ending_section(e, compact):
     """The `How this review ended` lines; none without the block. The open and held problems and the ending are
-    always listed; the compact form counts the dropped, left, unasked and old lists instead."""
+    always listed; the compact form counts the dropped, left and unasked lists instead."""
     if not isinstance(e, dict):
         return []
 
@@ -3633,7 +3633,6 @@ def _ending_section(e, compact):
             *block("Left as it is", [f"- {say(t)}" for t in e["leftovers"]], True),
             *block("Still unread", [f"- {say(t)}" for t in e["unread"]]),
             *block("Changed by the fixes without being asked", [f"- {say(t)}" for t in e["unasked"]], True),
-            *block("Old problems noticed", [f"- {say(t)}" for t in e["old"]], True),
             *([f"Tests: {say(e['tests'])}"] if e["tests"].strip() else []), ""]
 
 

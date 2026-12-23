@@ -41,7 +41,7 @@ _FINDING = {"severity": "Minor", "title": "off by one", "file": "users.py", "lin
             "fix": "use <="}
 
 FULL = {
-    "look": {"findings": [_FINDING], "old": [], "notRead": [], "tests": None,
+    "look": {"findings": [_FINDING], "notRead": [], "tests": None,
              "missingTest": None, "needsProof": None},
     "findings-check": {
         "findings": [dict(_FINDING, sure=True, places=["users.py"], security="no", choice=False,
@@ -55,7 +55,7 @@ FULL = {
 }
 
 EMPTY = {
-    "look": dict(FULL["look"], findings=[], old=["an older problem"], notRead=["users.py"]),
+    "look": dict(FULL["look"], findings=[], notRead=["users.py"]),
     "findings-check": {"findings": [], "dropped": []},
     "fixes-check": {"settled": [], "unasked": ["a change nobody asked for"], "findings": []},
     "search": {"hits": []},
@@ -235,10 +235,11 @@ def test_a5_another_kinds_answer_is_a_mismatch_in_a_loop_run(tmp_path, answer):
     {"look": FULL["look"]},
     {"resultKind": "look", "look": None},
     {"resultKind": "look", "look": []},
-    _branch("look", {k: v for k, v in FULL["look"].items() if k != "old"}),
+    _branch("look", {k: v for k, v in FULL["look"].items() if k != "notRead"}),
     _branch("look", dict(FULL["look"], extra="x")),
     _branch("look", dict(FULL["look"], findings=[dict(_FINDING, severity="Blocker")])),
-], ids=["no-kind", "null", "list", "missing-field", "extra-field", "bad-enum"])
+    _branch("look", dict(FULL["look"], old=[])),
+], ids=["no-kind", "null", "list", "missing-field", "extra-field", "bad-enum", "removed-field"])
 def test_a_malformed_loop_answer_is_a_plain_forfeit(tmp_path, branch):
     # axis: every malformed shape ends as a forfeit, never an exception or an ok
     grade, _ = _grade(tmp_path, "look", branch)
@@ -271,7 +272,7 @@ def test_a6_an_echoed_example_is_no_answer(tmp_path, kind, payload):
 def test_a7_the_parser_scrubs_free_text_and_leaves_files_and_enums():
     # axis: every free-text string of a loop payload, however nested, is scrubbed at the parser (A7)
     secret = "sk-" + "a" * 48
-    payload = dict(FULL["look"], old=[secret], findings=[dict(_FINDING, title=secret)],
+    payload = dict(FULL["look"], notRead=[secret], findings=[dict(_FINDING, title=secret)],
                    tests=[{"file": secret, "catches": secret}], needsProof=[secret])
     out = EA.parse_loop_answer("look", _branch("look", payload))["look"]
     assert out["tests"][0].pop("file") == secret  # a `file` is a path, left alone

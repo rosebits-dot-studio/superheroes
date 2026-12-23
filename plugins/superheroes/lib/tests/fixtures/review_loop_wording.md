@@ -2,12 +2,14 @@
 
 **Tested and not tested.** The looks, both starting points, the group and returning lines, the check of the findings, the fix text and the check of the fixes were tested as worded, apart from these additions, which were not:
 
-- In the looks: the line with the issue's What and DoD, the "old" exception and its field, and the one-time note's line. The line that files are material, and "notRead", were tested only inside longer versions that failed on false alarms for other reasons.
+- In the looks: the one-time note's line.
 - In the test-rule lines: which rules they mean. The tested version named one project's own markers, and sat on top of a longer version.
-- In the check of the findings: the line with the issue's What and DoD, "security" (on a dropped finding too), "choice", "kind", "search", "repeats", the list of earlier findings, and the follow-up question about skipped findings.
+- In the check of the findings: what it does with earlier findings and rulings (the test had none), and the follow-up question about skipped findings. Its marks and its line with the issue's What and DoD passed the false-alarm test over the first looks; nobody graded whether each mark was right.
 - In the check of the fixes: severity now, what was tried, questions 3 and 4, the rulings, and the line that files are material.
 - In the fix text: who runs the project's test command.
 - The last look at how groups fit, all of it.
+
+**Changed 2026-12-23 20:05Z:** the looks no longer get the issue's What and DoD, and no longer name an old problem in "old". With both, the looks and the check together raised 22 and 18 false alarms in two gradings, against at most 10 for the first version. The text as it stands is in its last full test.
 
 ### 1. The look
 {angle} is one of the two starting points in 2. The first look gets A, the second gets B.
@@ -17,7 +19,6 @@ You are reviewing one change to a real project before it merges. You did not wri
 - The project, with the change applied, is your working folder. The code before the change is `git show main:<path>`.
 - The change: {diff}. Read all of it.
 - What this project needs protected, and how it is used: {calibration}. Its conventions: CLAUDE.md in the working folder, if there is one.
-- What the change was asked to do: {issue}.
 
 You can read and search, but not edit, and you have no running app. Stay inside the working folder and the files named above.
 
@@ -28,7 +29,7 @@ Find what is really wrong with this change: things that would hurt someone using
 {angle}
 
 Follow each suspicion into the code until you know. A finding needs an ordinary situation that sets it off, the path through the code that leads to the harm, and proof that nothing on that path already prevents it. If you can't show those, leave it out. For changed tests, report only one that would still pass with the behaviour it names broken, when that behaviour matters.
-Problems in code this change neither touched nor newly exposes are out. So are style, naming, wording, and anything a formatter, linter or type checker reports. One exception: when the path this change runs through already had a Critical problem, name it in one line in "old".
+Problems in code this change neither touched nor newly exposes are out. So are style, naming, wording, and anything a formatter, linter or type checker reports.
 An empty list is a good answer when the change is sound.
 Severity:
 - Critical: loses or corrupts data, shows someone data that isn't theirs, or breaks the live product.
@@ -36,7 +37,7 @@ Severity:
 - Minor: real, with small impact.
 
 End your reply with one JSON object in a ```json block, and nothing after it:
-{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "old": ["file:line and the harm, in one line"], "notRead": ["any changed file, or part of one, you did not read"]}
+{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "notRead": ["any changed file, or part of one, you did not read"]}
 `````
 
 ### 2. The two starting points
@@ -56,7 +57,7 @@ A project that marks test rules in CLAUDE.md as enforced by review. Added at the
 This project has written rules for its tests that this review enforces: in CLAUDE.md, or a rules file it points to, the ones marked as enforced by review. Check every test the change adds, changes, loosens, skips or removes against them. Report a broken rule once, name the rule in the title, list every place in "proof", and give it the severity the rule states ("blocking" is Critical). For these, the rule's own words are the test; the harm to a user asked for below isn't needed. When a rule needs proof that isn't in the working folder, don't report it: name it in "needsProof".
 `````
 
-and before `"old"` in the first look's JSON:
+and before `"notRead"` in the first look's JSON:
 `````text
 "tests": [{"file": "each changed test file", "catches": "the mistake its changed tests are there to catch, or the problem found with them"}], "missingTest": "a required test that is missing, or none", "needsProof": ["rule name"], 
 `````
@@ -93,7 +94,6 @@ You are reviewing one change to a real project before it merges. You did not wri
 - The project, with the change applied, is your working folder. The code before the change is `git show main:<path>`.
 - The change: {diff}. Read all of it.
 - What this project needs protected, and how it is used: {calibration}. Its conventions: CLAUDE.md in the working folder, if there is one.
-- What the change was asked to do: {issue}.
 
 You can read and search, but not edit, and you have no running app. Stay inside the working folder and the files named above.
 
@@ -111,7 +111,7 @@ Severity:
 - Minor: real, with small impact.
 
 End your reply with one JSON object in a ```json block, and nothing after it:
-{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "old": ["file:line and the harm, in one line"], "notRead": ["any changed file, or part of one, you did not read"]}
+{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "notRead": ["any changed file, or part of one, you did not read"]}
 `````
 
 ### 5. The check of the findings

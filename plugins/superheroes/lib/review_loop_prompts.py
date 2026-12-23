@@ -11,7 +11,6 @@ LOOK = """You are reviewing one change to a real project before it merges. You d
 - The project, with the change applied, is your working folder. The code before the change is `git show main:<path>`.
 - The change: {diff}. Read all of it.
 - What this project needs protected, and how it is used: {calibration}. Its conventions: CLAUDE.md in the working folder, if there is one.
-- What the change was asked to do: {issue}.
 
 You can read and search, but not edit, and you have no running app. Stay inside the working folder and the files named above.
 
@@ -22,7 +21,7 @@ Find what is really wrong with this change: things that would hurt someone using
 {angle}
 
 Follow each suspicion into the code until you know. A finding needs an ordinary situation that sets it off, the path through the code that leads to the harm, and proof that nothing on that path already prevents it. If you can't show those, leave it out. For changed tests, report only one that would still pass with the behaviour it names broken, when that behaviour matters.
-Problems in code this change neither touched nor newly exposes are out. So are style, naming, wording, and anything a formatter, linter or type checker reports. One exception: when the path this change runs through already had a Critical problem, name it in one line in "old".
+Problems in code this change neither touched nor newly exposes are out. So are style, naming, wording, and anything a formatter, linter or type checker reports.
 An empty list is a good answer when the change is sound.
 Severity:
 - Critical: loses or corrupts data, shows someone data that isn't theirs, or breaks the live product.
@@ -30,7 +29,7 @@ Severity:
 - Minor: real, with small impact.
 
 End your reply with one JSON object in a ```json block, and nothing after it:
-{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "old": ["file:line and the harm, in one line"], "notRead": ["any changed file, or part of one, you did not read"]}"""
+{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "notRead": ["any changed file, or part of one, you did not read"]}"""
 
 START_A = """Start from what the change is meant to do. Work out its intent from the code, tests and any text it adds, then check that it does that in the ordinary cases and the awkward ones: empty, missing, repeated, out of order, interrupted halfway, done twice, done by two people at once, done by someone who shouldn't be able to."""
 
@@ -55,7 +54,6 @@ GROUPS_LOOK = """You are reviewing one change to a real project before it merges
 - The project, with the change applied, is your working folder. The code before the change is `git show main:<path>`.
 - The change: {diff}. Read all of it.
 - What this project needs protected, and how it is used: {calibration}. Its conventions: CLAUDE.md in the working folder, if there is one.
-- What the change was asked to do: {issue}.
 
 You can read and search, but not edit, and you have no running app. Stay inside the working folder and the files named above.
 
@@ -73,7 +71,7 @@ Severity:
 - Minor: real, with small impact.
 
 End your reply with one JSON object in a ```json block, and nothing after it:
-{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "old": ["file:line and the harm, in one line"], "notRead": ["any changed file, or part of one, you did not read"]}"""
+{"findings": [{"severity": "Critical|Important|Minor", "title": "...", "file": "path in the project", "line": 123, "situation": "what someone does or what happens", "effect": "what goes wrong for them", "proof": "the path through the code, with file:line", "fix": "the smallest right fix"}], "notRead": ["any changed file, or part of one, you did not read"]}"""
 
 FINDINGS_CHECK = """You are reviewing one change to a real project before it merges. You did not write it, and nobody else has reviewed it for you.
 
@@ -195,7 +193,7 @@ def look(start, names, test_rules=False, delta=None, part=None, note=None):
     text = LOOK
     if test_rules and start == "A":
         angle += "\n" + TEST_RULES_LOOK
-        text = splice(text, '"old": [', TEST_RULES_JSON + '"old": [')
+        text = splice(text, '"notRead": [', TEST_RULES_JSON + '"notRead": [')
     names = dict(names, angle=angle)
     if delta is not None:
         text = splice(splice(text, _CHANGE_LINE, DELTA_LINE), _OUT_LINE, DELTA_OUT)

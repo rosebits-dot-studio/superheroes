@@ -19,7 +19,7 @@ CALM = {"riskAreas": [{"name": "money", "covers": ["pay.py"], "why": "w", "undo"
 
 
 def look(*findings, **over):
-    return dict({"findings": list(findings), "old": [], "notRead": [], "tests": None, "missingTest": None,
+    return dict({"findings": list(findings), "notRead": [], "tests": None, "missingTest": None,
                  "needsProof": None}, **over)
 
 

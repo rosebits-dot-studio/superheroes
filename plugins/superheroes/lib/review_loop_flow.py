@@ -57,7 +57,7 @@ _SETTLED = ("fixed", "dropped", "merged", "leftover", "ruled", "inherited")
 
 def new_state(args, started_again=None):
     """A review that has done nothing yet."""
-    lists = ("findings", "refused", "old", "needsProof", "unread", "unreadFiles", "unasked", "notRun", "rows",
+    lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "unasked", "notRun", "rows",
              "raw", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier")
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
                         turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
@@ -200,7 +200,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
 
     def job(key, start, part):
         prompt = prompts.look(start, _names(s), test_rules=s["cal"]["testRules"], delta=since, part=part, note=note)
-        return _job(r, key, "look", "looks", prompt, delta=delta)
+        return _job(r, key, "look", "looks", prompt, asked=False, delta=delta)
 
     parts = {"look-%s-%d" % (start, k): (start, files) for k, files in enumerate(groups, 1) for start in starts}
     jobs = [job(key, start, {"k": int(key.rsplit("-", 1)[1]), "n": len(groups), "files": files}
@@ -210,7 +210,8 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
         return None
 
     def across(key, over):
-        return _job(r, key, "look", "looks", prompts.groups_look(_names(s), over, delta=since, note=note), delta=delta)
+        prompt = prompts.groups_look(_names(s), over, delta=since, note=note)
+        return _job(r, key, "look", "looks", prompt, asked=False, delta=delta)
 
     more, missed, grouped = [], {}, last and len(groups) > 1
     if grouped:
@@ -258,7 +259,6 @@ def _take_looks(s, parts, missed, got):
             row = dict(finding, title=finding["title"] or "(no title)")
             if row not in s["refused"]:
                 s["refused"].append(row)
-        _lines(s, "old", payload["old"])
         if key.startswith("look-A"):
             test = (payload["missingTest"] or "").strip()
             if test.lower() not in ("", "none") and not s["missingTest"]:
@@ -742,7 +742,7 @@ def _record_data(s, session, relisted):
         "outside": s["outside"], "goAheads": s["goAheads"], "abandoned": s["abandoned"],
         "ending": {"ending": word, "notRun": not_run,
                    "codeRead": s["looked"] and not s["lookFailed"] and not s["unreadFiles"],
-                   "unread": s["unread"], "unasked": s["unasked"], "old": s["old"],
+                   "unread": s["unread"], "unasked": s["unasked"],
                    "missingTest": s["missingTest"], "needsProof": s["needsProof"], "tests": s["testsSaid"]}}
 
 
