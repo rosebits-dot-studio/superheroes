@@ -739,9 +739,10 @@ declared-item check and no size count at the end, so give it its own worktree an
 yourself. It also gets none of the rules a runner adds to a prompt, so put the output of
 `python3 -B <plugin root>/lib/command_refusals.py helper-rules` in its brief, word for word: the
 refused-command rule with the refusals list it must return, and the stop, delete, file-write and
-plain-command rules. Whatever the brief to a helper allows, a native run and the claude write sandbox still
-refuse installs and network. Only the project's `sandboxAccess` calibration opens hosts to the
-sandbox (§ The claude write sandbox).
+plain-command rules. A brief cannot widen what the route allows. A native run
+bans installs and network in its own rules. A supervised claude run is held by its write sandbox,
+which closes the network but can install from the local package cache; only the project's
+`sandboxAccess` calibration opens hosts to it (§ The claude write sandbox).
 
 The sanctioned way to dispatch an implementer order, on every engine `native_engine.py route` names except `native`, `claude` included, is the supervised runner; `native` follows § The native implementer engine. For
 the full CLI argument surface, read `skills/workhorse/reference/dispatch-entry.md`.

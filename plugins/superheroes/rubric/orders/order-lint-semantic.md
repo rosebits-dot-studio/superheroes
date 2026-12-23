@@ -28,4 +28,4 @@ Return exactly one JSON object and nothing else — raw JSON on stdout, no markd
 
 An empty findings list counts as clean only when investigated contains the order's absolute path and every listed path resolves under the repository root or the session scratch. An empty investigated list is never valid — you at least read the order.
 
-The dispatcher treats any Important finding as stop-and-fix-the-order; Minor is the orchestrator's call, recorded. An unparseable answer, an empty investigated list, or an investigated list that omits the order's absolute path or lists paths that do not resolve under the repository root or session scratch means the check did not happen — re-dispatch once, then the order is not dispatched.
+The dispatcher treats any Important finding as stop-and-fix-the-order; Minor is the orchestrator's call, recorded. An unparseable answer, an empty investigated list, or an investigated list that omits the order's absolute path or lists paths that do not resolve under the repository root or session scratch means the check did not happen. What the dispatcher does then is in `skills/workhorse/reference/orders.md`.

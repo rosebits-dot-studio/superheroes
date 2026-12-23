@@ -160,9 +160,9 @@ The build record holds, below the marker:
 - **In both lanes**, a dispatch provenance section: each helper, engine run and review seat with its
   engine and model, validated against the registry allowlist, so the advisor can vet what ran
   without your context. It also names the build session itself as a maker, with what it typed. If
-  you wrote work orders, you may also record, per order, the lint result, whether the order was a
-  rework, and what a blocking review finding is attributed to (order quality, implementer execution,
-  or your own integration and assembly). Each dispatch row also carries a **refusals** column.
+  you wrote work orders, record for each one whether it was a rework, and what each blocking review
+  finding on it is attributed to (order quality, implementer execution, or your own integration and
+  assembly): the vet counts both. The lint result is optional. Each dispatch row also carries a **refusals** column.
   It lists the refused or denied commands that dispatch reported, taken from the terminal result's
   `refusals` (a `dispatch-write` or native `close` result) or from an implementer's or seat's
   returned refusals list, and a route taken under either of the stop rule's exceptions is listed
@@ -313,7 +313,7 @@ A change that alters meaning gets reviewed again. Pure wording does not.
 
 | What changed since the last review | What it needs |
 |---|---|
-| Only hunks that change no meaning: wording that changes no claim and states no rule, or a move or rename with no behaviour change | no review; CI green on the new head |
+| Only hunks that change no meaning: wording that changes no claim and states no rule | no review, once CI is green on the new head and the vet's head-coverage check answers `proven`, or `judgement` that the vet clears. A `needs-review` answer sends it to the second row; a renamed or moved file usually gets that answer |
 | Anything else | another review, with the scope the returning-review decider answers: `changed` reads only what changed since the last reviewed commit, `full` reads the whole change again |
 
 Product code, a test's assertions or inputs, configuration, CI, a hook, a rule that a session or a gate

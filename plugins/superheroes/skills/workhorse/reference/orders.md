@@ -156,8 +156,8 @@ repo root. It returns findings-only JSON with an investigated list.
   dispatch-provenance row.
 - The check did not happen when the answer is unparseable, the investigated list is empty, the list
   omits the order's absolute path, or it lists paths that do not resolve under the repository root
-  or session scratch. Re-dispatch it once. If it still did not happen, do not report the order as
-  linted.
+  or session scratch. Re-dispatch it once. If it still did not happen, the order may go out,
+  recorded as not linted.
 - Where the registry lists no model for the `mechanical` role on the host vendor, or the host cannot
   enforce the seat's tool grant (Codex, whose `spawn_agent` takes no tool restriction), the semantic
   half is unavailable on that host. The deterministic half still runs.
