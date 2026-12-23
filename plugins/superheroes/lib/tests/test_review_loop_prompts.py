@@ -8,7 +8,7 @@ import pytest
 import review_loop_prompts as prompts
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "review_loop_wording.md"
-FIXTURE_SHA = "6bcc96ce56c2cd2cc5eeecc6ab3443df9361bc8c7a49b3a9ac8f00f0cd05131b"
+FIXTURE_SHA = "fcdc4faa6af8f918931d8653e8fc7d798da81fa24c7952b2983f4a4021d4d43c"
 CONSTANTS = ("LOOK", "START_A", "START_B", "TEST_RULES_LOOK", "TEST_RULES_JSON", "TEST_RULES_CHECK",
              "DELTA_LINE", "DELTA_OUT", "PART", "FOCUS", "GROUPS_LOOK", "FINDINGS_CHECK",
              "FINDINGS_AGAIN", "FIX", "FIXES_CHECK")
