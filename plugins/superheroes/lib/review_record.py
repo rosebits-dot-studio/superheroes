@@ -170,7 +170,7 @@ _ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare"
 ENDINGS = ("reviewed", "reviewed, with these open problems", "waiting for the owner", "not reviewed")
 SECURITY_WORDS = ("yes", "test or comment only", "no")
 HELD_FIELD = "heldForOwner"
-_ENDING_TEXT_LISTS = ("notRun", "leftovers", "unread", "unasked", "needsProof")
+_ENDING_TEXT_LISTS = ("notRun", "leftovers", "unread", "unasked", "needsProof", "fixCommits")
 _ENDING_KEYS = {"ending", "codeRead", "open", "held", "dropped", "missingTest", "tests", *_ENDING_TEXT_LISTS}
 _ITEM_KEYS = {"id", "severity", "title", "file", "line", "situation", "effect", "proof", "fix", "security", "tried", "why"}
 _DROPPED_KEYS = {"id", "title", "file", "line", "why", "security"}
@@ -3632,6 +3632,7 @@ def _ending_section(e, compact):
             *block("Dropped", dropped, True, f" ({security} security)" if security else ""),
             *block("Left as it is", [f"- {say(t)}" for t in e["leftovers"]], True),
             *block("Still unread", [f"- {say(t)}" for t in e["unread"]]),
+            *block("Fix commits", [f"- {say(t)}" for t in e["fixCommits"]], True),
             *block("Changed by the fixes without being asked", [f"- {say(t)}" for t in e["unasked"]], True),
             *([f"Tests: {say(e['tests'])}"] if e["tests"].strip() else []), ""]
 

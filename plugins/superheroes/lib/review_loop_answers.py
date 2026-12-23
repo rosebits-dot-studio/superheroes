@@ -15,6 +15,9 @@ OPEN_PROBLEMS = "reviewed, with these open problems"
 ENDED_REVIEWED = "reviewed"
 ENDINGS = (ENDED_NOT_REVIEWED, WAITING, OPEN_PROBLEMS, ENDED_REVIEWED)
 
+# Line ranges right after a path, with nothing but a remark in brackets behind them.
+_SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
+_SPANS = r"(?:\s*:\s*|[\s,(]+lines?\s+)(" + _SPAN + r"(?:\s*(?:,|and)\s*" + _SPAN + r")*)(?=\s*(?:[()]|\.?\s*$))"
 _NOTHING = ("none", "nothing", "n/a")
 _INHERITABLE = ("shown-wrong", "ruling", "craft")
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
@@ -47,21 +50,34 @@ def raise_findings(label, payload):
     return {"raised": raised, "refused": refused}
 
 
-def _names(text, path):
-    """Whether `path` stands in `text` as a whole path, not inside a longer one."""
-    pattern = r"(?<![\w./-])(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)"
-    return re.search(pattern, text) is not None
+def _names(text, path, then=""):
+    """The match of `path` in `text` as a whole path, not inside a longer one, with `then` right after it."""
+    return re.search(r"(?<![\w./-])(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)" + then, text)
 
 
-def unread(payload, files, test_files=()):
-    """The files a look left unread, and what else it said it did not read."""
-    missed, other = set(), set()
+def _leaves(entry, path, lines, final):
+    """Whether a `notRead` entry says the look left a changed part of `path`; `lines` are its changed lines."""
+    if not _names(entry, path) or lines == []:
+        return False
+    spans = _names(entry, path, _SPANS)
+    if spans and lines is not None:
+        # axis: line ranges that hold no changed line leave nothing of the change unread
+        ends = [re.findall(r"\d+", span) for span in re.split(r",|and", spans.group(1))]
+        return any(int(end[0]) <= line <= int(end[-1]) for end in ends for line in lines)
+    # axis: a second try that names only unchanged parts has read what changed
+    return not (final and re.search(r"\bunchanged\b", entry) and not re.search(r"\bchanged\b", entry))
+
+
+def unread(payload, files, test_files=(), touched=None, final=False):
+    """The files a look left unread, and what else it said it did not read. `touched` has each file's changed
+    lines; `final` is for the second try."""
+    missed, other, touched = set(), set(), touched or {}
     for entry in payload["notRead"]:
-        named = [path for path in files if _names(entry, path)]
-        missed.update(named)
-        if not named and entry.strip() and entry.strip().lower() not in _NOTHING:
+        left = [path for path in files if _leaves(entry, path, touched.get(path), final)]
+        missed.update(left)
+        if not left and entry.strip() and entry.strip().lower() not in _NOTHING:
             other.add(entry)
-    for path in test_files:
+    for path in [path for path in test_files if touched.get(path) != []]:
         rows = [row for row in payload.get("tests") or [] if _names(row["file"], path)]
         if not rows or any(not row["catches"].strip() for row in rows):
             missed.add(path)

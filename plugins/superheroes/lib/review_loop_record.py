@@ -63,8 +63,8 @@ def _decision(ruling):
 def _outcome(f, by_id, seen=()):
     """The record's outcome fields for what became of one finding. No lawful outcome is a refusal."""
     became, why = f.get("became"), f.get("why")
-    if became == "fixed" and f.get("commit"):
-        return {"outcome": FIXED, "reason": f"fixed in {f['commit']}", "commit": f["commit"]}
+    if became == "fixed" and f.get("confirmedAt"):
+        return {"outcome": FIXED, "reason": f"fixed, confirmed at {f['confirmedAt']}"}
     if became == "dropped":
         return _wrong(why)
     if became == "leftover":

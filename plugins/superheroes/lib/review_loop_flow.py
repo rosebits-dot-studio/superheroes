@@ -34,6 +34,7 @@ START = "start.json"
 SHAPE = ('{"answers": [{"id": "...", "done": "fixed|not a problem", "how": "one or two sentences with '
          'file:line"}], "commits": ["<full sha of each fix commit>"], '
          '"makers": ["<model family of everyone who wrote these fixes, helpers included>"]}')
+UNREAD = "unread:"  # with the file's path, the name the owner's go-ahead uses for a file no look read
 TESTS_NOT_RUN = "Tests: not run, because the review stopped."
 SEARCH = """You are a searcher. You search a fixed list of files for one described mistake and report every place that makes it. You do not review the change, judge how serious a place is, or fix anything.
 
@@ -57,8 +58,8 @@ _SETTLED = ("fixed", "dropped", "merged", "leftover", "ruled", "inherited")
 
 def new_state(args, started_again=None):
     """A review that has done nothing yet."""
-    lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "unasked", "notRun", "rows",
-             "raw", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier")
+    lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "filesRead", "unasked", "notRun", "rows",
+             "raw", "fixCommits", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier")
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
                         turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
                         abandoned=None, missingTest=None, line=None, lastAnswers=None, testsSaid=None,
@@ -193,6 +194,11 @@ def _tests_of(s, start, files):
     return [f for f in files if f in s["testFiles"]] if start == "A" and s["cal"]["testRules"] else []
 
 
+def _unread(s, answer, start, files, final=False):
+    """What one look's answer says it left of `files`: the one place its `notRead` is read."""
+    return answers.unread(answer["payload"], files, _tests_of(s, start, files), s["now"]["touched"], final)
+
+
 def _looks(r, starts, groups, delta, alongside=(), last=True):
     """Each start's look over every group beside the jobs `alongside`, then the last look over the groups and one
     more reading of what a look left unread. Takes what they raised; returns {key: answer}, None while going."""
@@ -218,7 +224,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
         more.append(across("look-groups", groups))
     for key, (start, files) in parts.items():
         if got[key]["ok"]:
-            lost = answers.unread(got[key]["payload"], files, _tests_of(s, start, files))["files"]
+            lost = _unread(s, got[key], start, files)["files"]
             if lost:
                 missed[key] = lost
                 more.append(job(key + "-again", start, {"k": 1, "n": 1, "files": lost}))
@@ -230,7 +236,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     if grouped:
         key, every = "look-groups", [path for files in groups for path in files]
         parts[key] = (None, every)
-        lost = answers.unread(got[key]["payload"], every)["files"] if got[key]["ok"] else []
+        lost = _unread(s, got[key], None, every)["files"] if got[key]["ok"] else []
         if lost:
             missed[key] = lost
             cut = [[path for path in files if path in lost] for files in groups]
@@ -267,14 +273,18 @@ def _take_looks(s, parts, missed, got):
     for key, (start, files) in parts.items():
         if not got[key]["ok"]:
             continue
-        other = answers.unread(got[key]["payload"], files, _tests_of(s, start, files))["other"]
+        other = _unread(s, got[key], start, files)["other"]
         left, again = missed.get(key, []), got.get(key + "-again")
         if again and again["ok"]:
-            second = answers.unread(again["payload"], left, _tests_of(s, start, left))
+            second = _unread(s, again, start, left, final=True)
             left, other = second["files"], other + second["other"]
-        _lines(s, "unreadFiles", left)
+        if start:  # the last look over the groups reads for how they fit, so it reads no file for the others
+            _lines(s, "filesRead", [path for path in files if path not in left])
+            _lines(s, "unreadFiles", left)
         _lines(s, "unread", ["%s: %s was not read" % (key, path) for path in left])
         _lines(s, "unread", ["%s: %s" % (key, text) for text in other])
+    # axis: a file that one look read is not unread because another look left it
+    s["unreadFiles"] = [path for path in s["unreadFiles"] if path not in s["filesRead"]]
 
 
 def _take_finished(s):
@@ -366,6 +376,7 @@ def _look(r):
         return {"action": "again"}
     for finding in s["returning"]:
         _keep(s, finding, became="raised")
+    _lines(s, "unread", ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]])
     s.update(looked=True, step="check")
     return None
 
@@ -607,6 +618,7 @@ def _fix(r):
         s["args"]["maker"] = taken[2]
         rls.write_file(r.dir, START, json.dumps(s["args"]))
     s.update(answers=taken[0], commits=taken[1], seats=taken[3], listed=ids, lastAnswers=digest,
+             fixCommits=s["fixCommits"] + (["turn %d: %s" % (s["turns"] + 1, ", ".join(taken[1]))] if taken[1] else []),
              turns=s["turns"] + 1, head=head, now=now, fixDelta=delta, line=None, step="fixes")
     _leave_out(r)
     rls.save(r.dir, s)
@@ -638,7 +650,7 @@ def _fixes(r):
         for problem in out["settled"]:
             answer, said = s["answers"][problem["id"]], problem["settledWhy"]
             if answer["done"] == "fixed":
-                _keep(s, problem, became="fixed", commit=s["commits"][-1])
+                _keep(s, problem, became="fixed", confirmedAt=s["head"])
             elif answers.FILE_LINE.search(said) or answers.FILE_LINE.search(answer["how"]):
                 _keep(s, problem, became="dropped", why="the check: %s; the builder: %s" % (said, answer["how"]))
             else:
@@ -674,10 +686,16 @@ def _test_step(r, may_run):
 def _tests(r):
     s = r.s
     after = "done" if s["read"] == "none" else "record"
-    if s["head"] != s["planHead"]:
-        for path in sorted(set(s["provenAtPlan"]) & set(s["now"]["files"])):
-            _not_run(s, None, "%s was not read: it was a proven copy and is no longer one" % path)
-            _lines(s, "unreadFiles", [path])
+    copies = set(s["provenAtPlan"]) & set(s["now"]["files"]) if s["head"] != s["planHead"] else set()
+    _lines(s, "unreadFiles", sorted(copies - set(s["filesRead"])))
+    if not s["notRun"]:
+        # axis: a changed file no look read ends the review as not reviewed, unless the owner let that file go
+        let = [entry["reviewer"] for entry in s["goAheads"]]
+        for path in s["unreadFiles"]:
+            if UNREAD + path not in let:
+                why = "it was a proven copy and is no longer one" if path in copies else "no look read what changed in it"
+                _not_run(s, UNREAD + path, "%s%s was not read: %s" % (UNREAD, path, why))
+        s["resume"] = "tests"
     if s["notRun"]:
         s.update(testsSaid=TESTS_NOT_RUN, testsPassed=False, step="record")
         return None
@@ -734,6 +752,8 @@ def _account_rows(s):
 def _record_data(s, session, relisted):
     ctx, cal = s["ctx"], s["cal"]
     word, not_run, _, _ = _ending(s)
+    let = ["%s: the owner let the review go on (%s)" % (x["reviewer"], x["where"]) for x in s["goAheads"]
+           if x["reviewer"].startswith(UNREAD)]
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
         "session": session, "lane": s["args"]["lane"], "makers": s["args"]["maker"], "rounds": 1 + s["turns"],
@@ -742,7 +762,7 @@ def _record_data(s, session, relisted):
         "outside": s["outside"], "goAheads": s["goAheads"], "abandoned": s["abandoned"],
         "ending": {"ending": word, "notRun": not_run,
                    "codeRead": s["looked"] and not s["lookFailed"] and not s["unreadFiles"],
-                   "unread": s["unread"], "unasked": s["unasked"],
+                   "unread": s["unread"] + let, "unasked": s["unasked"], "fixCommits": s["fixCommits"],
                    "missingTest": s["missingTest"], "needsProof": s["needsProof"], "tests": s["testsSaid"]}}
 
 

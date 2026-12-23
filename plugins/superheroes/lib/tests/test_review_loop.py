@@ -136,6 +136,100 @@ def test_an_unread_file_is_read_once_more_and_then_recorded(tmp_path):
     assert "look-A-1: the generated table" in block["unread"]
 
 
+def unread_twice(tmp_path, entry_, first=None, **kwargs):
+    """A review whose one look names `entry_` as not read, and again when it is asked once more."""
+    world = World(tmp_path, **kwargs)
+    world.engine.answers["look-A-1"] = look(notRead=[first or entry_])
+    world.engine.answers["look-A-1-again"] = look(notRead=[entry_])
+    return world, world.run()
+
+
+def test_a_file_no_look_read_ends_not_reviewed_and_posts_what_was_found(tmp_path):
+    # axis: a file no look read; the review stops before its findings are checked, or does not name the file
+    world = with_finding(tmp_path, finding(severity="Minor"))
+    world.engine.answers["look-A-1"]["notRead"] = ["users.py"]
+    world.engine.answers["look-A-1-again"] = look(notRead=["users.py"])
+    out = world.run()
+    line = "unread:users.py was not read: no look read what changed in it"
+    assert (out["ending"], out["why"], world.tests_run) == ("not reviewed", [line], [])
+    record = world.record()
+    assert world.engine.keys() == ["look-A-1", "look-A-1-again", "check-1"]
+    assert (record["ending"]["notRun"], [f["outcome"] for f in record["findings"]]) == ([line], ["craft"])
+
+
+def test_only_the_owners_word_lets_a_file_no_look_read_go_on(tmp_path):
+    # axis: the go-ahead for an unread file; an advisor's word taken, the owner's not shown, or the next review clean
+    world, _ = unread_twice(tmp_path, "users.py")
+    world.write("rulings.json", [go_ahead("unread:users.py", by="advisor")])
+    assert world.drive(world.call("next"))["ending"] == "not reviewed"
+    world.write("rulings.json", [go_ahead("unread:users.py")])
+    out = world.drive(world.call("next"))
+    assert (out["ending"], out["testsPassed"], len(world.tests_run)) == ("reviewed", True, 1), out
+    block = world.record()["ending"]
+    assert "unread:users.py: the owner let the review go on (%s)" % LINK in block["unread"]
+    assert block["codeRead"] is False
+    next_session(world)
+    assert world.run()["read"] == "full" and "look-A-1" in world.engine.keys()
+
+
+@pytest.mark.parametrize("left", ["A", "B"])
+def test_a_file_one_of_two_looks_read_counts_as_read(tmp_path, left):
+    # axis: a file one look left and the other read holds the review
+    world = World(tmp_path)
+    for key in ("look-%s-1" % left, "look-%s-1-again" % left):
+        world.engine.answers[key] = look(notRead=["users.py"])
+    assert world.run(replay="yes")["ending"] == "reviewed"
+    block = world.record()["ending"]
+    assert block["codeRead"] is True and "look-%s-1: users.py was not read" % left in block["unread"]
+
+
+LONG = "".join("x%d = 1\n" % i for i in range(1, 251))
+AT_100 = LONG.replace("x100 = 1", "x100 = 2")
+
+
+@pytest.mark.parametrize("entry_, asked, ending", [
+    ("notes.md:70-87, 101-240 (unchanged release history)", False, "reviewed"),
+    ("notes.md (unchanged portions)", True, "reviewed"),
+    ("notes.md:70-100, 120-240 (long)", True, "not reviewed"),
+    ("notes.md", True, "not reviewed"),
+    ("notes.md:70-87, the rest", True, "not reviewed")])
+def test_only_the_changed_part_of_a_file_can_be_unread(tmp_path, entry_, asked, ending):
+    # axis: an unread part that did not change ends the review as not reviewed, or a changed part does not
+    world, out = unread_twice(tmp_path, entry_, base={"notes.md": LONG}, change={"notes.md": AT_100})
+    assert out["ending"] == ending, out
+    assert ("look-A-1-again" in world.engine.keys()) is asked
+
+
+def test_a_binary_file_is_listed_as_not_read_and_holds_nothing(tmp_path):
+    # axis: a binary file; left out of the record's unread list, asked for again, or holding the review
+    world, out = unread_twice(tmp_path, "logo.bin", change={"logo.bin": "a\x00b\n", "users.py": "a = 2\n"})
+    assert out["ending"] == "reviewed", out
+    assert "look-A-1-again" not in world.engine.keys()
+    block = world.record()["ending"]
+    assert "logo.bin was not read: git marks it as binary" in block["unread"] and block["codeRead"] is True
+
+
+def test_the_record_lists_the_fix_commits_once_and_credits_the_checked_head(tmp_path):
+    # axis: the commit a fix is credited to; one commit of several named for a finding it did not fix
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding(), finding("another", line=1))
+    out = world.run()
+    first, second = world.commit("a = 7\n"), world.commit("a = 8\n")
+    world.fix(out, commits=[first, second])
+    record = world.record()
+    assert record["ending"]["fixCommits"] == ["turn 1: %s, %s" % (first, second)]
+    assert [f["reason"] for f in record["findings"]] == ["fixed, confirmed at %s" % second] * 2
+
+
+def test_an_unrelated_file_beside_the_result_is_left_alone(tmp_path):
+    # axis: the result's staging file; a file with a predictable name beside it overwritten
+    put(str(tmp_path), "result.json.tmp", "my notes\n")
+    World(tmp_path / "w").start("--result-file", str(tmp_path / "result.json"))
+    assert read(str(tmp_path / "result.json.tmp")) == "my notes\n"
+    assert json.loads(read(str(tmp_path / "result.json")))["action"] == "halt"
+    assert sorted(os.listdir(tmp_path)) == ["result.json", "result.json.tmp", "w"]
+
+
 def test_every_look_and_check_gets_the_note_and_the_hints(tmp_path):
     # axis: the focus note and calibration.md; a look or check of any sort given neither
     note = "watch the blank names"
@@ -1110,10 +1204,11 @@ def test_what_the_last_look_missed_is_read_once_more_in_its_groups(tmp_path):
     prompt = world.engine.call("look-groups-again")["prompt"]
     assert "Group 1: m59.py, users.py" in prompt and "Group 2:" not in prompt and "m00.py" not in prompt
     state = state_of(world)
-    assert state["unreadFiles"] == ["users.py"]
+    # axis: what only the last look left counts as unread, though a look of its group read it
+    assert state["unreadFiles"] == []
     assert state["unread"] == ["look-groups: users.py was not read", "look-groups: the table",
                                "look-groups: another table"]
-    assert world.record()["ending"]["codeRead"] is False
+    assert world.record()["ending"]["codeRead"] is True
 
 
 def test_a_last_look_that_did_not_run_is_not_asked_about_what_it_missed(tmp_path):

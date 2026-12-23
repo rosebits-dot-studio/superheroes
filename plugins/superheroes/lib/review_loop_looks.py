@@ -48,7 +48,7 @@ class PlanError(Exception):
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
     copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines
-    (none when no text changed, as in a binary file; None when they cannot be told, so all of it counts).
+    (none when no text changed; None when they cannot be told, so all of it counts), and the binary files.
     Raises ``PlanError("diff-unreadable")``."""
     code, text = returning_review.production_git(repo_root)(["diff", *returning_review._DIFF_ARGS, base, head])
     if code != 0:
@@ -66,7 +66,9 @@ def change(repo_root, base, head, proof=None):
     unsettled = sum(row["lines"] for row in counted["files"] if row["why"] == "unsettled")
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
-            "movedFrom": sorted(set().union(*sources.values())), "touched": touched}
+            "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
+            "binary": [f for f in files if any(line.startswith(returning_review._BINARY_MARKERS)
+                                               for line in by_file[f].splitlines())]}
 
 
 def _pinned(stored_risk):

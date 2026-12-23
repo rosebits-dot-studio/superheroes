@@ -33,7 +33,7 @@ def found(fid="La-1", became="open", severity="Important", **over):
 
 def block(ending, **over):
     return {"ending": ending, "notRun": [], "codeRead": True, "unread": [], "unasked": [],
-            "missingTest": None, "needsProof": [], "tests": "passed", **over}
+            "missingTest": None, "needsProof": [], "fixCommits": [], "tests": "passed", **over}
 
 
 def data(tmp_path, *findings, ending="reviewed, with these open problems", session="s2", blk=None, **over):
@@ -258,7 +258,7 @@ def test_every_kind_of_outcome_is_written(tmp_path):
     # axis: the mapping; a merged, inherited or left-over finding the writer will not take
     fake = Fake()
     d = data(tmp_path, found(), found("La-2", "merged", into="La-1"),
-             found("La-3", "fixed", commit=HEAD), found("La-4", "merged", into="La-5"), found("La-5", "dropped"),
+             found("La-3", "fixed", confirmedAt=HEAD), found("La-4", "merged", into="La-5"), found("La-5", "dropped"),
              found("La-6", "inherited", inherited={"id": "La-0", "outcome": "shown-wrong", "link": LINK}),
              found("La-7", "leftover", "Minor"),
              outside=[{"kind": "unchecked name", "hits": [{"file": "users.py", "line": 9}], "from": "La-1"}])
@@ -268,6 +268,7 @@ def test_every_kind_of_outcome_is_written(tmp_path):
     assert [f["outcome"] for f in rec["findings"]] == [
         None, None, "fixed", "shown-wrong", "shown-wrong", "shown-wrong", "craft"]
     assert rec["findings"][1]["reason"] == "merged into La-1"
+    assert rec["findings"][2]["reason"] == "fixed, confirmed at " + HEAD and "commit" not in rec["findings"][2]
     assert [x["id"] for x in rec["ending"]["open"]] == ["La-1", "La-2"]
     assert [h["id"] for x in rec["outsideThisPR"] for h in x["hits"]] == ["La-1.1"]
 

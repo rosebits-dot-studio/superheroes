@@ -8,16 +8,22 @@ fails CLOSED: a missing or garbled result reads as 'halt' (GATE), never as clean
 import json
 import os
 import sys
+import tempfile
 
 _GATE = {"action": "halt", "round": 0, "reason": "result missing/unreadable (fail-closed)"}
 
 
 def write_result(path, action, rnd, reason=""):
     payload = {"action": action, "round": int(rnd), "reason": reason or ""}
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(payload))
-    os.replace(tmp, path)
+    # axis: the staging file is this call's own, never a file that already stands beside the result
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload))
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
     return payload
 
 
