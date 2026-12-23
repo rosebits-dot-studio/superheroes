@@ -70,8 +70,8 @@ The **build brief** is the builder's short plan, posted on the issue before code
 changes where, the one or two riskiest spots, and the builder's estimate of non-test lines. In the
 full lane it also names the good cases that must keep working and how a failure would show, and one
 outside reviewer checks it before code. In the light lane nobody checks it. The comment on the issue
-is its one copy. The PR links to it and to the answers to the outside check, and the vet reads it
-there. It is not a definition-doc: it is not a file on disk under `docs/`. The one
+is its one copy. The PR links to it, and in the full lane to the answers to the outside check, and the vet
+reads it there. It is not a definition-doc: it is not a file on disk under `docs/`. The one
 definition-doc that survives the v1→v2 pivot is the **`spec`** (§3) — still owner-gated,
 still produced by The Architect.
 

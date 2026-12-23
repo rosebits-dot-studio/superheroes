@@ -1,12 +1,12 @@
 # #2717 bite-proof — the tests re-pointed for the slim builder charter
 
-**Provenance:** implementer-typed (claude engine). Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
+**Provenance:** implementer-typed (claude engine), except element 6, which the build session re-ran during review so that the test stays unedited. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
 **Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3.
 
 **Every run below** is `scripts/pinned-python -B -X pycache_prefix=/tmp/t-pyc -m pytest <node> -q`, one node per run. Each neutralization was one targeted edit with the edit tool, undone by its inverse edit (no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. Long red captures are cut to the failing assertion and the summary, and each cut is marked. Nothing needed redaction.
 
-**Restore receipt, all elements:** `git diff --stat` after the last restore lists none of `lib/seat_map.py`, `lib/session_context.py`, `lib/order_lint.py` or `lib/bite_proof_format.py`, so those four are byte-identical to the committed head. `handback.md` and `test_charter_boundary_sync.py` carry this order's own changes; their restored lines are quoted under elements 7 and 6.
+**Restore receipt, all elements:** `git diff --stat` after the last restore lists none of `lib/seat_map.py`, `lib/session_context.py`, `lib/order_lint.py` or `lib/bite_proof_format.py`, so those four are byte-identical to the committed head. `handback.md` carries this order's own changes; its restored line is quoted under element 7. Element 6 was neutralized in a disposable worktree, whose restored charter `git status` shows clean.
 
 **Not proven here:** the other tests this order re-pointed or reworked are outside the declared set and have no neutralization of their own.
 
@@ -137,22 +137,22 @@ FAILED plugins/superheroes/lib/tests/test_bite_proof_format_2082.py::test_templa
 
 - **guarded element:** `_check_boundary_lines` over `skills/workhorse/SKILL.md`; **axis:** the charter holds the never-merge hard line exactly once.
 - **node:** `plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once`
-- **neutralization:** the charter was not edited. The test's call was given a synthetic text with the sentence removed: `_check_boundary_lines()` → `_check_boundary_lines(lambda rel: _read_plugin(rel).replace(_BUILDER_HARD_LINE, ""))`. The same removal also stays in the suite as `test_negative_builder_hard_line_removed_raises`.
+- **neutralization:** in a disposable worktree, the charter's whole hard-line bullet (`- **Never merge, release, bump a version, force-push, or push to `main`.** Merging is the owner's word, carried out by the advisor.`) was deleted. The test was not touched.
 
 **raw red** (exit 1; the traceback is cut to the raised error):
 ```
 F                                                                        [100%]
 E               AssertionError: skills/workhorse/SKILL.md: expected '**Never merge, release, bump a version, force-push, or push to `main`.**' exactly once, found 0
 FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_each_charter_states_its_boundary_once
-1 failed in 0.21s
+1 failed in 4.72s
 ```
 
-- **restore:** the call is `_check_boundary_lines()` again.
+- **restore:** the bullet is back, and `git status` shows the charter clean.
 
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.19s
+1 passed in 5.11s
 ```
 
 ## 7 — handback's omission-floor row 3
