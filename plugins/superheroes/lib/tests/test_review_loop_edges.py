@@ -12,7 +12,7 @@ import review_loop_looks as looks
 import review_loop_record as rl
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
-from test_review_loop import SEARCHED, next_session, ruling, with_finding
+from test_review_loop import SEARCHED, check_that_says, next_session, ruling, with_finding
 from test_review_loop_inputs import git, in_repo
 from test_review_loop_record import DOC, LINK, data, found, readers, record
 
@@ -53,6 +53,12 @@ def test_only_a_plain_unchanged_remark_clears_a_file_on_the_second_try(entry_, l
     # axis: a remark that names unchanged parts and more; read as if nothing changed were left
     got = answers.unread({"notRead": [entry_], "tests": None}, ["users.py"], touched={"users.py": [3]}, final=True)
     assert got["files"] == (["users.py"] if left else [])
+
+
+def test_a_line_number_is_read_in_any_digits_but_never_as_zero():
+    # axis: the line of a cited place; a real line in other digits refused, or line zero taken
+    assert answers.FILE_LINE.search("the guard is at users.py:\u0661") and answers.FILE_LINE.search("users.py:010")
+    assert not answers.FILE_LINE.search("users.py:0 guards it") and not answers.FILE_LINE.search("users.py:00")
 
 
 def test_a_result_that_cannot_be_written_leaves_no_earlier_pass(tmp_path, monkeypatch):
@@ -150,6 +156,23 @@ def test_a_returning_look_that_skips_a_line_put_back_leaves_it_unread(tmp_path):
     assert (out["read"], out["ending"]) == ("changed", "not reviewed"), out
 
 
+def test_a_fix_is_credited_to_the_checked_head_not_the_last_commit_named(tmp_path):
+    # axis: the head the check read; the last commit of the builder's list reported in its place
+    world = with_finding(tmp_path)
+    out = world.run()
+    first, second = world.commit("a = 7\n"), world.commit("a = 8\n")
+    world.fix(out, commits=[second, first])
+    assert world.record()["findings"][0]["reason"] == "fixed, confirmed at %s" % second
+
+
+def test_a_line_zero_proves_nothing_in_the_check_of_the_fixes_either(tmp_path):
+    # axis: proof of "not a problem" in the check of the fixes; a line no file has taken as proof
+    world = with_finding(tmp_path)
+    world.engine.answers["fixes-1"] = check_that_says("it is fine")
+    out = world.fix(world.run(), done="not a problem", how="users.py:0 guards it")
+    assert (out["action"], out.get("turn")) == ("fix", 2), out
+
+
 def test_a_closing_line_after_a_closed_fence_links_its_issue(tmp_path):
     # axis: the text after a code example; its closing line lost with the example
     project = in_repo(tmp_path)
@@ -236,3 +259,26 @@ def test_a_search_hit_on_an_unchanged_line_of_an_oddly_named_file_is_never_given
     assert [p["id"] for p in listed(out["prompt"], "The problems:\n")] == ["LA1-1", "S1-1"]
     assert world.fix(out)["ending"] == "reviewed"
     assert [(h["file"], h["line"]) for x in world.record()["outsideThisPR"] for h in x["hits"]] == [(name, 3)]
+
+
+def test_a_former_copy_the_second_look_read_and_no_fix_changed_again_holds_nothing(tmp_path):
+    # axis: a former copy that was read as it is now; held as unread because a later fix changed another file
+    world, out = with_copy(tmp_path)
+    world.engine.answers["fixes-1"] = settled(ok=False)
+    out = world.fix(out, commits=[world.project.commit({"users.py": "a = 3\n", "pay.py": "value = 2\n"})])
+    out = world.fix(out, commits=[world.commit("a = 4\n")])
+    assert (out["ending"], out["testsPassed"]) == ("reviewed", True), out
+    assert world.record()["ending"]["codeRead"] is True
+
+
+def test_a_failed_write_leaves_neither_its_own_file_nor_an_earlier_pass(tmp_path, monkeypatch):
+    # axis: what a write that fails half way leaves in the folder; its staging file, or the earlier pass
+    path = str(tmp_path / "result.json")
+    flow.write_result_file(path, "exit_clean", 1, "reviewed")
+
+    def refused(*args):
+        raise OSError("not allowed")
+
+    monkeypatch.setattr(flow.review_result.os, "replace", refused)
+    flow.write_result_file(path, "halt", 0, "the review has not ended")
+    assert os.listdir(tmp_path) == []

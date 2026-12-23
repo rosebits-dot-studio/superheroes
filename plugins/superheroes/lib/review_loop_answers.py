@@ -12,7 +12,7 @@ from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OP
                                 RULING_KINDS, WAITING)
 
 # A path-like token with a letter in it, a colon and a line number from 1; never a clock time or a URL port.
-FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:0*[1-9]\d*(?:-\d+)?")
+FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(?!0+(?!\d))\d+(?:-\d+)?")
 
 # Line ranges right after a path, with nothing but a remark in brackets behind them.
 _SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
