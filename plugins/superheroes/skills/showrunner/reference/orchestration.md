@@ -409,9 +409,14 @@ The wave watch shows it as an ordinary park. The `cloud_parked.py` verbs read a 
    which head was pushed, if any. Record the lane's `park` outcome, and ask the owner to renew as above.
 2. Keep the issue on your list until the renewed pass is confirmed (`cloud_pass.py
    record-confirmation`). Never message the parked session to go on: it still holds the old pass.
-3. Then start a fresh session. With no pushed head, launch the issue again with
-   `launcher.py launch --place cloud`. With one, adopt that branch (§ Adoption mechanics), so the work
-   is kept. Either way the new session starts at the plan check.
+3. Stand the parked session down before anything new starts, because it stays live while parked. Post
+   the `comment` of `cloud_builder.py superseded-notice --launch-id <the lane>` on the issue, have the
+   cloud helper archive the session (§ Acting on the builders' account), then run
+   `cloud_recover.py assess`. Nothing launches until it reads `stopped`.
+4. Then run `cloud_recover.py successor`, with `--never-pushed <what you checked>` when no head was
+   pushed, and launch its premise with `launcher.py launch --place cloud` (§ Adoption mechanics, step 4).
+   The new session adopts any pushed branch, so that work is kept, and it starts at the plan check. The
+   lane's recorded `park` stands.
 
 **Checks after an account's first setup need no `/remote-env` pick.** A renewal or a new check on an
 account with a ready setup record names the record's environment, and `cloud_environment.py compare`

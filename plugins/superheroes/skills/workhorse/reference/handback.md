@@ -160,12 +160,12 @@ The build record holds, below the marker:
 - **In both lanes**, a dispatch provenance section: each helper, engine run and review seat with its
   engine and model, validated against the registry allowlist, so the advisor can vet what ran
   without your context. It also names the build session itself as a maker, with what it typed. If
-  you wrote work orders, record for each one whether it was a rework. Then attribute every blocking
+  you wrote work orders, record for each one whether it was a rework, and attribute every blocking
   review finding in the build, on typed code too, with the vet receipt's own categories, external and
   unknown included (`skills/showrunner/reference/vet-receipt.md`, **Accounting, with attribution**): the
-  vet counts both. The lint result is optional. Each dispatch row also carries a **refusals** column.
-  It lists the refused or denied commands that dispatch reported, taken from the terminal result's
-  `refusals` (a `dispatch-write` or native `close` result) or from an implementer's or seat's
+  vet counts both. A build that wrote no order owes neither. The lint result is optional. Each
+  dispatch row also carries a **refusals** column. It lists the refused or denied commands that
+  dispatch reported, taken from the terminal result's `refusals` (a `dispatch-write` or native `close` result) or from an implementer's or seat's
   returned refusals list, and a route taken under either of the stop rule's exceptions is listed
   with its refusal. The column reads `none` when the dispatch reported none. A build where no
   dispatch reported any may write a single line, `Refusals: none`, in place of the column.
