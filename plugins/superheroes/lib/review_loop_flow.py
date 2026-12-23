@@ -5,6 +5,7 @@ A finding's `became` says what became of it: `raised` (not yet checked), `open`,
 `leftover`, `ruled`, `inherited` or `merged`. `_ending` alone decides how a review ends, from those findings and
 the runs that did not happen.
 """
+import contextlib
 import hashlib
 import json
 import math
@@ -100,7 +101,9 @@ def write_result_file(path, action, rnd, reason):
         try:
             review_result.write_result(path, action, rnd, reason)
         except OSError:
-            pass
+            # axis: a result that cannot be written takes the earlier one away, so no old pass stands for this review
+            with contextlib.suppress(OSError):
+                os.unlink(path)
 
 
 def _those(s, *became):
@@ -896,7 +899,7 @@ def _done(r):
         clean = False
     moved = clean and r.head() != s["head"]
     write_result_file(s["args"]["resultFile"], "exit_clean" if clean and not moved else "halt", s["turns"] + 1,
-                      "%s. %s" % (word, s["testsSaid"]))
+                      " ".join(["%s." % word, s["testsSaid"], *not_run]))
     if moved:
         return _moved(s)
     return {"action": "done", "ending": word, "why": why, "tests": s["testsSaid"], "testsPassed": s["testsPassed"],

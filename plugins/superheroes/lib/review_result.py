@@ -16,7 +16,7 @@ _GATE = {"action": "halt", "round": 0, "reason": "result missing/unreadable (fai
 def write_result(path, action, rnd, reason=""):
     payload = {"action": action, "round": int(rnd), "reason": reason or ""}
     # axis: the staging file is this call's own, never a file that already stands beside the result
-    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+    fd, tmp = tempfile.mkstemp(prefix=".result-", suffix=".tmp", dir=os.path.dirname(path) or ".")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(payload))

@@ -1,16 +1,18 @@
 """Edges of the new review program: what a fix, a later review or an odd name must not hide (#2720)."""
 import hashlib
 import json
+import os
 
 import pytest
 
 import canon
 import review_loop_answers as answers
+import review_loop_flow as flow
 import review_loop_looks as looks
 import review_loop_record as rl
-from review_loop_fakes import World, entry, finding, listed, look, settled
+from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
-from test_review_loop import next_session, ruling, with_finding
+from test_review_loop import SEARCHED, next_session, ruling, with_finding
 from test_review_loop_inputs import git, in_repo
 from test_review_loop_record import DOC, LINK, data, found, readers, record
 
@@ -51,6 +53,36 @@ def test_only_a_plain_unchanged_remark_clears_a_file_on_the_second_try(entry_, l
     # axis: a remark that names unchanged parts and more; read as if nothing changed were left
     got = answers.unread({"notRead": [entry_], "tests": None}, ["users.py"], touched={"users.py": [3]}, final=True)
     assert got["files"] == (["users.py"] if left else [])
+
+
+def test_a_result_that_cannot_be_written_leaves_no_earlier_pass(tmp_path, monkeypatch):
+    # axis: an unwritten result; the pass of an earlier review left standing for this one
+    path = str(tmp_path / "result.json")
+    flow.write_result_file(path, "exit_clean", 1, "reviewed")
+
+    def full(*args):
+        raise OSError("no space")
+
+    monkeypatch.setattr(flow.review_result, "write_result", full)
+    flow.write_result_file(path, "halt", 0, "the review has not ended")
+    assert not os.path.exists(path)
+
+
+def test_a_result_with_a_long_name_is_written(tmp_path):
+    # axis: the staging file's name; longer than the file system takes for a name that itself fits
+    path = str(tmp_path / ("r" * 250 + ".json"))
+    flow.write_result_file(path, "halt", 0, "the review has not ended")
+    assert result_of(path)["reason"] == "the review has not ended"
+
+
+def test_the_result_names_the_file_nobody_read(tmp_path):
+    # axis: the result's reason; a stop that does not say what was left
+    path = str(tmp_path / "result.json")
+    world = World(tmp_path / "w")
+    for job in ("look-A-1", "look-A-1-again"):
+        world.engine.answers[job] = look(notRead=["users.py"])
+    world.run("--result-file", path)
+    assert "unread:users.py" in result_of(path)["reason"]
 
 
 def test_a_refused_start_after_a_new_commit_leaves_no_pass(tmp_path):
@@ -192,3 +224,15 @@ def test_an_earlier_ruling_that_does_not_cover_a_merged_finding_settles_nothing(
 
     world.engine.answers["check-1"] = one
     assert world.run()["action"] == "fix"
+
+
+def test_a_search_hit_on_an_unchanged_line_of_an_oddly_named_file_is_never_given_to_the_builder(tmp_path):
+    # axis: a whole review; an old problem in a changed file put in the builder's list, or a new one left out of it
+    name = "caf\u00e9 notes.md"
+    world = with_finding(tmp_path, base={name: "one\ntwo\nthree\n"}, change={name: "one\n++ two\nthree\nfour\n"})
+    world.engine.answers["check-1"] = kept(**SEARCHED)
+    world.engine.answers["search-1-1"] = {"hits": [{"file": name, "line": n, "what": "same"} for n in (3, 4)]}
+    out = world.run()
+    assert [p["id"] for p in listed(out["prompt"], "The problems:\n")] == ["LA1-1", "S1-1"]
+    assert world.fix(out)["ending"] == "reviewed"
+    assert [(h["file"], h["line"]) for x in world.record()["outsideThisPR"] for h in x["hits"]] == [(name, 3)]
