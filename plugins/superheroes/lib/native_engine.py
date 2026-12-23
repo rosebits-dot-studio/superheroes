@@ -385,9 +385,9 @@ def _cmd_open(args):
         opened_at = int(_now())
         enroll = "python3 -B %s enroll --run-dir %s" % (
             shlex.quote(os.path.join(_LIB_DIR, "native_engine.py")), shlex.quote(run_dir))
-        preamble, launch_prompt = (
-            text.replace("{ENROLL_COMMAND}", enroll).replace("{RESULT_PATH}", os.path.join(run_dir, _RESULT_NAME))
-            for text in (NATIVE_PREAMBLE, LAUNCH_PROMPT))
+        fill = {"ENROLL_COMMAND": enroll, "RESULT_PATH": os.path.join(run_dir, _RESULT_NAME), "PROMPT_PATH": prompt_path}
+        preamble, launch_prompt = (  # one pass, so a run folder that holds a placeholder's own text is never rewritten
+            re.sub(r"\{(%s)\}" % "|".join(fill), lambda m: fill[m.group(1)], text) for text in (NATIVE_PREAMBLE, LAUNCH_PROMPT))
         try:
             with open(prompt_path, "wb") as fh:
                 fh.write(preamble.encode("utf-8") + order)
@@ -426,7 +426,7 @@ def _cmd_open(args):
         "ok": True, "terminal": False, "runDir": run_dir, "deadlineAt": record["deadlineAt"],
         "agent": {"subagent_type": _SUBAGENT_TYPE, "model": token, "isolation": "worktree",
                   "run_in_background": True, "promptPath": prompt_path,
-                  "launchPrompt": launch_prompt.replace("{PROMPT_PATH}", prompt_path)},
+                  "launchPrompt": launch_prompt},
     }
 
 

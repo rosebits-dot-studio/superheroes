@@ -67,6 +67,7 @@ _PLUGIN_ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
 _HOME = "rubric/review-discipline.md"
 # The label's stem, so an indented or reworded second label is still found.
 _BOUNDARY_LABEL = "**The boundary"
+_BOUNDARY_ACTS = {"Workhorse": ("merg", "releas"), "Showrunner": ("build",)}
 _BUILDER_HARD_LINE = (
     "**Never merge, release, bump a version, force-push, or push to `main`.**"
 )
@@ -483,9 +484,13 @@ def _check_boundary_lines(read_text=None):
     labelled = [line for line in read_text(rel).splitlines() if line.lstrip().startswith(_BOUNDARY_LABEL)]
     if len(labelled) != 1:
         raise AssertionError(f"{rel}: expected one {_BOUNDARY_LABEL!r} line, found {len(labelled)}")
-    for role in ("Workhorse", "Showrunner"):
-        if not re.search(rf"\b{role} never\b", labelled[0]):
+    # axis: each role's own acts are the ones its "never" governs, with no way round — see bite-proof record wo_2717_slim_builder
+    for role, acts in _BOUNDARY_ACTS.items():
+        limit = re.search(rf"\b{role} never ((?:{'|'.join(acts)})[^.;]*)", labelled[0])
+        if not limit or not all(re.search(rf"\b{act}", limit.group(1)) for act in acts):
             raise AssertionError(f"{rel}: the boundary line no longer limits {role}: {labelled[0]!r}")
+        if role == "Workhorse" and re.search(r"\b(except|unless|without|only|but)\b", limit.group(1)):
+            raise AssertionError(f"{rel}: the boundary line gives {role} a way round: {labelled[0]!r}")
     # axis: micro is the exception to "never builds", and no other lane is one — see bite-proof record wo_2717_slim_builder
     if not re.search(r"\bnever builds\b[^.;]*\bexcept\b[^.;]*\*\*micro\*\*", labelled[0]):
         raise AssertionError(f"{rel}: the boundary line no longer excepts the micro lane: {labelled[0]!r}")
@@ -549,6 +554,24 @@ def test_negative_second_conflicting_boundary_line_raises():
             return text
 
         with pytest.raises(AssertionError, match="found 2"):
+            _check_boundary_lines(read_text)
+
+
+def test_negative_boundary_line_that_limits_the_wrong_act_raises():
+    # axis: a "never" beside each role's name is not enough; it must govern what that role may not do
+    for line in (
+        "Workhorse never writes a spec, and merges and releases; Showrunner never builds, except the **micro** lane.",
+        "Workhorse never merges unless CI is green, or releases; Showrunner never builds, except the **micro** lane.",
+        "Workhorse never builds; Showrunner never merges or releases, and never builds, except the **micro** lane.",
+        "Workhorse never merges or releases; Showrunner never idles, and never builds, except the **micro** lane.",
+    ):
+        def read_text(rel, line=line):
+            text = _read_plugin(rel)
+            if rel == "skills/showrunner/SKILL.md":
+                return re.sub(r"(?m)^\*\*The boundary.*$", lambda m: "**The boundary:** " + line, text)
+            return text
+
+        with pytest.raises(AssertionError, match="no longer limits|a way round"):
             _check_boundary_lines(read_text)
 
 

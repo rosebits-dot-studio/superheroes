@@ -160,6 +160,24 @@ def _proceeds(result, calls):
     assert len(calls) == 1
 
 
+def test_every_earlier_session_the_launcher_counts_needs_its_own_read(tmp_path):
+    # axis: the plan-check recovery's file holds one read per earlier session; the one just archived is not enough
+    repo = _cloud_repo(tmp_path)
+    reads = []
+    for n in ("a", "b"):
+        lane = {"launch_id": "lane-%s" % n, "session_id": "session_01FixtureLane000000000%s" % n,
+                "title": "issue-656-fixturelane00000%s" % n}
+        _seed_lane(repo, outcome="park", **lane)
+        _assess(repo, lane["launch_id"], evidence="session-archived")
+        with open(_fixture("get_session_archived_recorded.json"), encoding="utf-8") as fh:
+            row = json.load(fh)
+        row["ccr"].update(id=lane["session_id"], title=lane["title"])
+        reads.append(row)
+    result, calls = _adopt(repo, tmp_path, _write_listing(tmp_path, reads[1:]))
+    assert result["reason"] == TOKEN_UNREAD and calls == [], result
+    _proceeds(*_adopt(repo, tmp_path, _write_listing(tmp_path, reads)))
+
+
 # --- a live original builder refuses ------------------------------------------------------
 
 

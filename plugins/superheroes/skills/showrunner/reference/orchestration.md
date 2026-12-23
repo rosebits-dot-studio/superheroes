@@ -416,9 +416,10 @@ The wave watch shows it as an ordinary park. The `cloud_parked.py` verbs read a 
 4. Then run `cloud_recover.py successor`, with `--never-pushed <what you checked>` when no head was
    pushed. Check that its `adoptsBranch` and `adoptsHead` are the ones the park named, both absent when
    nothing was pushed, and write in the issue's STATE line that the plan check is still owed. Then launch
-   its premise with `launcher.py launch --place cloud --cloud-sessions-file <file>`, the file holding
-   the cloud helper's `get_session` read of the session step 3 archived (§ Adoption mechanics, step 4).
-   The lane's recorded `park` stands.
+   its premise with `launcher.py launch --place cloud --cloud-sessions-file <file>`. When the premise
+   carries `adoptsBranch`, the file is one JSON array of the cloud helper's `get_session` reads, one for
+   every earlier cloud session on the issue, step 3's included (§ Adoption mechanics, step 4); with no
+   head pushed, leave the flag out. The lane's recorded `park` stands.
 
 **Checks after an account's first setup need no `/remote-env` pick.** A renewal or a new check on an
 account with a ready setup record names the record's environment, and `cloud_environment.py compare`

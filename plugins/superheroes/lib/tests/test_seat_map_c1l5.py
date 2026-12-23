@@ -30,6 +30,7 @@ import core_md as CM
 import lane_call as LC
 import model_registry as MR
 import receipt_disclosures as RD
+from test_slim_builder_routes_2717 import compose_argv, passed
 
 THREE_VENDORS = ["claude", "codex", "cursor"]
 SPECIALISTS = ("security-reviewer", "premortem-reviewer")
@@ -305,9 +306,8 @@ def test_an_unused_implementation_engine_can_review_code_the_session_typed(capsy
     assert all(e["source"] != SM.UNFILLED_SOURCE for e in receipt["seats"].values())
     assert _filled_families(receipt) == {"openai"}
     # the recipe reads AUTHOR_ENGINE and falls back to the configured engine, the safe reading
-    setup = os.path.join(os.path.dirname(SM.__file__), "..", "skills", "review-code", "reference", "setup.md")
-    with open(setup, encoding="utf-8") as fh:
-        assert '--implementation-engine "${AUTHOR_ENGINE:-$IMPL_ENGINE}"' in fh.read()
+    for env, engine in (({"AUTHOR_ENGINE": "claude"}, "claude"), ({}, "codex")):
+        assert passed(compose_argv(IMPL_ENGINE="codex", **env), "--implementation-engine") == [engine]
     # a helper that did write code still never reviews it
     named = _compose(capsys, *live, "--implementation-engine", "claude", "--maker-family", "openai")
     assert _filled_families(named) == set()

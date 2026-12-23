@@ -6,6 +6,7 @@ import os
 import re
 import shlex
 import subprocess
+import tempfile
 from unittest import mock
 
 import pytest
@@ -48,8 +49,13 @@ def test_a_plan_check_park_has_an_advisor_side():
     recovery = _section(_ORCHESTRATION, _PARKS)
     entry = recovery.split("**A plan-check park", 1)[1].split("**Checks after", 1)[0]
     assert "`%s` § Brief-check dispatch" % _MECHANICS in entry
-    for token in ("`launcher.py launch --place cloud --cloud-sessions-file <file>`", "§ Adoption mechanics", "`park`", "record-confirmation"):
+    for token in ("§ Adoption mechanics", "`park`", "record-confirmation"):
         assert token in entry, token
+    launch = shlex.split(re.search(r"`launcher\.py launch ([^`]+)`", entry).group(1))
+    assert launch[launch.index("--place") + 1] == "cloud" and "--cloud-sessions-file" in launch
+    # the file covers every earlier session the launcher asks about, not only the one just archived
+    reads = [s for s in re.split(r"(?<=\.) ", entry) if "`get_session`" in s and "`adoptsBranch`" in s]
+    assert len(reads) == 1 and re.search(r"\b(every|each|all)\b", reads[0]), reads
 
 
 @pytest.mark.parametrize("rel, heading", [
@@ -63,16 +69,60 @@ def test_a_light_build_is_sent_to_the_move_up_rule_before_a_helper_or_the_full_r
     assert callable(build_lane.declare)
 
 
+def compose_argv(**env):
+    """The arguments the setup page's own compose block hands ``seat_map.py``, read by a stand-in ``python3``."""
+    blocks = [b for b in re.findall(r"(?ms)^```bash\n(.*?)^```", _read(_SETUP)) if "seat_map.py\" compose" in b]
+    assert len(blocks) == 1, len(blocks)
+    stand_ins = ('python3() { printf "%s\\0" "$@" > "$ARGV_OUT"; echo "{}"; }\n'
+                 "git() { echo 0123; }\njq() { cat > /dev/null; }\n")
+    with tempfile.TemporaryDirectory() as folder:
+        out = os.path.join(folder, "argv")
+        subprocess.run(["bash", "-c", stand_ins + blocks[0]], check=True, capture_output=True, text=True,
+                       env={"PATH": os.environ["PATH"], "ARGV_OUT": out, "ROOT_DIR": _PLUGIN, **env})
+        with open(out, encoding="utf-8") as fh:
+            argv = fh.read().split("\0")[:-1]
+    return argv[argv.index("compose") + 1:]
+
+
+def passed(argv, flag):
+    return [argv[i + 1] for i, word in enumerate(argv) if word == flag]
+
+
 def test_a_helpers_family_reaches_the_seat_map():
-    # axis: the variable the dispatch page tells the builder to fill is the one compose is run with — see bite-proof record wo_2717_slim_builder
+    # axis: the families the dispatch page tells the builder to name are the ones compose receives — see bite-proof record wo_2717_slim_builder
     assert "`MAKER_FAMILIES`" in _section(_MECHANICS, "Supervised write dispatch")
-    setup = _read(_SETUP)
-    fill = re.search(r"(?m)^MAKER_ARGS=\(\)\nfor F in .*$", setup).group(0)
-    run = subprocess.run(["bash", "-c", fill + '\nprintf "%s\\n" "${MAKER_ARGS[@]}"'], capture_output=True, text=True,
-                         check=True, env={**os.environ, "MAKER_FAMILIES": "openai cursor"})
-    assert run.stdout.split() == ["--maker-family", "openai", "--maker-family", "cursor"]
-    compose = [line for line in setup.splitlines() if "seat_map.py\" compose" in line]
-    assert compose and all("MAKER_ARGS[@]" in line for line in compose), compose
+    argv = compose_argv(MAKER_FAMILIES="openai cursor")
+    assert passed(argv, "--maker-family") == ["openai", "cursor"]
+    assert passed(compose_argv(), "--maker-family") == []
+
+
+def test_a_session_that_takes_over_a_branch_can_name_who_wrote_it(tmp_path):
+    # axis: the trailer the page puts on a helper's commit is what its read-back command finds, and compose gets it
+    section = _section(_MECHANICS, "Supervised write dispatch")
+    trailer = re.search(r"`([\w-]+): <family>`", section).group(1)
+    read_back = re.search(r"`(git log [^`]*<base>\.\.HEAD)`", section).group(1).replace("<base>", "base")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=tmp_path,
+                       check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    git("tag", "base")
+    git("commit", "-q", "--allow-empty", "-m", "helper work\n\n%s: openai\nCo-Authored-By: a <a@example.invalid>" % trailer)
+    git("commit", "-q", "--allow-empty", "-m", "own work")
+    found = subprocess.run(["bash", "-c", read_back], cwd=tmp_path, check=True, capture_output=True, text=True).stdout
+    assert found.split() == ["openai"]
+    assert passed(compose_argv(MAKER_FAMILIES=found), "--maker-family") == ["openai"]
+
+
+def test_the_builders_own_refusals_have_a_row():
+    # axis: the build session is a row of the provenance section, and the no-refusal line covers every row — see bite-proof record wo_2717_slim_builder
+    bullet = _section(_HANDBACK, "The build record").split("a dispatch provenance section", 1)[1].split(" - **In both lanes**", 1)[0]
+    said = re.split(r"(?<=\.) ", bullet)
+    assert [s for s in said if "build session" in s and re.search(r"\brow\b", s) and re.search(r"\brefus", s)], said
+    empty = [s for s in said if "`Refusals: none`" in s]
+    assert len(empty) == 1 and "dispatch" not in empty[0], empty
 
 
 def test_the_preflight_readout_sends_provenance_to_the_build_record():
@@ -91,7 +141,8 @@ def test_the_handback_page_asks_the_decider_with_a_command_it_accepts():
     with mock.patch.object(R, "_decide_cli", return_value=0) as run:
         assert R.main(argv) == 0
     assert run.call_args.args[0].earlier_record == "x"
-    assert re.search(r"`--last-reviewed` with the decider's\s+`lastReviewed`", page)
+    carried = [s for s in re.split(r"(?<=\.) ", " ".join(page.split())) if "`lastReviewed`" in s]
+    assert [set(re.findall(r"`(--[\w-]+)`", s)) for s in carried] == [{"--last-reviewed"}], carried
     assert "lastReviewed" in R._result()
 
 
@@ -101,7 +152,8 @@ def test_each_decider_answer_has_its_own_route():
     assert set(routes) == {R.READ_FULL, R.READ_CHANGED}
     assert _MOVES_UP in " ".join(routes["full"].split()) and "`review-code`" in routes["full"]
     assert "light-seats" not in routes["full"]
-    assert "`light-seats`" in routes["changed"] and "scratch patch" in routes["changed"]
+    saved = re.search(r"--delta-out <([^>]+)>", _read(_HANDBACK)).group(1)
+    assert "`light-seats`" in routes["changed"] and saved in " ".join(routes["changed"].split())
 
 
 def test_the_plan_check_recipe_seats_the_reviewer_the_family_check_picked():

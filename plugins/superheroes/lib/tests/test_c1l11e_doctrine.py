@@ -9,6 +9,8 @@ import os
 import re
 import sys
 
+import pytest
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _LIB = os.path.dirname(_HERE)
 _PLUGIN = os.path.dirname(_LIB)
@@ -76,7 +78,35 @@ def _assert_mid_review_catch_up_is_refused(section):
     """The one sentence about an open review loop forbids; a match on its topic alone also takes the opposite rule."""
     about = [s for s in re.split(r"(?<=[.:]) ", section) if "review loop is open" in s]
     assert len(about) == 1, about
-    assert re.search(r"\bis (not|never) brought current\b[^.:]*\bmerge or rebase\b", about[0]), about[0]
+    rule = about[0]
+    assert re.search(r"\bbrought current\b", rule), rule
+    # every mention of the act is refused, and nothing in the sentence lets one method through
+    assert not re.search(r"(?<!\bnot )(?<!\bnever )(?<!\bnot be )(?<!\bnever be )\bbrought current\b", rule), rule
+    assert not re.search(r"\b(but|except|unless|only)\b", rule), rule
+    assert bool(re.search(r"\bmerge", rule)) == bool(re.search(r"\brebas", rule)), rule
+
+
+@pytest.mark.parametrize("rule", [
+    "A layer is never brought current, by merge or rebase, while its review loop is open.",
+    "A layer must not be brought current by rebase or merge while its review loop is open.",
+    "While its review loop is open, a layer must never be brought current.",
+])
+def test_the_mid_review_guard_takes_any_wording_of_the_ban(rule):
+    # axis: the guard reads which act is banned, not one phrasing of the ban
+    _assert_mid_review_catch_up_is_refused(rule)
+
+
+@pytest.mark.parametrize("rule", [
+    "A layer is brought current by merge, but not by rebase, while its review loop is open.",
+    "A layer is not brought current by rebase, but is by merge, while its review loop is open.",
+    "A layer is not brought current by rebase while its review loop is open.",
+    "A layer is brought current by merge while its review loop is open, and never rebased.",
+    "A layer is not brought current, by merge or rebase, while its review loop is open unless the base moved.",
+])
+def test_the_mid_review_guard_refuses_any_wording_that_lets_a_method_through(rule):
+    # axis: a negation on another act, one method left out, or an exception all permit a mid-review catch-up — see bite-proof record wo_2717_slim_builder
+    with pytest.raises(AssertionError):
+        _assert_mid_review_catch_up_is_refused(rule)
 
 
 def test_native_stacks_keeps_never_bring_current_mid_review():

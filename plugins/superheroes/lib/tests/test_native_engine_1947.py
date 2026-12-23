@@ -28,6 +28,7 @@ import ast
 import calendar
 import json
 import os
+import shlex
 import subprocess
 import time
 
@@ -500,6 +501,22 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
     assert prompt.endswith("# Order\nChange a.txt.\n")
     assert os.path.join(run, "result.json") in prompt
     assert prompt.index("enroll --run-dir") < prompt.index("# Order")
+
+
+def test_a_run_folder_named_like_a_placeholder_reaches_the_helper_unchanged(tmp_path, monkeypatch, capsys):
+    # axis: each placeholder is filled once, so the paths the helper is given are the run's own whatever they spell
+    r = _make_repo(tmp_path)
+    r.run = str(tmp_path / "run{PROMPT_PATH}{RESULT_PATH}")
+    _routed(monkeypatch)
+    code, out = _open(capsys, r)
+    assert code == 0, out
+    run = os.path.realpath(r.run)
+    command, result = out["agent"]["launchPrompt"].split("must be exactly: ", 1)[1].split("\n", 1)
+    assert shlex.split(command)[-1] == run
+    assert result.endswith(" " + os.path.join(run, "result.json"))
+    assert " %s. " % os.path.join(run, "agent-prompt.md") in out["agent"]["launchPrompt"]
+    with open(os.path.join(run, "agent-prompt.md"), encoding="utf-8") as fh:
+        assert command in fh.read()
 
 
 # --- E4 enroll -----------------------------------------------------------------------------

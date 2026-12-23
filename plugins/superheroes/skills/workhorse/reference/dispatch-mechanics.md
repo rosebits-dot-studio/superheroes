@@ -733,7 +733,9 @@ foreign contract's rules at brief time would have cost minutes.
 needs a helper moves up first (`rubric/review-discipline.md` § A build that moves up a lane). **Before
 `review-code` starts, name who wrote the code.** Put the model family of every helper or engine that
 wrote or fixed any of it in `MAKER_FAMILIES`, or a helper's own family can be seated to review its work
-(`skills/review-code/reference/setup.md` § Compose the panel seat map).
+(`skills/review-code/reference/setup.md` § Compose the panel seat map). A commit that carries a helper's
+code ends with a `Maker-Family: <family>` trailer, so a session that takes over the branch can fill it with
+`git log --format='%(trailers:key=Maker-Family,valueonly)' <base>..HEAD`.
 
 To pick a route for a helper, run `native_engine.py route` first and follow what it names. A plain
 `superheroes:implementer` subagent started outside a native run is allowed. It has no fence, no
