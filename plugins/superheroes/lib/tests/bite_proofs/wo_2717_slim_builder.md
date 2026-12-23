@@ -1,8 +1,8 @@
 # #2717 bite-proof — the tests re-pointed for the slim builder charter
 
-**Provenance:** implementer-typed (claude engine), except elements 6, 8, 9 and 10 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. Elements 8, 9 and 10 change three separate files, none read by another's node, and their three edits were in place together. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
+**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 15 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
-**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags.
+**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader.
 
 **Every run below** is `scripts/pinned-python -B -X pycache_prefix=/tmp/t-pyc -m pytest <node> -q`, one node per run. Each neutralization was one targeted edit with the edit tool, undone by its inverse edit (no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. Long red captures are cut to the failing assertion and the summary, and each cut is marked. Nothing needed redaction.
 
@@ -181,23 +181,23 @@ FAILED plugins/superheroes/lib/tests/test_ssot_drift.py::test_omission_floor_mat
 
 - **guarded element:** `plugins/superheroes/lib/command_refusals.py`, `helper_rules`; **axis:** the printed set holds every rule a runner adds to a prompt.
 - **node:** `plugins/superheroes/lib/tests/test_command_refusals.py::test_a_plain_helpers_brief_takes_its_rules_from_the_printed_set`
-- **neutralization:** `[ORDER_TEXT, FILE_WRITE_RULE,` → `[FILE_WRITE_RULE,`.
+- **neutralization:** `(ORDER_TEXT,) + HELPER_LIMITS` → `HELPER_LIMITS`.
 
 **raw red** (exit 1; the traceback is cut to the assertion):
 ```
 F                                                                        [100%]
 >           assert rule in out
-E           assert "A refused or denied command is a stop. Report it in your result's refusals list and do not retry it in another form: ...
+E           assert "A refused or denied command is a stop. Report it in your result's refusals list and do not retry it in another form: ...m you re-issued after a form-only refusal, else null), and n
 FAILED plugins/superheroes/lib/tests/test_command_refusals.py::test_a_plain_helpers_brief_takes_its_rules_from_the_printed_set
-1 failed in 16.12s
+1 failed in 1.37s
 ```
 
-- **restore:** `[ORDER_TEXT, FILE_WRITE_RULE,` is back.
+- **restore:** `(ORDER_TEXT,) + HELPER_LIMITS` is back.
 
 **raw green:**
 ```
 .                                                                        [100%]
-1 passed in 0.98s
+1 passed in 1.29s
 ```
 
 ## 9 — the author read from the session's own engine
@@ -244,4 +244,125 @@ FAILED plugins/superheroes/lib/tests/test_light_lane_test_seat_2700.py::test_a_b
 ```
 .                                                                        [100%]
 1 passed in 0.28s
+```
+
+## 11 — a missing template masks nothing
+
+- **guarded element:** `plugins/superheroes/lib/order_lint.py`, the `OSError` half of `_template_body`'s handler; **axis:** an absent template grades the order whole, with no traceback.
+- **node:** `plugins/superheroes/lib/tests/test_order_lint_template.py::test_missing_template_masks_nothing`
+- **neutralization:** `except (OSError, UnicodeDecodeError):` → `except UnicodeDecodeError:`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       _assert_graded_whole(consumer_repo)
+>           with open(_TEMPLATE_PATH, encoding="utf-8", errors="strict") as fh:
+E           FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/test_missing_template_masks_no0/controlled-implementer.md'
+FAILED plugins/superheroes/lib/tests/test_order_lint_template.py::test_missing_template_masks_nothing
+1 failed in 0.25s
+```
+
+- **restore:** `except (OSError, UnicodeDecodeError):` is back.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.19s
+```
+
+## 12 — a runner's own helper rule
+
+- **guarded element:** `plugins/superheroes/lib/native_engine.py`, the helper limits in `NATIVE_PREAMBLE`; **axis:** a rule added to one runner beside the shared set is caught. The `engine_dispatch.py` case has no red of its own.
+- **node:** `plugins/superheroes/lib/tests/test_command_refusals.py::test_a_runner_takes_its_helper_limits_from_the_shared_set[native_engine.py]`
+- **neutralization:** `command_refusals.HELPER_LIMITS` → `command_refusals.HELPER_LIMITS + (command_refusals.FILE_WRITE_RULE,)`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert named <= allowed, named
+E       AssertionError: {'FILE_WRITE_RULE'}
+E       assert {'FILE_WRITE_RULE'} <= set()
+E         
+E         Extra items in the left set:
+E         'FILE_WRITE_RULE'
+FAILED plugins/superheroes/lib/tests/test_command_refusals.py::test_a_runner_takes_its_helper_limits_from_the_shared_set[native_engine.py]
+1 failed in 92.91s (0:01:32)
+```
+
+- **restore:** the added tuple is gone.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 1.85s
+```
+
+## 13 — a second showrunner boundary line
+
+- **guarded element:** `_check_boundary_lines`, the label count; **axis:** a second labelled line is refused, indented or not.
+- **node:** `plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_negative_second_conflicting_boundary_line_raises`
+- **neutralization:** `if len(labelled) != 1:` → `if len(labelled) < 1:`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>           with pytest.raises(AssertionError, match="found 2"):
+E           Failed: DID NOT RAISE AssertionError
+FAILED plugins/superheroes/lib/tests/test_charter_boundary_sync.py::test_negative_second_conflicting_boundary_line_raises
+1 failed in 0.34s
+```
+
+- **restore:** `if len(labelled) != 1:` is back.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.25s
+```
+
+## 14 — a plan-check park has a way back
+
+- **guarded element:** `plugins/superheroes/skills/showrunner/reference/orchestration.md` § Lapsed-pass parks and the send-back; **axis:** the advisor's side names the relaunch. The other tokens in the test have no red of their own.
+- **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_plan_check_park_has_an_advisor_side`
+- **neutralization:** step 3's launch command → `the launcher`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>           assert token in entry, token
+E           AssertionError: `launcher.py launch --place cloud`
+E           assert '`launcher.py launch --place cloud`' in ' sits on the issue only.** A cloud build whose reviewer pass fails at the plan check parks before it has a PR (`skill..., adopt that branch 
+FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_a_plan_check_park_has_an_advisor_side
+1 failed in 0.45s
+```
+
+- **restore:** the launch command is back.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.38s
+```
+
+## 15 — the decide command reads CI
+
+- **guarded element:** `plugins/superheroes/lib/returning_review.py`, `_decide_cli`; **axis:** the command line passes the CI reader the review loop uses.
+- **node:** `plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_decide_command_reads_ci_as_the_review_loop_does`
+- **neutralization:** removed `ci_state=production_ci_state(repo_root)`.
+
+**raw red** (exit 1; the traceback is cut to the assertion):
+```
+F                                                                        [100%]
+>       assert seen["ci_state"] == ("reader", str(tmp_path))
+E       KeyError: 'ci_state'
+FAILED plugins/superheroes/lib/tests/test_slim_builder_routes_2717.py::test_the_decide_command_reads_ci_as_the_review_loop_does
+1 failed in 0.47s
+```
+
+- **restore:** the argument is back.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 0.40s
 ```
