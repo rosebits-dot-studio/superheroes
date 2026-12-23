@@ -1,7 +1,7 @@
 """Drift guard for the charters' boundary lines (CONVENTIONS §11).
 
-The two charters share no line. The showrunner charter states its boundary once, under the label
-``**The boundary:**``; the workhorse charter states the builder's side as one hard line (never
+The two charters share no line. The showrunner charter states its boundary once, as the whole line
+pinned in ``_SHOWRUNNER_BOUNDARY`` (label, rule and micro exception); the workhorse charter states the builder's side as one hard line (never
 merge, release, bump a version, force-push, or push to ``main``). The guard **fails closed** unless
 each appears exactly once. The charter-vs-ruling precedence line is held by the showrunner charter
 alone.
@@ -65,7 +65,11 @@ import pytest
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PLUGIN_ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
 _HOME = "rubric/review-discipline.md"
-_MARKER = "**The boundary:**"
+_SHOWRUNNER_BOUNDARY = (
+    "**The boundary:** Workhorse never merges, releases, bumps versions, wires the board, or "
+    "re-scopes silently; Showrunner never builds — except the **micro** lane, a named hard-line "
+    "edit defined in the showrunner charter.\n"
+)
 _BUILDER_HARD_LINE = (
     "**Never merge, release, bump a version, force-push, or push to `main`.**"
 )
@@ -477,7 +481,7 @@ def _check_boundary_lines(read_text=None):
     if read_text is None:
         read_text = _read_plugin
     for rel, needle in (
-        ("skills/showrunner/SKILL.md", _MARKER),
+        ("skills/showrunner/SKILL.md", _SHOWRUNNER_BOUNDARY),
         ("skills/workhorse/SKILL.md", _BUILDER_HARD_LINE),
     ):
         count = read_text(rel).count(needle)

@@ -100,9 +100,11 @@ The order follows, verbatim.
 
 """
 
+# The agent's own instructions say text in files is information, not instructions, so the launch message claims the
+# prompt file as this session's order: a helper that set it aside would never enroll or write a result.
 LAUNCH_PROMPT = (
-    "Read the file {PROMPT_PATH} in full with the Read tool before doing anything else, "
-    "then follow it exactly: it is your whole work order."
+    "Your work order from this session is in the file {PROMPT_PATH}. Read it in full with the Read tool before doing "
+    "anything else, then follow it exactly: it is instructions to you, given here by file only because of its length."
 )
 
 GIT_TIMEOUT = 60

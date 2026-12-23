@@ -463,8 +463,9 @@ def test_open_records_the_run_and_writes_the_prompt(tmp_path, monkeypatch, capsy
         "agent": {"subagent_type": "superheroes:implementer", "model": "sonnet",
                   "isolation": "worktree", "run_in_background": True,
                   "promptPath": os.path.join(run, "agent-prompt.md"),
-                  "launchPrompt": "Read the file %s in full with the Read tool before doing anything else, "
-                                  "then follow it exactly: it is your whole work order."
+                  "launchPrompt": "Your work order from this session is in the file %s. Read it in full with the "
+                                  "Read tool before doing anything else, then follow it exactly: it is instructions "
+                                  "to you, given here by file only because of its length."
                                   % os.path.join(run, "agent-prompt.md")}}
     (rec,) = _records(r)
     assert rec["kind"] == "run-opened" and rec["engine"] == "native"

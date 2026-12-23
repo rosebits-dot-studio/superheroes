@@ -523,6 +523,18 @@ def test_stop_and_delete_rule_has_one_home(sentence):
     assert sorted(copies) == allowed, "sentence %r" % sentence
 
 
+def test_a_plain_helpers_brief_takes_its_rules_from_the_printed_set(capsys):
+    # A helper launched outside a runner gets no preamble, so its brief carries this command's output.
+    assert CR.main(["command_refusals.py", "helper-rules"]) == 0
+    out = capsys.readouterr().out
+    # axis: the printed set holds the refusals entry shape and every rule a runner adds — see bite-proof record wo_2717_slim_builder
+    for rule in (CR.ORDER_TEXT, CR.FILE_WRITE_RULE, CR.DELETE_RULE, CR.STOP_AND_DELETE_RULE, CR.PLAIN_COMMAND_RULE):
+        assert rule in out
+    assert CR.main(["command_refusals.py"]) == 2
+    with open(os.path.join(_PLUGIN_ROOT, "skills", "workhorse", "reference", "dispatch-mechanics.md"), encoding="utf-8") as fh:
+        assert "lib/command_refusals.py helper-rules` in its brief" in " ".join(fh.read().split())
+
+
 def test_every_delete_rule_carrier_carries_the_stop_and_delete_rule():
     # The invariant census: whatever carries or cites the delete rule also carries or cites the
     # stop-and-delete rule. TRANSITION.md and CHANGELOG.md are history and are skipped, and so is the

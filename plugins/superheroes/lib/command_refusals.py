@@ -27,6 +27,8 @@ STOP_RULE = (
     "command that carries a delete is never only about its form."
 )
 
+import sys
+
 PLAIN_COMMAND_RULE = (
     "Write every shell command in plain form, so that no command waits on an approval nobody is "
     "there to give: a chained, looping or variable-dependent command cannot be pre-approved, and "
@@ -148,6 +150,12 @@ STOP_AND_DELETE_RULE = (
 )
 
 
+def helper_rules():
+    """The rules a runner adds to a helper's prompt, for a brief to a helper no runner launches."""
+    # axis: a helper launched outside a runner still gets the refusals entry shape and the stop and delete limits
+    return "\n\n".join([ORDER_TEXT, FILE_WRITE_RULE, DELETE_RULE, STOP_AND_DELETE_RULE, PLAIN_COMMAND_RULE])
+
+
 def _blank(value):
     return not isinstance(value, str) or not value.strip()
 
@@ -182,3 +190,16 @@ def refusals_fault(value):
         return None
     except Exception as exc:  # noqa: BLE001 — a validator must never raise
         return "refusals-check-error:%s" % type(exc).__name__
+
+
+def main(argv):
+    """`helper-rules` prints `helper_rules()`; anything else is a usage error."""
+    if argv[1:] != ["helper-rules"]:
+        sys.stderr.write("usage: command_refusals.py helper-rules\n")
+        return 2
+    print(helper_rules())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
