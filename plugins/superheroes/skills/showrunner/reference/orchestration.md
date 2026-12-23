@@ -420,8 +420,10 @@ The wave watch shows it as an ordinary park. The `cloud_parked.py` verbs read a 
    carries `adoptsBranch`, the file is one JSON array of the cloud helper's `get_session` reads, one for
    each earlier cloud session on the issue that the launcher still checks, step 3's included (§ Adoption
    mechanics, "Send a NOT-READY back", says which lanes need no read). When one of those sessions is
-   gone and `get_session` cannot return it, pass one complete session listing in place of the array,
-   under that section's conditions. With no head pushed, leave the flag out. The lane's recorded `park`
+   gone and `get_session` cannot return it, only one complete session listing that you read yourself can
+   show that, in place of the array: a page the helper posts never does (§ Acting on the builders'
+   account), and the page must meet that section's checks. With no such listing the lane stays
+   unproven, so don't launch. With no head pushed, leave the flag out. The lane's recorded `park`
    stands.
 
 **Checks after an account's first setup need no `/remote-env` pick.** A renewal or a new check on an
@@ -679,12 +681,13 @@ Follow the doctrine rather than reconstructing a takeover from memory, which is 
   when it is one page read with no cursor and a limit that holds every session (`has_more: false`),
   its rows run newest-created first, and it holds a row of that lane's own cloud environment
   (`environment_id`) created at least 600 seconds after that lane started (the allowance covers
-  clock skew between the two machines). When the rows carry no `environment_id`, the page proves
+  clock skew between the two machines). It never shows a lane gone when the ledger holds no confirmed
+  `cloudSessionId` for it. When the rows carry no `environment_id`, the page proves
   nothing: read each lane with `get_session`.
   The check counts a lane only when it could still write the adopted branch: a lane bound to the
   adopted branch by its premise (it names the same branch, or the same pull request number), and
-  any other lane unless it handed back before the branch's first pull request opened with no fix
-  order since (no `vet not-ready` after the handback, and no fix order to its session).
+  any other lane unless it handed back at least 600 seconds before the branch's first pull request
+  opened with no fix order since (no `vet not-ready` after the handback, and no fix order to its session).
   A handed-back lane had opened its own pull request before its handback, so a pull request on the
   adopted branch opened before then would itself be the branch's first; the lane's pull request was
   on another branch, and with no fix order since it writes only that branch. A lane bound to the
