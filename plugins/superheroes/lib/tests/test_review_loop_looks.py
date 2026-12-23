@@ -190,6 +190,8 @@ def test_a_file_moved_out_of_a_risk_area_gives_two_looks(tmp_path, edit):
     repo, base, head = moved(tmp_path, "src/payments/charge.py", "src/charge.py", edit)
     change = P.change(repo.root, base, head)
     assert (change["files"], change["movedFrom"]) == (["src/charge.py"], ["src/payments/charge.py"])
+    # axis: a file whose text did not change has no touched line
+    assert change["touched"] == {"src/charge.py": [21] if edit else []}
     got = P.look_plan(change, stored(PAYMENTS), "no")
     assert (got["looks"], got["why"], got["areas"]) == (2, ["risk-area"], ["Payments"])
     assert got["groups"] == [["src/charge.py"]]

@@ -6,8 +6,8 @@ dropped with a file and line that proves it wrong, or still open.
 """
 import re
 
-# A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
-FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:\d+(?:-\d+)?")
+# A path-like token with a letter in it, a colon and a line number from 1; never a clock time or a URL port.
+FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:0*[1-9]\d*(?:-\d+)?")
 
 ENDED_NOT_REVIEWED = "not reviewed"
 WAITING = "waiting for the owner"
@@ -185,8 +185,8 @@ def check_fixes(problems, payload, turn):
             "unasked": list(payload["unasked"])}
 
 
-def take_hits(problem, payload, changed_files, number):
-    """The search's hits: raised findings inside the change, the places of those outside it."""
+def take_hits(problem, payload, touched, number):
+    """The search's hits: raised findings on lines the change `touched`, the places of all others."""
     seen = {"%s:%s" % (problem["file"], problem["line"]), *problem.get("places", ())}
     raised, outside = [], []
     for hit in payload["hits"]:
@@ -194,7 +194,9 @@ def take_hits(problem, payload, changed_files, number):
         if spot in seen:
             continue
         seen.add(spot)
-        if hit["file"] not in changed_files:
+        lines = touched.get(hit["file"], ())
+        # axis: a hit on an unchanged line of a changed file is outside the change
+        if lines is not None and hit["line"] not in lines:
             outside.append({"file": hit["file"], "line": hit["line"]})
             continue
         raised.append({

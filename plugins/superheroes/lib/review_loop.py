@@ -83,18 +83,19 @@ def _open(args, session):
     result = args.result_file and os.path.abspath(args.result_file)
     if result and not flow.is_result_file(result):
         return _refused("result-file-not-ours", "%s holds something that is not a review result." % result), {}
-    why, state = None, {}
+    why, state, out = None, None, None
+    try:
+        state = rls.load(session)
+    except rls.Damaged as exc:
+        why = str(exc)
     if not args.maker:
         out = _refused("makers-unknown", "Name the model family of every maker with --maker.")
-    else:
-        try:
-            state, out = rls.load(session), None
-        except rls.Damaged as exc:
-            state, out, why = None, None, str(exc)
-        if state is not None:
-            out = _refused("already-started", "This folder holds a review already; go on with `next`.")
+    elif state is not None:
+        out = _refused("already-started", "This folder holds a review already; go on with `next`.")
     if out:
-        flow.write_result_file(result, "halt", 0, out["detail"])
+        # axis: a refused start leaves the result of the review that ended in this folder as it is
+        if not (state and state["step"] == "done" and state["args"]["resultFile"] == result):
+            flow.write_result_file(result, "halt", 0, out["detail"])
         return out, state or {}
     saved = dict(zip(_SAVED, (os.path.abspath(args.repo_root), args.maker, args.pr, args.replay, args.focus,
                               args.no_sweep, args.proof and os.path.abspath(args.proof), args.lane, result)))

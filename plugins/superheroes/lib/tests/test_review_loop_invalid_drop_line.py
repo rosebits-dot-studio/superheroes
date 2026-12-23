@@ -1,0 +1,18 @@
+import review_loop_answers as answers
+from test_review_loop_answers import _drop, _raised
+
+
+def test_drop_requires_a_positive_line_number():
+    # axis: citing line zero leaves a raised finding for the findings check to answer again
+    raised = _raised(1)
+    invalid = answers.check_findings(raised, {
+        "findings": [], "dropped": [_drop("The existing guard is at users.py:0")],
+    })
+    assert invalid["dropped"] == []
+    assert invalid["ask"] == ["L1-1"]
+
+    valid = answers.check_findings(raised, {
+        "findings": [], "dropped": [_drop("The existing guard is at users.py:1")],
+    })
+    assert [row["id"] for row in valid["dropped"]] == ["L1-1"]
+    assert valid["ask"] == []

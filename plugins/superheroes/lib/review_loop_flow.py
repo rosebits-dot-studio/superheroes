@@ -454,7 +454,7 @@ def _search(r):
             else:
                 _lines(s, "unread", ["%s did not run: %s" % (key, got[key]["why"])])
         kind = problem.get("kind") or problem["title"]
-        out = answers.take_hits(dict(problem, kind=kind), {"hits": hits}, set(s["now"]["files"]), i)
+        out = answers.take_hits(dict(problem, kind=kind), {"hits": hits}, s["now"]["touched"], i)
         for finding in out["raised"]:
             _keep(s, finding, became="raised")
         if out["outside"]:

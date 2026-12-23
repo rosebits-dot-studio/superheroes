@@ -17,6 +17,7 @@ if _LIB_DIR not in sys.path:
 
 import core_md  # noqa: E402
 import countable_lines  # noqa: E402
+import diff_scope  # noqa: E402
 import engine_pref  # noqa: E402
 import head_coverage  # noqa: E402
 import lane_call  # noqa: E402
@@ -46,7 +47,8 @@ class PlanError(Exception):
 
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
-    copies, the counted lines, the test files and the old paths of renamed files.
+    copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines
+    (none when no text changed, as in a binary file; None when they cannot be told, so all of it counts).
     Raises ``PlanError("diff-unreadable")``."""
     code, text = returning_review.production_git(repo_root)(["diff", *returning_review._DIFF_ARGS, base, head])
     if code != 0:
@@ -59,10 +61,12 @@ def change(repo_root, base, head, proof=None):
     copied = {entry["file"] for entry in proven}
     files = [f for f in by_file if f not in copied]
     counted = countable_lines.count(text, repo_root, proven, head=head)
+    lines = diff_scope.parse_touched_lines(text)
+    touched = {f: sorted(lines[f]) if f in lines else None if "\n@@ " in by_file[f] else [] for f in files}
     unsettled = sum(row["lines"] for row in counted["files"] if row["why"] == "unsettled")
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
-            "movedFrom": sorted(set().union(*sources.values()))}
+            "movedFrom": sorted(set().union(*sources.values())), "touched": touched}
 
 
 def _pinned(stored_risk):

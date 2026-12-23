@@ -631,6 +631,21 @@ def test_the_result_file_is_clean_only_for_a_passed_review_and_never_overwrites(
     assert json.loads(read(result))["action"] == "exit_clean" and json.loads(read(result))["round"] == 2
 
 
+@pytest.mark.parametrize("named", [True, False])
+def test_a_refused_start_leaves_an_ended_reviews_result(tmp_path, named):
+    # axis: a second `start` on an ended review; its clean result replaced by a halt, or another file left clean
+    result, other = str(tmp_path / "result.json"), str(tmp_path / "other.json")
+    world = World(tmp_path / "w")
+    assert world.run("--result-file", result)["ending"] == "reviewed"
+    ended = read(result)
+    put(str(tmp_path), "other.json", ended)
+    again = ["--repo-root", world.root, *(["--maker", "anthropic"] if named else [])]
+    for path in (result, other):
+        assert world.call("start", *again, "--result-file", path)["action"] == "refused"
+    assert json.loads(ended)["action"] == "exit_clean" and read(result) == ended
+    assert json.loads(read(other))["action"] == "halt"
+
+
 def test_a_record_posted_by_a_call_that_died_is_not_posted_twice(tmp_path):
     # axis: the record; a second post after a call died between posting and saving
     class Killed(BaseException):
