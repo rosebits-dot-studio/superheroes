@@ -35,8 +35,9 @@ def _before_ready_paragraph():
 def test_handback_reference_opens_a_stacked_layer_on_any_lane_as_a_draft():
     # axis: handback.md says a stacked layer on any lane opens as a draft and is ready only after the PR-mode handback check passes
     paragraph = _before_ready_paragraph()
-    assert "a stacked layer on any lane" in paragraph
-    assert "open as drafts and are marked ready only after that PR-mode check passes" in paragraph
+    # the whole requirement through the end of its stacked-layer category, so an exception cannot slip in
+    assert ("open as drafts and are marked ready only after that PR-mode check passes: "
+            "a stacked layer on any lane, and a light-lane pull request") in paragraph
 
 
 def test_handback_before_ready_paragraph_names_the_stacked_light_lane_sequence():

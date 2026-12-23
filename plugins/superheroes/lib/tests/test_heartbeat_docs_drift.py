@@ -1,6 +1,7 @@
 """Heartbeat doc sync: docs name heartbeat identifiers where code and doc both need them."""
 import os
 import re
+from unittest import mock
 
 import heartbeat as hb
 import wave_watch as ww
@@ -63,6 +64,24 @@ def test_wave_watch_doc_pins_the_loop_wire_contract():
     )
 
 
+def _assert_stamp_recipe_runs(section):
+    """The documented stamp command, its placeholders filled, is one the CLI accepts."""
+    recipe = re.search(r"`python3 -B <plugin root>/lib/heartbeat\.py (stamp [^`]+)`", section)
+    assert recipe, "launch-doctrine § Heartbeat stamps: no full stamp command"
+    filled = recipe.group(1)
+    for hole, value in (("<worktree>", "/path/to/repo"), ("<state>", "working"),
+                        ("<phase>", "build"), ("<n>", "7")):
+        filled = filled.replace(hole, value)
+    assert "<" not in filled, filled
+    with mock.patch.object(hb, "_cli_stamp", return_value={"ok": True}) as stamp:
+        try:
+            hb.main(filled.split())
+        except SystemExit as exc:
+            raise AssertionError("the CLI refuses the documented command: %s" % filled) from exc
+    args = stamp.call_args.args[0]
+    assert (args.state, args.phase, args.issue) == ("working", "build", 7)
+
+
 def test_workhorse_charter_matches_heartbeat_constants():
     """The builder's half: the charter's situations-table row names the script and states, and the
     launch doctrine's § Heartbeat stamps carries the full command."""
@@ -85,6 +104,7 @@ def test_workhorse_charter_matches_heartbeat_constants():
         "blocker clears",
     ] + sorted(hb.TERMINAL_STATES)
     _assert_tokens_present(stamps[0], "launch-doctrine § Heartbeat stamps", tokens)
+    _assert_stamp_recipe_runs(stamps[0])
 
 
 def test_showrunner_orchestration_page_matches_heartbeat_constants():

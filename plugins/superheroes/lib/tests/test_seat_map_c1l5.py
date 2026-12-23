@@ -287,12 +287,13 @@ def test_a_session_that_typed_the_code_never_gets_a_reviewer_of_its_family(capsy
     receipt = _compose(capsys, "--live-vendors", "claude,codex,cursor", "--implementation-engine", engine,
                        "--host-model", host_model, "--pr-number", "2717")
     host = MR.host_family(host_model) or "anthropic"
-    assert host in receipt["makerFamilies"]
+    makers = {host, MR.family_for("implementer", engine)}
+    assert set(receipt["makerFamilies"]) == makers
     assert set(receipt["seats"]) == set(SM.PANEL_ROSTER)
-    assert host not in _filled_families(receipt)
-    # A single maker family leaves two independent vendors, so every seat fills: not an empty panel.
-    if len(receipt["makerFamilies"]) == 1:
-        assert all(e["source"] != SM.UNFILLED_SOURCE for e in receipt["seats"].values())
+    # Three families are live and at most two are makers, so an empty panel is a failure too.
+    for seat, entry in receipt["seats"].items():
+        assert entry["source"] != SM.UNFILLED_SOURCE, seat
+        assert entry["family"] and entry["family"] not in makers, seat
 
 
 def test_an_unused_implementation_engine_can_review_code_the_session_typed(capsys):
