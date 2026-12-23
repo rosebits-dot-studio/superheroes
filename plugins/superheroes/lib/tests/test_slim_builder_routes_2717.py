@@ -11,6 +11,8 @@ from unittest import mock
 import pytest
 
 import build_lane
+import model_registry
+import preflight_probe
 import returning_review as R
 
 _PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -91,6 +93,28 @@ def test_the_handback_page_asks_the_decider_with_a_command_it_accepts():
     assert run.call_args.args[0].earlier_record == "x"
     assert re.search(r"`--last-reviewed` with the decider's\s+`lastReviewed`", page)
     assert "lastReviewed" in R._result()
+
+
+def test_each_decider_answer_has_its_own_route():
+    # axis: a full answer runs the full review, and only a changed answer seats the light reviewers on the saved patch
+    routes = dict(re.findall(r"(?ms)^  - `(\w+)`: (.*?)(?=^ {0,2}- |^$)", _read(_HANDBACK)))
+    assert set(routes) == {R.READ_FULL, R.READ_CHANGED}
+    assert _MOVES_UP in " ".join(routes["full"].split()) and "`review-code`" in routes["full"]
+    assert "light-seats" not in routes["full"]
+    assert "`light-seats`" in routes["changed"] and "scratch patch" in routes["changed"]
+
+
+def test_the_plan_check_recipe_seats_the_reviewer_the_family_check_picked():
+    # axis: BRIEF_REVIEWER replaces the calibrated engine in the seat, and unset keeps the calibrated one
+    resolver = re.search(r"(?ms)^read -r BRIEF_ENGINE .*?<<<\"\$\(.*?\)\"$", _read(_MECHANICS)).group(0)
+    calibrated = next(r for r in preflight_probe.dispatch_calibration() if r.get("role") == "brief-check")["engine"]
+    for picked in ("", "claude", "codex", "cursor"):
+        run = subprocess.run(["bash", "-c", resolver + '\necho "$BRIEF_ENGINE $BRIEF_ENGINE_MODEL $BRIEF_EFFORT"'],
+                             capture_output=True, text=True, check=True,
+                             env={**os.environ, "ROOT_DIR": _PLUGIN, "BRIEF_REVIEWER": picked})
+        engine = picked or calibrated
+        model, effort = model_registry.matrix_config("brief-check", engine)
+        assert run.stdout.split() == [engine, model, *([effort] if effort else [])]
 
 
 def test_the_decide_command_reads_ci_as_the_review_loop_does(tmp_path, capsys):

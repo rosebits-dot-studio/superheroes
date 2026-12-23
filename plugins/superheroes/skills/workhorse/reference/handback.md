@@ -324,10 +324,12 @@ second row.
 - **You never pick the scope yourself.** In the full lane, run `review-code` again: it asks the decider
   and runs what it answers. In the light lane, save what
   `python3 -B <plugin root>/lib/review_record.py read --pr <n>` prints to a file and ask the decider with
-  `python3 -B <plugin root>/lib/returning_review.py decide --repo-root <worktree> --base <pinned base> --earlier-record <that file> --head <head under review>`.
-  Then seat the reviewers with the whole `light-seats` command (`rubric/review-discipline.md` § Review
-  lanes, The light lane's test seat, holds it). Pass `--last-reviewed` with the decider's
-  `lastReviewed`, and leave the flag out when that is null.
+  `python3 -B <plugin root>/lib/returning_review.py decide --repo-root <worktree> --base <pinned base> --earlier-record <that file> --head <head under review> --delta-out <scratch patch>`.
+  - `full`: the build moves up a lane (`rubric/review-discipline.md` § A build that moves up a lane) and
+    runs `review-code`.
+  - `changed`: put the scratch patch in every seat's order as the change to review, and seat the
+    reviewers with the whole `light-seats` command (`rubric/review-discipline.md` § Review lanes, The
+    light lane's test seat, holds it). Pass `--last-reviewed` with the decider's `lastReviewed`.
 - A scoped review pass after handback writes its own review record on the head it reviewed. The new
   record relists every finding the earlier record listed, with its outcome, because the vet reads only
   the latest record.

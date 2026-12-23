@@ -619,8 +619,8 @@ check always applies, and the mechanics for *how* it is dispatched.
 outside check and the vet read the same plan. If a finding changes the plan, edit the comment.
 
 **Check the reviewer's family before you dispatch.** Compare the resolved reviewer's family with your
-own. If they are the same, pick a configured reviewer from another family. If none is live, use a
-fresh reviewer on the host model and disclose that the check was not independent. This allowance is
+own. If they are the same, pick a configured reviewer from another family and set `BRIEF_REVIEWER` to its
+engine (`claude`, `codex` or `cursor`) for the recipe below. If none is live, use a fresh reviewer on the host model and disclose that the check was not independent. This allowance is
 for the plan check only. The review before handback has no such allowance: you never seat a maker's
 family there on your own.
 
@@ -642,18 +642,18 @@ which carries the review seat rule, written as `auto-fix-loop.md` ("A hand-rolle
 
 ```bash
 ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
-# Resolve brief-check cell from dispatch calibration + registry matrix (model/effort)
+# Resolve brief-check cell from dispatch calibration + registry matrix (model/effort); $BRIEF_REVIEWER, when set, is the
+# engine the family check picked in place of the calibrated one, for the launch and every continuation
 read -r BRIEF_ENGINE BRIEF_ENGINE_MODEL BRIEF_EFFORT <<<"$(python3 -B -c "
 import sys
 sys.path.insert(0, sys.argv[1] + '/lib')
 import model_registry as mr
 import preflight_probe as pp
-row = next(r for r in pp.dispatch_calibration() if r.get('role') == 'brief-check')
-cell = mr.matrix_config('brief-check', row['engine'])
-model, effort = cell
+engine = sys.argv[2] or next(r for r in pp.dispatch_calibration() if r.get('role') == 'brief-check')['engine']
+model, effort = mr.matrix_config('brief-check', engine)
 effort_s = '' if effort is None else effort
-print(row['engine'], model, effort_s)
-" "$ROOT_DIR")"
+print(engine, model, effort_s)
+" "$ROOT_DIR" "${BRIEF_REVIEWER:-}")"
 if [ -z "${BRIEF_EFFORT}" ]; then BRIEF_EFFORT_JSON=null; else BRIEF_EFFORT_JSON="\"$BRIEF_EFFORT\""; fi
 BRIEF_SEAT='{"vendor":"'"$BRIEF_ENGINE"'","model":"'"$BRIEF_ENGINE_MODEL"'","effort":'"$BRIEF_EFFORT_JSON"',"role":"brief-check"}'
 # $BRIEF_PATH is reviewer instructions + the brief — it is fed verbatim as the whole prompt, so
