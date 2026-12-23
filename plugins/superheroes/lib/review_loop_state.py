@@ -141,6 +141,8 @@ def _send(session_dir, state, job, wait, dispatch, head, fresh=False):
             raise Moved("HEAD is %s, not the commit %s" % (actual or "unreadable", job["commit"]))
         write_file(session_dir, "prompt-%s.md" % key, job["prompt"])
         if add:
+            if run["tries"] and run["tries"][-1]["asked"] != asked:
+                run["refused"] = 0
             run["tries"].append({"dir": name, "asked": asked})
         save(session_dir, state)
     return run_dir, dispatch(
@@ -187,7 +189,8 @@ def _step(session_dir, state, job, wait, dispatch, head):
     if result.get("terminal") is not True:
         return
     why = _why_not(job, result)
-    answer = {"ok": why is None, "why": why, "runDir": run_dir, "raw": None, "rawSha256": None}
+    answer = {"ok": why is None, "why": why, "runDir": run_dir, "raw": None, "rawSha256": None,
+              "asked": _asked(job)}
     if why is None:
         text = session_contract.canonical({
             "key": key, "kind": job["kind"], "commit": job["commit"],
@@ -223,8 +226,9 @@ def ask_all(session_dir, state, jobs, max_wait=0, dispatch=None, head=None, cloc
     end = clock() + max_wait
     first = True
     while True:
-        answers = {job["key"]: _saved_answer(_run(state, job["key"])["answer"])
-                   for job in jobs if _run(state, job["key"])["answer"]}
+        records = [(job, _run(state, job["key"])["answer"]) for job in jobs]
+        answers = {job["key"]: _saved_answer(saved) for job, saved in records
+                   if saved and saved.get("asked") == _asked(job)}
         window = [job for job in jobs if job["key"] not in answers][:AT_ONCE]
         if not window:
             return answers

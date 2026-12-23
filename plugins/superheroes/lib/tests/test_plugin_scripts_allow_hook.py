@@ -116,7 +116,7 @@ def test_the_lists_are_pinned():
 @pytest.mark.parametrize("name", _EIGHT_SCRIPTS)
 def test_each_listed_script_at_the_plugin_root_is_allowed(name, fresh):
     # axis: each of the eight listed scripts at the plugin's own root is approved, `-B` and all
-    args = f"next --session-dir {fresh}" if name == "round_driver.py" else "check --x 1"
+    args = f"next --session-dir {fresh}" if name in ("round_driver.py", "review_loop.py") else "check --x 1"
     command = f"python3 -B {os.path.join(LIB, name)} {args}"
     got = _decide(_payload(command))
     assert got is True, _short(command)

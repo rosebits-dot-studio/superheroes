@@ -411,6 +411,52 @@ def test_a_changed_prompt_gets_a_fresh_folder(session):
         assert fh.read() == "read users.py again"
 
 
+CHANGED = "read users.py again"
+
+
+def test_a_finished_job_whose_prompt_changed_is_asked_again(session):
+    # axis: a saved answer is never returned for another prompt
+    state = rls.new({})
+    fake = Fake(answered(), RUNNING)
+    assert ask(session, state, fake)["look-1"]["ok"] is True
+    assert ask(session, state, fake, jobs=[job(prompt=CHANGED)]) is None
+    assert len(set(fake.folders())) == 2
+
+
+def test_a_saved_answer_that_does_not_say_what_was_asked_is_no_answer(session):
+    # axis: a record with no question beside it is never used
+    state = rls.new({})
+    fake = Fake(answered(), RUNNING)
+    ask(session, state, fake)
+    del state["runs"]["look-1"]["answer"]["asked"]
+    assert ask(session, state, fake) is None
+    assert len(fake.calls) == 2
+
+
+def test_a_crash_between_the_new_folder_and_its_answer_keeps_the_old_one_unused(session):
+    # axis: a program killed under a new question goes back to the new run, not to the old answer
+    state = rls.new({})
+    ask(session, state, Fake(answered()))
+
+    def crash(**kwargs):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        ask(session, state, crash, jobs=[job(prompt=CHANGED)])
+    fake = Fake(RUNNING)
+    assert ask(session, rls.load(session), fake, jobs=[job(prompt=CHANGED)]) is None
+    assert fake.folders() == ["run-%s-look-1-2" % state["generation"]]
+
+
+def test_a_changed_question_gets_its_own_extra_folder(session):
+    # axis: the extra folder after a run that never launched is counted per question, not per key
+    state = rls.new({})
+    fake = Fake(failed(attempts=0), failed(attempts=0), failed(attempts=0), answered(), opens=False)
+    assert ask(session, state, fake)["look-1"]["ok"] is False
+    assert ask(session, rls.load(session), fake, jobs=[job(prompt=CHANGED)])["look-1"]["ok"] is True
+    assert len(set(fake.folders())) == 4
+
+
 class Clock:
     """Time that passes only as a dispatch spends its slice."""
 
