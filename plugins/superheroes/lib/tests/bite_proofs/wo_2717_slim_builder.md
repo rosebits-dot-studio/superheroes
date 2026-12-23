@@ -1,8 +1,8 @@
 # #2717 bite-proof — the tests re-pointed for the slim builder charter
 
-**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 17 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
+**Provenance:** implementer-typed (claude engine), except elements 6 and 8 to 18 and the re-run of element 1, which the build session ran during review in a disposable worktree with every test unedited. The edits for elements 9 and 10 were in place together, in separate files that neither node shares. The edits for elements 8 and 11 to 15 were in place together, in six separate files; element 8's node also reads the file element 12 edits, and its red names the rule element 8 removes. Shape and ceilings: `plugins/superheroes/rubric/bite-proof.md`.
 
-**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker.
+**Guarded-element set (declared in the order):** 1 the host family kept off the panel; 2 the recovery text names a real charter; 3 an altered template copy is not masked; 4 an unreadable template masks nothing; 5 template text never asks for the proof format; 6 the builder's hard line; 7 handback's omission-floor row 3. Added in review: 8 the rules printed for a plain helper; 9 the author read from the session's own engine; 10 an empty change found without flags; 11 a missing template; 12 a runner's own helper rule; 13 a second showrunner boundary line; 14 the way back from a plan-check park; 15 the decide command's CI reader; 16 the preflight page's pointer to the build record; 17 the standalone advisor-vet marker; 18 the stamp command in the launcher's own check.
 
 **Every run below** is `scripts/pinned-python -B -X pycache_prefix=/tmp/t-pyc -m pytest <node> -q`, one node per run. Each neutralization was one targeted edit with the edit tool, undone by its inverse edit (no `git checkout`, `git restore`, `git reset` or `git stash`). The one stderr line every run prints (a `uv` deprecation warning about `UV_NATIVE_TLS`) is left out of each capture. Long red captures are cut to the failing assertion and the summary, and each cut is marked. Nothing needed redaction.
 
@@ -414,4 +414,34 @@ FAILED plugins/superheroes/lib/tests/test_ssot_drift.py::test_stamp_instructions
 ```
 .                                                                        [100%]
 1 passed in 0.47s
+```
+
+## 18 — the stamp command in the launcher's own check
+
+- **guarded element:** `plugins/superheroes/rubric/launch-doctrine.md` § Heartbeat stamps; **axis:** the launcher test also refuses a command the CLI rejects.
+- **node:** `plugins/superheroes/lib/tests/test_launcher_detective_1097.py::test_every_launchable_charter_carries_the_heartbeat_stamp_duty[workhorse]`
+- **neutralization:** `--phase <phase>` removed from the stamp command.
+
+**raw red** (exit 1; the traceback is cut to the assertion, and the worktree's path is shortened):
+```
+F                                                                        [100%]
+>               namespace, args = self._parse_known_args(args, namespace, intermixed)
+>           raise ArgumentError(None, _('the following arguments are required: %s') %
+E           argparse.ArgumentError: the following arguments are required: --phase
+>               hb.main(shlex.split(filled))
+>       _sys.exit(status)
+E       SystemExit: 2
+>       _assert_stamp_recipe_runs(stamps)
+>               raise AssertionError("the CLI refuses the documented command: %s" % filled) from exc
+E               AssertionError: the CLI refuses the documented command: stamp --repo-root /path/to/repo --state working --issue 7
+FAILED plugins/superheroes/lib/tests/test_launcher_detective_1097.py::test_every_launchable_charter_carries_the_heartbeat_stamp_duty[workhorse]
+1 failed in 2.03s
+```
+
+- **restore:** the flag is back.
+
+**raw green:**
+```
+.                                                                        [100%]
+1 passed in 1.67s
 ```
