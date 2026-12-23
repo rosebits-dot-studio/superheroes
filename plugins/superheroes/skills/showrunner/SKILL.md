@@ -328,7 +328,8 @@ above).
      is a finding in its own right, even when the code is good.**
    **Light** PRs — your core check:
    - Read the **issue**, the **recorded lane call and its one line of reasoning**, the **diff**, the
-     **build brief** (nobody checked it), the **dispositions table**, and the **receipts**.
+     **build brief** (nobody checked it; a light build started under the earlier instructions has
+     none, and that is no finding), the **dispositions table**, and the **receipts**.
    **Full and light** — continue with:
    - **Skeleton** — graded as `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/issue-contract.md` § The three-slot skeleton defines it; micro is exempt.
    - **DoD bar** — graded as `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/issue-contract.md` § The DoD bar defines it.
@@ -359,9 +360,9 @@ above).
    - **A general convention never overrides the issue's owner-ratified scope** — yours or a
      reviewer's. **Route it as a follow-up**; do not send the builder back to widen a diff the owner
      already bounded.
-   - **Grade the third-rework tripwire from dispatch-provenance.** A **fourth patch, or a continue with
-     the seam problem unnamed, is the vet finding**; you do not wait for the build to disclose it —
-     the provenance is the trigger.
+   - **Grade the third-rework tripwire from the build record's reworks and dispatch-provenance.** A
+     **fourth patch, or a continue with the seam problem unnamed, is the vet finding**; you do not wait
+     for the build to disclose it — the record is the trigger, and the PR's commits check it.
      Canonical ruling: `${CLAUDE_PLUGIN_ROOT}/rubric/review-discipline.md`
      under `### The third-rework tripwire`.
    - **Bounded acceptance for prose-contract DoDs** (canonical:

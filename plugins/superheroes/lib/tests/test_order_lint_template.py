@@ -115,6 +115,16 @@ def test_placeholder_planted_in_an_altered_template_copy_refuses(consumer_repo, 
 def test_unreadable_template_masks_nothing(consumer_repo, controlled_template):
     # axis: when the template cannot be read, nothing is masked — the order is graded whole (E4)
     controlled_template.write_bytes(b"\xff\xfe not utf-8")
+    _assert_graded_whole(consumer_repo)
+
+
+def test_missing_template_masks_nothing(consumer_repo, controlled_template):
+    # axis: an absent template is an unreadable one — the order is graded whole, never a traceback (E4)
+    controlled_template.unlink()
+    _assert_graded_whole(consumer_repo)
+
+
+def _assert_graded_whole(consumer_repo):
     out = OL.check_text(_order(_CONTROLLED_BODY), consumer_repo)
     assert out["ok"] is False
     assert out["templateCopiesMasked"] == 0

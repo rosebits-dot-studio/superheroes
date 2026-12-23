@@ -75,7 +75,9 @@ tripwire's and the vet's to catch, not the lane line's. Estimates carry both num
 
 **The estimate is fixed when the build starts.** The tripwire compares against the non-test estimate
 in the builder's plan on the issue, in both lanes. An order that carries a size estimate may guide the
-plan. A light build that escalates to the full lane keeps its starting estimate.
+plan. A light build that escalates to the full lane keeps its starting estimate. A light build that
+started under the earlier, longer builder instructions was told to write no plan: its estimate is the
+one in the issue's order, and it owes no plan comment.
 
 **The tripwire resolves by message.** The builder counts at every commit, in the full and light
 lanes. **Crossing twice the estimate is the tripwire**; for a range estimate, twice its upper end is the
@@ -382,7 +384,8 @@ After two reworks of the same surface in one build, **a third rework of the same
 The count is of reworks the builder types or dispatches against a surface. A mechanical fix the
 review loop applies inside its own rounds is not a rework for this count — the loop's round cap
 bounds those — so a loop re-dispatching a mechanical fix adds nothing to the count, and a rework
-the builder types or dispatches against the surface adds one.
+the builder types or dispatches against the surface adds one. The build record names each counted
+rework, typed ones included (`skills/workhorse/reference/handback.md`), so the vet can check the count.
 What the tripwire demands is that the design signal is named, not that the build goes idle. On a
 lane the builder can affirmatively call converged, **stopping and handing the design signal up satisfies it** — refuse the fourth patch, name what the seam problem looks like in the handback, and
 ship the remaining minors as disclosed follow-ups; the handback must **state that the third-rework

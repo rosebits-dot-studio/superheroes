@@ -154,7 +154,9 @@ The build record holds, below the marker:
   writes `Inherited bite-proofs: none`.
 - **In both lanes, on the superheroes source repository**, when the change edited plugin Markdown,
   the whole-tree text tests' run among the receipts: the command, the head, the pass count and the
-  run time (the charter's `## Pages for particular situations`).
+  run time. Run it from the repository root before each push that carries such an edit, and fix a red
+  run before pushing. `whole-tree-text-tests.txt` is a list pytest reads, not a script:
+  `scripts/pinned-python -B -X pycache_prefix=<scratch> -m pytest @plugins/superheroes/lib/tests/whole-tree-text-tests.txt -q -n auto`.
 - **In both lanes**, a dispatch provenance section: each helper, engine run and review seat with its
   engine and model, validated against the registry allowlist, so the advisor can vet what ran
   without your context. It also names the build session itself as a maker, with what it typed. If
@@ -166,6 +168,9 @@ The build record holds, below the marker:
   returned refusals list, and a route taken under either of the stop rule's exceptions is listed
   with its refusal. The column reads `none` when the dispatch reported none. A build where no
   dispatch reported any may write a single line, `Refusals: none`, in place of the column.
+- **In both lanes**, the reworks the third-rework tripwire counts, typed or dispatched: one line each
+  with the surface, the commit, and who did it, or `Reworks: none`. A fix `review-code` applied inside
+  its own rounds is not one (`rubric/review-discipline.md` § The third-rework tripwire).
 - **In both lanes**, the *Follow-ups for the advisor* section, the size tripwire row, and the
   disclosed degradations section, each described below.
 
