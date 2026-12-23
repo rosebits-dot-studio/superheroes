@@ -59,6 +59,7 @@ import returning_review  # noqa: E402
 import review_diff_bytes  # noqa: E402
 import risk_areas  # noqa: E402
 import review_findings_schema as rfs  # noqa: E402
+import review_loop_shapes  # noqa: E402
 import review_seats  # noqa: E402
 import review_settings  # noqa: E402
 import round_phases  # noqa: E402
@@ -167,8 +168,7 @@ SOURCE_KINDS = ("reviewer", "sweep")
 _ROUND_PARTS = ("rerunChecks", "synthesisRounds", "outsideThisPR", "unreadShare", "sliceRecoveries", "provenCopies",
                 "reviewSettings", "sweepCandidates", "ending")
 # The optional `ending` block: how a review ended. HELD_FIELD marks a record finding the block holds for the owner.
-ENDINGS = ("reviewed", "reviewed, with these open problems", "waiting for the owner", "not reviewed")
-SECURITY_WORDS = ("yes", "test or comment only", "no")
+ENDINGS, SECURITY_WORDS = review_loop_shapes.ENDINGS, review_loop_shapes.SECURITY_WORDS
 HELD_FIELD = "heldForOwner"
 _ENDING_TEXT_LISTS = ("notRun", "leftovers", "unread", "unasked", "needsProof", "fixCommits")
 _ENDING_KEYS = {"ending", "codeRead", "open", "held", "dropped", "missingTest", "tests", *_ENDING_TEXT_LISTS}

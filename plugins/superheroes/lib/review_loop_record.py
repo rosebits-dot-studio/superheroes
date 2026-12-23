@@ -14,10 +14,10 @@ if _LIB_DIR not in sys.path:
 
 import finding_outcomes  # noqa: E402
 import review_findings_schema as rfs  # noqa: E402
+import review_loop_shapes  # noqa: E402
 import review_record as rr  # noqa: E402
 
 FIXED, SHOWN_WRONG, CRAFT, HELD, RULING = rfs.OUTCOMES
-RULING_KINDS = ("out-of-scope", "guidance")
 DECIDED_BY = {"advisor": finding_outcomes.SCOPE_RULING, "owner": finding_outcomes.OWNER_RULING}
 LEFTOVER_REASON = "small, listed and not fixed in this review"
 CARRIED = "E-"
@@ -170,7 +170,7 @@ def _ruling_fault(ctx, ruling, findings, residuals, rd):
     """Why one ruling cannot be acted on, or None when the record write will find it on record."""
     if not all(isinstance(ruling.get(k), str) and ruling[k].strip() for k in ("id", "link", "note")):
         return "a ruling needs a finding id, a link and the words"
-    if ruling.get("ruling") not in RULING_KINDS or ruling.get("by") not in DECIDED_BY:
+    if ruling.get("ruling") not in review_loop_shapes.RULING_KINDS or ruling.get("by") not in DECIDED_BY:
         return "unknown kind of ruling"
     finding = next((f for f in findings if f.get("id") == ruling["id"]), None)
     if finding is None:

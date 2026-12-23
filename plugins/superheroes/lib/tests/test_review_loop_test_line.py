@@ -37,7 +37,7 @@ def local(repo, command, line=None, may_run=True, seams=None):
     ctx = dict(CTX, repoRoot=str(root))
     return loop_tests.step(ctx, {"verifyCommand": command},
                            line or loop_tests.new_line("local", head), session, may_run=may_run,
-                           seams=seams)
+                           seams={"pull_request": lambda ctx: pull_request(), **(seams or {})})
 
 
 class FakeCi:
@@ -167,10 +167,28 @@ def test_a_conflicting_pull_request_stops_at_once():
 def test_a_green_run_from_before_a_base_change_does_not_count():
     line, want = wait_ci(FakeCi([ci_run()]), pr=pull_request(baseChangedAt="2026-01-03T00:00:00Z"))
     assert (line["result"], want) == (None, "wait")
-    line, want = wait_ci(FakeCi([ci_run()]), pr=pull_request(baseRefName="release"))
+    line, want = wait_ci(FakeCi([ci_run(pull_requests=[{"number": 7, "base": {"ref": "release"}}])]))
     assert (line["result"], want) == (None, "wait")
     line, _ = wait_ci(FakeCi([ci_run()]), pr=pull_request(baseChangedAt="2026-01-01T00:00:00Z"))
     assert line["result"] == "pass"
+
+
+# axis: a pull request pointed at another base branch stops the review, on CI and on the local command
+def test_a_pull_request_pointed_at_another_base_stops(repo, tmp_path):
+    other, why = pull_request(baseRefName="release"), "the pull request now points at release, but it was reviewed against main"
+    release = ci_run(id=2, pull_requests=[{"number": 7, "base": {"ref": "release"}}])
+    failed, _ = wait_ci(FakeCi([ci_run(conclusion="failure")]))
+    for line in (None, failed):
+        line, want = wait_ci(FakeCi([release]), line, pr=other, max_wait=600)
+        assert (line["result"], line["why"], want) == ("stopped", why, None)
+    marker = tmp_path / "ran"
+    line, want = local(repo, "touch %s" % marker, seams={"pull_request": lambda ctx: other})
+    assert (line["result"], line["why"], want, marker.exists()) == ("stopped", why, None, False)
+
+    def unread(ctx):
+        raise OSError("gh")
+
+    assert local(repo, "true", seams={"pull_request": unread})[0]["result"] == "pass"
 
 
 # axis: time in which every unfinished run is only queued never reaches the limit

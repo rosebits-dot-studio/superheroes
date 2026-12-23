@@ -447,7 +447,7 @@ def _search(r):
     chosen, parts = [], []
     if s["turns"] == 0 and s["read"] == "full" and not off:
         chosen = [p for p in answers.sort_problems(_those(s, "open"), s["rulings"])["fix"]
-                  if p["severity"] in ("Critical", "Important") and p.get("sure") is True
+                  if p["severity"] in answers.BLOCKING and p.get("sure") is True
                   and str(p.get("search") or "").strip()]
     if chosen:
         try:

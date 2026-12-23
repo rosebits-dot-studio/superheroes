@@ -1,8 +1,19 @@
-"""The one home of the new review program's four answer shapes, as plain data.
+"""The one home of the new review program's four answer shapes and of the words it shares with the record writer.
 
-Stdlib only; imports nothing from this plugin.
+Plain data. The severities come from their own home, the shipped findings schema.
 """
 import copy
+
+import review_findings_schema
+
+# How a review ends; `review_record` checks an account's `ending` block against these and `SECURITY_WORDS`.
+ENDED_REVIEWED = "reviewed"
+OPEN_PROBLEMS = "reviewed, with these open problems"
+WAITING = "waiting for the owner"
+ENDED_NOT_REVIEWED = "not reviewed"
+ENDINGS = (ENDED_REVIEWED, OPEN_PROBLEMS, WAITING, ENDED_NOT_REVIEWED)
+SECURITY_WORDS = ("yes", "test or comment only", "no")
+RULING_KINDS = OUT_OF_SCOPE, GUIDANCE = ("out-of-scope", "guidance")
 
 KINDS = ("look", "findings-check", "fixes-check", "search")
 
@@ -33,10 +44,11 @@ _SN = {"type": ["string", "null"]}
 _B = {"type": "boolean"}
 _I = {"type": "integer"}
 _IN = {"type": ["integer", "null"]}
-_SEVERITIES = ("Critical", "Important", "Minor")
+_SEVERITIES = tuple(tier for tier in review_findings_schema.FINDING_PROPERTY_SCHEMAS["severity"]["enum"]
+                    if tier != "Nit")
 _SEV = _enum(*_SEVERITIES)
 _SEV_OR_NULL = {"type": ["string", "null"], "enum": list(_SEVERITIES) + [None]}
-_SECM = _enum("yes", "test or comment only", "no")
+_SECM = _enum(*SECURITY_WORDS)
 
 _FINDING = {
     "severity": _SEV, "title": _S, "file": _S, "line": _IN,

@@ -6,20 +6,20 @@ dropped with a file and line that proves it wrong, or still open.
 """
 import re
 
+from loop_plan_common import BLOCKING
+from review_findings_schema import OUTCOMES
+from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OPEN_PROBLEMS, OUT_OF_SCOPE,
+                                RULING_KINDS, WAITING)
+
 # A path-like token with a letter in it, a colon and a line number from 1; never a clock time or a URL port.
 FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:0*[1-9]\d*(?:-\d+)?")
-
-ENDED_NOT_REVIEWED = "not reviewed"
-WAITING = "waiting for the owner"
-OPEN_PROBLEMS = "reviewed, with these open problems"
-ENDED_REVIEWED = "reviewed"
-ENDINGS = (ENDED_NOT_REVIEWED, WAITING, OPEN_PROBLEMS, ENDED_REVIEWED)
 
 # Line ranges right after a path, with nothing but a remark in brackets behind them.
 _SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
 _SPANS = r"(?:\s*:\s*|[\s,(]+lines?\s+)(" + _SPAN + r"(?:\s*(?:,|and)\s*" + _SPAN + r")*)(?=\s*(?:[()]|\.?\s*$))"
 _NOTHING = ("none", "nothing", "n/a")
-_INHERITABLE = ("shown-wrong", "ruling", "craft")
+_, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
+_INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
            "tried", "why")
 
@@ -88,7 +88,7 @@ def _inherits(problem, entry):
     """Whether an earlier outcome settles this repeat of it."""
     if not entry or entry.get("outcome") not in _INHERITABLE or not str(entry.get("link") or "").strip():
         return False
-    return entry["outcome"] != "craft" or (problem["severity"] == "Minor" and problem["security"] != "yes")
+    return entry["outcome"] != _CRAFT or (problem["severity"] == "Minor" and problem["security"] != "yes")
 
 
 def check_findings(raised, payload, earlier=(), final=False, prefix="C"):
@@ -124,7 +124,7 @@ def check_findings(raised, payload, earlier=(), final=False, prefix="C"):
 
 def must_fix(problem):
     """Whether a problem may not be left open."""
-    return (problem["severity"] in ("Critical", "Important") or problem.get("security") == "yes"
+    return (problem["severity"] in BLOCKING or problem.get("security") == "yes"
             or problem.get("unanswered") is True)
 
 
@@ -132,23 +132,23 @@ def sort_problems(problems, rulings=()):
     """Each problem into exactly one of fix, held, leftover, ruled or inherited."""
     latest = {}
     for ruling in rulings:
-        if ruling["ruling"] not in ("out-of-scope", "guidance"):
+        if ruling["ruling"] not in RULING_KINDS:
             raise ValueError("unknown ruling %r" % ruling["ruling"])
         latest[ruling["id"]] = ruling
     out = {key: [] for key in ("fix", "held", "leftover", "ruled", "inherited")}
     for problem in problems:
         row, ruling = dict(problem), latest.get(problem["id"])
         kind = ruling["ruling"] if ruling else None
-        if kind == "out-of-scope":
+        if kind == OUT_OF_SCOPE:
             row["ruling"] = dict(ruling)
             bucket = "ruled"
         elif "inherited" in row:
             bucket = "inherited"
-        elif row.get("choice") and kind != "guidance":
+        elif row.get("choice") and kind != GUIDANCE:
             bucket = "held"
         elif must_fix(row) or row.get("choice"):
             bucket = "fix"
-            if kind == "guidance":
+            if kind == GUIDANCE:
                 row["guidance"] = ruling["note"]
         else:
             bucket = "leftover"
@@ -225,7 +225,7 @@ def take_hits(problem, payload, touched, number):
 
 
 def ending(not_run, held, still_open):
-    """The one of `ENDINGS` the review ends with."""
+    """The one of `review_loop_shapes.ENDINGS` the review ends with."""
     if not_run:
         return ENDED_NOT_REVIEWED
     if held:

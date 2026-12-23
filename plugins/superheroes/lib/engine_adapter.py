@@ -40,7 +40,7 @@ import command_refusals  # noqa: E402  (refusals list shape + validator home; st
 import dispatch_outcome  # noqa: E402  (stdlib-only chokepoint; must not import engine_adapter)
 import payload_contracts  # noqa: E402  (single contract home below this layer; no upward import)
 import review_findings_schema  # noqa: E402  (findings-member schema home; #1145)
-import review_loop_shapes  # noqa: E402  (the new program's answer shapes; imports nothing from this plugin)
+import review_loop_shapes  # noqa: E402  (the new program's answer shapes)
 import round_phases  # noqa: E402  (verifier-verdict enum home; verification.VERDICTS re-exports same tuple)
 import claude_modes  # noqa: E402  (claude dispatch-mode vocabulary home; re-exported below)
 

@@ -39,6 +39,7 @@ _ENGINE_ADAPTER_LIB_CLOSURE = frozenset({
     "readout",
     "resolved_inputs_vocab",
     "review_findings_schema",
+    "review_loop_shapes",  # the new review program's answer shapes; imports only review_findings_schema
     "review_memory",
     "round_phases",
     "round_panel_contract",  # stdlib-only panel-contract leaf round_phases re-exports from

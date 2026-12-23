@@ -118,6 +118,8 @@ class World:
         self.seams = {
             "dispatch": self.engine, "run": self.project.run, "readers": self.readers(),
             "live": (list(model_registry.vendors()), None), "run_command": self.run_command,
+            "pull_request": lambda ctx: {"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": self.head(),
+                                         "baseRefName": "main", "baseChangedAt": None},
             "read_record": lambda pr, repo: rr.read(pr, repo, self.readers()),
             "write_record": lambda path, root, **kw: rr.write(path, root, self.readers(), **kw)}
 

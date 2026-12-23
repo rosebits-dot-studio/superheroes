@@ -24,6 +24,7 @@ import review_base_guard  # noqa: E402
 import review_record  # noqa: E402
 import sanitized_view  # noqa: E402
 import stack_check  # noqa: E402
+import store_core  # noqa: E402
 
 PR_FIELDS = "number,title,headRefName,headRefOid,baseRefName,url,state,mergeable,body,closingIssuesReferences"
 TOPIC_LINE = "A label such as `security`, `test` or `architecture` names a topic for every reader, not a reader."
@@ -122,10 +123,10 @@ def _issues(body, raw_view, repo):
 
 def start(repo_root, session_dir, pr=None, run=run):
     """Check that this review may start and return its context; raises Refused."""
-    top = _git(repo_root, run, "rev-parse", "--show-toplevel")
-    if not top:
-        raise Refused("not-a-repository", "%s is not inside a git repository." % repo_root)
-    root = os.path.realpath(top)
+    try:
+        root = store_core.repo_root(repo_root)
+    except store_core.RepoRootUnavailable as exc:
+        raise Refused("not-a-repository", "%s is not a readable git repository: %s" % (repo_root, exc))
     ref = _git(root, run, "symbolic-ref", "--quiet", "HEAD") or ""
     branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
     head = _git(root, run, "rev-parse", "HEAD")

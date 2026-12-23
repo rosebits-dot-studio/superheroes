@@ -2,6 +2,7 @@
 import pytest
 
 import review_loop_answers as answers
+import review_loop_shapes as shapes
 
 LINK = "https://example.com/comment/1"
 
@@ -246,7 +247,7 @@ def test_ending_order():
     assert answers.ending([], [_checked()], open_now) == "waiting for the owner"
     assert answers.ending([], [], open_now) == "reviewed, with these open problems"
     assert answers.ending([], [], [_checked(severity="Minor")]) == "reviewed"
-    assert answers.ENDINGS == ("not reviewed", "waiting for the owner",
+    assert tuple(reversed(shapes.ENDINGS)) == ("not reviewed", "waiting for the owner",
                                "reviewed, with these open problems", "reviewed")
 
 

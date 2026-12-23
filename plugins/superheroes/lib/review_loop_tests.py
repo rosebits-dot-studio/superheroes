@@ -63,6 +63,11 @@ def text(line):
     return said + "."
 
 
+def _other_base(ctx, pr):
+    """Why a review stops when its pull request points at another base branch than the one it was read against."""
+    return "the pull request now points at %s, but it was reviewed against %s" % (pr["baseRefName"], ctx["baseBranch"])
+
+
 def _end(line, result, why=None):
     """Give the line its final result."""
     line["result"], line["why"] = result, why
@@ -87,6 +92,12 @@ def _local(ctx, cal, line, session_dir, may_run, timeout, seams):
         {"verifyCommand": cal.get("verifyCommand"), "baseRef": ctx.get("baseRef")})
     if not core_md.verify_command_configured(command):
         return _end(line, "unknown", "the project declares no test command")
+    try:
+        pr = (seams.get("pull_request") or _read_pull_request)(ctx)
+    except Exception:  # noqa: BLE001 - a local run needs no pull request, so an unreadable one stops nothing
+        pr = None
+    if pr and pr["baseRefName"] != ctx["baseBranch"]:
+        return _end(line, "stopped", _other_base(ctx, pr))
     if not may_run:
         return line, "run"
     ci = seams.get("ci") or round_driver._VerifyCi()
@@ -160,11 +171,14 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
         if pr:
             if pr["state"] != "OPEN":
                 return _end(line, "stopped", "no open pull request")
-            if pr["mergeable"] == "CONFLICTING":
-                return _end(line, "stopped", "the pull request conflicts with its base")
+            if pr["baseRefName"] != ctx["baseBranch"]:
+                return _end(line, "stopped", _other_base(ctx, pr))
+            # axis: GitHub's conflict answer is about the pushed commit, so the final one is asked for first
             if pr["headRefOid"] != line["head"]:
                 line["countedAt"] = None
                 return line, "push"
+            if pr["mergeable"] == "CONFLICTING":
+                return _end(line, "stopped", "the pull request conflicts with its base")
             if pr["mergeable"] == "MERGEABLE":
                 entries = _kept_runs(ctx, cal, line["head"], pr, ci)
         now = ci.clock()
