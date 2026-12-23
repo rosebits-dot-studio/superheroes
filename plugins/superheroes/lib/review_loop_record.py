@@ -175,7 +175,10 @@ def _ruling_fault(ctx, ruling, findings, residuals, rd):
     finding = next((f for f in findings if f.get("id") == ruling["id"]), None)
     if finding is None:
         return "no finding has that id"
-    return _on_record_fault(ctx, _decision(ruling), _identity(finding), residuals, rd)
+    # axis: a ruling settles every finding merged into the one it names, so it must hold for each of them
+    merged = [f for f in findings if f.get("became") == "merged" and f.get("into") == ruling["id"]]
+    faults = (_on_record_fault(ctx, _decision(ruling), _identity(f), residuals, rd) for f in [finding, *merged])
+    return next((why for why in faults if why), None)
 
 
 def inherited_fault(ctx, finding, residuals=None, readers=None):

@@ -1,18 +1,24 @@
 """Edges of the new review program: what a fix, a later review or an odd name must not hide (#2720)."""
 import hashlib
+import importlib.util
 import json
 import os
 
 import pytest
 
 import canon
+import loop_plan_common
+import loop_state
+import review_findings_schema
 import review_loop_answers as answers
 import review_loop_flow as flow
 import review_loop_looks as looks
 import review_loop_record as rl
+import review_loop_shapes as shapes
+import review_record as rr
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
-from test_review_loop import SEARCHED, check_that_says, next_session, ruling, with_finding
+from test_review_loop import Ci, SEARCHED, check_that_says, next_session, ruling, with_finding
 from test_review_loop_inputs import git, in_repo
 from test_review_loop_record import DOC, LINK, data, found, readers, record
 
@@ -264,6 +270,29 @@ def test_an_earlier_ruling_that_does_not_cover_a_merged_finding_settles_nothing(
     assert world.run()["action"] == "fix"
 
 
+def test_the_record_writer_reads_the_words_and_the_severities_from_their_homes(tmp_path, monkeypatch):
+    # axis: one home for each shared word; a second list of the same words beside it
+    assert rr.ENDINGS is shapes.ENDINGS and rr.SECURITY_WORDS is shapes.SECURITY_WORDS
+    assert answers.RULING_KINDS is shapes.RULING_KINDS
+    acct = rl.account(data(tmp_path, found()))
+    acct["ending"] = dict(acct["ending"], ending="reviewed", open=[])
+    with pytest.raises(rr.Refusal):
+        rr.build_record(acct, readers())
+    monkeypatch.setattr(loop_plan_common, "BLOCKING", ("Critical",))
+    assert rr.build_record(acct, readers())["ending"]["open"] == []
+
+
+def test_the_answer_shapes_take_their_severities_from_the_findings_schema(monkeypatch):
+    # axis: the severities a reviewer may answer; a list of its own that a new severity never reaches
+    tier = review_findings_schema.FINDING_PROPERTY_SCHEMAS["severity"]
+    assert [*shapes._SEVERITIES, "Nit"] == list(loop_state._ALL_SEVERITIES)
+    monkeypatch.setitem(tier, "enum", [*tier["enum"], "Grave"])
+    spec = importlib.util.spec_from_file_location("shapes_again", shapes.__file__)
+    again = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(again)
+    assert "Grave" in again.payload_schema("look")["properties"]["findings"]["items"]["properties"]["severity"]["enum"]
+
+
 def test_a_search_hit_on_an_unchanged_line_of_an_oddly_named_file_is_never_given_to_the_builder(tmp_path):
     # axis: a whole review; an old problem in a changed file put in the builder's list, or a new one left out of it
     name = "caf\u00e9 notes.md"
@@ -320,3 +349,33 @@ def test_a_file_both_tries_skipped_ends_every_later_word_of_the_review_as_not_re
     record_ = world.record()
     assert (out["ending"], record_["status"], record_["ending"]["codeRead"]) == ("not reviewed", "not-reviewed", False)
     assert any("notes.md was not read" in line for line in record_["whatIsMissing"])
+
+
+def test_an_advisors_ruling_on_a_finding_does_not_settle_a_critical_one_merged_into_it(tmp_path):
+    # axis: a ruling made in this review; taken for a Critical finding merged into the one it names
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding(), finding("the batch stops", severity="Critical"))
+
+    def one(prompt):
+        rows = listed(prompt, "The findings:\n")
+        return {"findings": [entry(rows[0], **{"from": [row["id"] for row in rows]})], "dropped": []}
+
+    world.engine.answers["check-1"] = one
+    assert world.run()["action"] == "fix"
+    ruling(world, "LA1-1")
+    out = world.drive(world.call("next"))
+    assert out["action"] == "fix" and "ruling on LA1-1 refused" in out["fault"], out
+
+
+def test_a_retarget_while_waiting_for_the_ci_run_stops_the_review(tmp_path):
+    # axis: the base branch while CI is waited for; a run for one base taken for another
+    world = World(tmp_path, config={"ciWorkflow": "ci.yml", "reviewCiVerify": True})
+    seen = {"head": "0" * 40, "base": "main"}
+    world.seams["ci"] = Ci()
+    world.seams["pull_request"] = lambda ctx: {"state": "OPEN", "mergeable": "UNKNOWN", "baseRefName": seen["base"],
+                                               "headRefOid": seen["head"], "baseChangedAt": None}
+    assert world.run()["action"] == "push"
+    seen.update(head=world.head(), base="release")
+    out = world.drive(world.call("next"))
+    assert (out["ending"], out["testsPassed"]) == ("not reviewed", False), out
+    assert "now points at release" in out["tests"] and world.record()["ending"]["codeRead"] is False
