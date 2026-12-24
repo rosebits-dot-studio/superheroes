@@ -317,8 +317,11 @@ def test_the_interval_between_two_calls_starts_again():
     ci.now = 540
     after, _ = wait_ci(ci, behind)
     assert (line["spent"], want, after["spent"], after["countedAt"]) == (500, "push", 500, 540)
-    queued, _ = wait_ci(FakeCi([running("queued")]), after)
-    assert queued["countedAt"] is None
+    held = FakeCi([running("queued")])
+    held.now = 580
+    queued, _ = wait_ci(held, after)
+    # axis: the time up to a poll that finds the run still queued is not counted
+    assert (queued["spent"], queued["countedAt"]) == (500, None)
     old = {key: value for key, value in queued.items() if key != "countedAt"}
     for saved in (queued, old, dict(after, countedAt=9000)):
         got, want = wait_ci(ci, saved)
