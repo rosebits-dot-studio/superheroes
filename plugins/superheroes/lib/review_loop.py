@@ -39,6 +39,7 @@ def _parser():
     start.add_argument("--proof")
     start.add_argument("--lane")
     start.add_argument("--result-file")
+    start.add_argument("--one-fix")
     sub.choices["abandon"].add_argument("--why", required=True)
     return parser
 
@@ -81,7 +82,7 @@ def _open(args, session):
     state = flow.new_state({
         "repoRoot": os.path.abspath(args.repo_root), "maker": args.maker, "pr": args.pr, "replay": args.replay,
         "focus": args.focus, "noSweep": args.no_sweep, "proof": args.proof and os.path.abspath(args.proof),
-        "lane": args.lane, "resultFile": result})
+        "lane": args.lane, "resultFile": result, "oneFix": args.one_fix})
     # a result left by an earlier review must not read as this one's
     flow.write_result_file(result, "halt", 0, "the review has not ended")
     rls.save(session, state)

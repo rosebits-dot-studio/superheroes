@@ -297,7 +297,7 @@ def test_every_kind_of_outcome_is_written(tmp_path):
     rec = rr.read(7, readers=readers(fake))
     assert [f["outcome"] for f in rec["findings"]] == [
         None, None, "fixed", "shown-wrong", "shown-wrong", "shown-wrong", "craft"]
-    assert rec["findings"][1]["reason"] == "merged into La-1"
+    assert rec["findings"][1]["reason"] == "(merged into La-1)"
     assert rec["findings"][2]["reason"] == "fixed, confirmed at " + HEAD and "commit" not in rec["findings"][2]
     assert [x["id"] for x in rec["ending"]["open"]] == ["La-1", "La-2"]
     assert [h["id"] for x in rec["outsideThisPR"] for h in x["hits"]] == ["La-1.1"]

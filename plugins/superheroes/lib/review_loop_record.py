@@ -16,11 +16,13 @@ import finding_outcomes  # noqa: E402
 import review_findings_schema as rfs  # noqa: E402
 import review_loop_shapes  # noqa: E402
 import review_record as rr  # noqa: E402
+from review_record_session import MERGED_INTO_FORMAT  # noqa: E402
 
 FIXED, SHOWN_WRONG, CRAFT, HELD, RULING = rfs.OUTCOMES
 DECIDED_BY = {"advisor": finding_outcomes.SCOPE_RULING, "owner": finding_outcomes.OWNER_RULING}
 LEFTOVER_REASON = "small, listed and not fixed in this review"
 CARRIED = "E-"
+NARROWER_FIX = "narrower-fix"  # the cap choice that orders one more fix
 _ITEM_TEXTS = ("situation", "effect", "proof", "fix")
 _WRITER_STAMPS = ("sheetPart", "inRiskArea", rr.HELD_FIELD, rr.NOT_ON_RECORD_FIELD)
 
@@ -60,6 +62,11 @@ def _decision(ruling):
     return {"kind": DECIDED_BY[ruling["by"]], "ref": {"url": ruling.get("link"), "words": ruling.get("note")}}
 
 
+def merged_reason(into):
+    """The reason of a finding merged into `into`."""
+    return MERGED_INTO_FORMAT.format(into).lstrip()
+
+
 def _outcome(f, by_id, seen=()):
     """The record's outcome fields for what became of one finding. No lawful outcome is a refusal."""
     became, why = f.get("became"), f.get("why")
@@ -87,7 +94,8 @@ def _outcome(f, by_id, seen=()):
             return {"outcome": outcome, "reason": reason, **cited}
     into = f.get("into")
     if became == "merged" and into in by_id and into not in seen:
-        return dict(_outcome(by_id[into], by_id, (*seen, f["id"])), reason=f"merged into {into}")
+        # axis: the mark `merged_into` reads, at the end of a merged finding's reason
+        return dict(_outcome(by_id[into], by_id, (*seen, f["id"])), reason=merged_reason(into))
     raise _bad(f"finding {f.get('id')}: no record outcome for {became!r} as given")
 
 
@@ -96,7 +104,13 @@ def _row(f, by_id):
     if "became" not in f:
         return dict(f)
     return dict(_identity(f), **{k: f.get(k) or "" for k in _ITEM_TEXTS}, consequence=f.get("effect") or "",
-                security=f.get("security"), tried=f.get("tried"), why=f.get("why"), **_outcome(f, by_id))
+                security=f.get("security"), tried=f.get("tried"), why=f.get("why"), **_raised_by(f),
+                **_outcome(f, by_id))
+
+
+def _raised_by(f):
+    """The reviewer that raised `f`, as a field; no field when none is known."""
+    return {"raisedBy": f["raisedBy"]} if f.get("raisedBy") else {}
 
 
 def _item(row):
@@ -177,6 +191,17 @@ def _ruling_fault(ctx, ruling, findings, residuals, rd):
         return "no finding has that id"
     # axis: a ruling settles every finding merged into the one it names, so it must hold for each of them
     merged = [f for f in findings if f.get("became") == "merged" and f.get("into") == ruling["id"]]
+    if ruling["ruling"] == review_loop_shapes.LEAVE_FOR_OWNER:
+        # axis: only the advisor leaves a problem for the owner
+        if ruling["by"] != "advisor":
+            return "only the advisor leaves a problem for the owner"
+        critical = "a Critical is never left for the owner"
+        # axis: the finding the ruling names is no Critical
+        if finding.get("severity") == "Critical":
+            return critical
+        # axis: no finding merged into it is a Critical
+        if any(f.get("severity") == "Critical" for f in merged):
+            return critical
     faults = (_on_record_fault(ctx, _decision(ruling), _identity(f), residuals, rd) for f in [finding, *merged])
     return next((why for why in faults if why), None)
 
@@ -214,6 +239,40 @@ def verify_go_ahead(ctx, entry, residuals=None, readers=None):
         return _on_record_fault(ctx, _decision(ruling), {"title": entry["goAhead"]}, residuals, rr._readers(readers))
     except Exception as e:  # noqa: BLE001 — fail closed: a word that cannot be checked lets nothing on
         return f"the go-ahead could not be checked ({type(e).__name__})"
+
+
+def one_fix_keys(ctx, link, earlier, readers=None):
+    """(the stored keys the vet receipt at `link` orders one fix for, None), or (None, why it orders none). `earlier`
+    is what reading the pull request's latest review record returned."""
+    order = {"kind": finding_outcomes.SCOPE_RULING, "ref": {"url": link, "words": NARROWER_FIX}}
+    about = {"repoRoot": ctx["repoRoot"], "repo": ctx["repo"], "pr": ctx["pr"], "baseRef": ctx.get("baseRef"),
+             "rounds": {"count": 0}}
+    sources = rr.decision_source_reader(about, rr._readers(readers), lambda: [{"decidedBy": order, "outcome": RULING}])
+    got, why = finding_outcomes._linked_comment(order["ref"], sources())
+    if got is None:
+        return None, why
+    _, _, number, body = got
+    # axis: the order is a comment on the pull request under review
+    if number != ctx["pr"]:
+        return None, "the link is not on this pull request"
+    lines = body.splitlines() if isinstance(body, str) else []
+    # axis: only a vet receipt orders a fix
+    if not lines or lines[0].rstrip() != finding_outcomes.VET_RECEIPT_MARKER:
+        return None, "the comment is no vet receipt"
+    found = [finding_outcomes.CAP_CHOICE_MARKER.fullmatch(line.strip()) for line in lines]
+    marks = [mark for mark in found if mark and mark["choice"] == NARROWER_FIX]
+    if not marks:
+        return None, "the receipt orders no narrower fix"
+    if earlier.get("ok") is not True:
+        return None, "the pull request has no review record that can be read"
+    # axis: the order names the latest review record, so it never buys a second fix after that review posts one
+    if any(mark["record"] != earlier.get("url") for mark in marks):
+        return None, "the order names another review record than the latest"
+    keys = [mark["key"] for mark in marks]
+    # axis: each key names a finding that record leaves open or held
+    if not set(keys) <= {row["key"] for row in from_record(earlier)["open"]}:
+        return None, "the order names a finding the latest record does not leave open or held"
+    return keys, None
 
 
 def verify_rulings(ctx, rulings, findings, residuals=None, readers=None):
@@ -257,7 +316,8 @@ def from_record(record):
         if item is None:
             item = dict(_item(_relisted(f, taken)), tried=f.get("tried") or "",
                         why=f.get("why") or f.get("reason") or "", effect=f.get("effect") or f.get("title") or "")
-        opened.append(dict(item, id=_carried(item["id"], taken), key=rr._key(f)))
+        # axis: a finding raised again keeps the reviewer that first raised it
+        opened.append(dict(item, id=_carried(item["id"], taken), key=rr._key(f), **_raised_by(f)))
     return {"open": opened, "earlier": earlier}
 
 

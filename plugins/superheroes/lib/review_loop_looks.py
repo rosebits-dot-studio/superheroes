@@ -5,6 +5,7 @@ Stdlib and sibling lib modules only.
 Every changed file is read by a reviewer from outside every maker's family, unless git proves it an exact copy;
 whatever makes the risk or the size unclear means more reading, never less. The risk areas are always the read
 taken when the review started (``stored_risk``), never a live one."""
+import fnmatch
 import math
 import os
 import subprocess
@@ -26,6 +27,7 @@ import model_registry  # noqa: E402
 import preflight_probe  # noqa: E402
 import returning_review  # noqa: E402
 import review_loop_record  # noqa: E402
+import review_loop_shapes  # noqa: E402
 import seat_map  # noqa: E402
 import size_count  # noqa: E402
 
@@ -66,6 +68,14 @@ def binary(sections):
             if any(line.startswith(returning_review._BINARY_MARKERS) for line in section.splitlines())]
 
 
+def owes_test_account(path):
+    """Whether a look must account for `path` test by test: its own name marks it as a test."""
+    name = path.replace("\\", "/").split("/")[-1]
+    # axis: the file's own name decides and never its folder; `conftest.py` holds setup and no test
+    return (name != "conftest.py"
+            and any(fnmatch.fnmatchcase(name, pattern) for pattern in size_count.TEST_FILE_GLOBS))
+
+
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
     copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines
@@ -86,7 +96,7 @@ def change(repo_root, base, head, proof=None):
     bins = binary({f: by_file[f] for f in files})
     unsettled = sum(row["lines"] for row in counted["files"] if row["why"] == "unsettled")
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
-            "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
+            "testFiles": sorted(f for f in files if owes_test_account(f)), "delta": None,
             "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
             # axis: a binary file has no known size, deleted or not, whatever else its section shows
             # and a file that could not be read has none either, unless it is a link, whose text git shows
@@ -184,6 +194,10 @@ def coming_back(ctx, record, stored_risk, proof=None, ci_state=None):
         if review_loop_record.from_record(record)["open"]:
             return _answer("changed", "open-findings", "open findings are checked again",
                            last_reviewed=sha, delta="", counted=0)
+        # axis: a review that ended as not reviewed is never skipped over, whatever of the code it read
+        if (record.get("ending") or {}).get("ending") == review_loop_shapes.ENDED_NOT_REVIEWED:
+            return _answer("full", returning_review.WHY_INCOMPLETE,
+                           "the earlier review ended as not reviewed", last_reviewed=sha)
         return dict(_answer("none", last_reviewed=sha), why=covered["why"])
     proven = returning_review._cli_proven(repo_root, base, head, proof)
     got = returning_review.decide(repo_root, base, head, record, proven, ci_state=ci_state,
