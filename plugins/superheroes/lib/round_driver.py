@@ -111,6 +111,12 @@ import store_core  # noqa: E402
 import verification  # noqa: E402
 from finding_identity import finding_identity, finding_label, normalize_title, place_pair  # noqa: E402
 
+# This loop only finishes reviews already under way; new reviews run on review_loop.py.
+NEW_REVIEWS_ALLOWED = False
+NEW_REVIEW_ON_OLD_LOOP = "new-review-on-old-loop"
+NEW_REVIEW_ON_OLD_LOOP_DETAIL = ("start the review with `review_loop.py start`; a review already under way "
+                                 "needs its own session folder")
+
 # --- constants (the DIMENSIONS/AGENT_SUFFIX home, moved off the retired code_loop_plan) --------
 # The code leg is the FIVE shared reviewers. `grounding-reviewer` is spec-leg-only (doc
 # provenance) — deliberately absent here; test_dispatch_tables pins the per-leg subset.
@@ -13047,6 +13053,11 @@ def run_loop(seams, config=None):
 # Layer 2 — the stepwise CLI (next / submit)
 # =============================================================================================
 
+def _new_review_refusal():
+    """The answer to a `next` that would start a new review. It writes nothing."""
+    return {"ok": False, "reason": NEW_REVIEW_ON_OLD_LOOP, "detail": NEW_REVIEW_ON_OLD_LOOP_DETAIL}
+
+
 def cmd_next(session_dir, config_overrides=None):
     """Emit the ONE next action. Idempotent: a second `next` before a `submit` returns the same
     pending step + hash. A v1 state file is refused with a fresh-start message.
@@ -13077,6 +13088,9 @@ def _cmd_next_locked(session_dir, config_overrides=None):
                                       "attempt": None, "outcome": fault_reason, "fault": fault})
         return {"ok": False, "reason": loaded}
     if loaded is None:
+        # axis: no fresh state, session id, marker or journal row is made for a new review
+        if not NEW_REVIEWS_ALLOWED:
+            return _new_review_refusal()
         session_id, mint_reason = round_records.mint_session_id(session_dir)
         if mint_reason is not None or not session_id:
             _journal_append(session_dir, {"cmd": "next", "phase": None, "round": None,
@@ -19955,6 +19969,11 @@ def _dispatch(args):
         pre = _repair_before_fresh_checks(args.session_dir)
         if pre is not None:
             sys.stdout.write(json.dumps(pre) + "\n")
+            return 1
+        # axis: a new review reads this refusal ahead of every fresh-session check; a state a sealed commit still holds is saved state
+        if (not NEW_REVIEWS_ALLOWED and load_state(args.session_dir) == (True, None)
+                and not round_commit.staged_replace_contents(args.session_dir, STATE_FILE)):
+            sys.stdout.write(json.dumps(_new_review_refusal()) + "\n")
             return 1
         overrides = {}
         if args.leg:

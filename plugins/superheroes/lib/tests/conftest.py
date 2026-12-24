@@ -1,3 +1,4 @@
+import importlib.machinery
 import os
 import shutil
 import subprocess
@@ -207,6 +208,41 @@ def _cloud_launch_folder_is_the_fixture_repo():
         for module, folder_fn, folder_path_fn in reversed(saved):
             module._cloud_launch_folder_fn = folder_fn
             module._cloud_launch_folder_path_fn = folder_path_fn
+
+
+# Every loaded copy of the driver: the imported module, and each copy a test module loads from the file
+# by path. Some load theirs inside a test, so each is noted as it loads.
+_DRIVER_COPIES = [_round_driver]
+_new_reviews_open = False
+_exec_source_module = importlib.machinery.SourceFileLoader.exec_module
+
+
+def _exec_noting_driver_copies(loader, module):
+    _exec_source_module(loader, module)
+    if os.path.realpath(loader.path) == os.path.realpath(_round_driver.__file__):
+        _DRIVER_COPIES.append(module)
+        module.NEW_REVIEWS_ALLOWED = _new_reviews_open
+
+
+importlib.machinery.SourceFileLoader.exec_module = _exec_noting_driver_copies
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _old_loop_opens_new_reviews():
+    """The old loop's tests open their sessions on it, some in a module-scoped fixture, so each module
+    runs with new reviews allowed on every loaded copy of the driver. A test of the shipped behaviour
+    sets ``NEW_REVIEWS_ALLOWED`` to False itself, with ``monkeypatch``. Requests no other fixture, as
+    ``_cloud_launch_folder_is_the_fixture_repo`` does."""
+    global _new_reviews_open
+    try:
+        _new_reviews_open = True
+        for module in _DRIVER_COPIES:
+            module.NEW_REVIEWS_ALLOWED = True
+        yield
+    finally:
+        _new_reviews_open = False
+        for module in _DRIVER_COPIES:
+            module.NEW_REVIEWS_ALLOWED = False
 
 
 def _neutral_git(cwd, *args):
