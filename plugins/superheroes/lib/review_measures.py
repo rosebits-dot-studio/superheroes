@@ -12,7 +12,8 @@ The input file is one JSON object the advisor assembles at the pass; a key it le
 read it unmeasured, with that reason, never zero:
   records       every review record written for the window's PRs, all sessions (`review_record.py read-all`: its
                 `records`, plus each `unreadable` entry as it is); a record's
-                `sessionCost` is the field the review record writer sets (#2307)
+                `sessionCost` is the field the review record writer sets (#2307), and a record without that
+                key is read from the `cost` the writer builds from engine records
   ciRuns        one item per CI run on a window PR: {"pr", "minutes", "suiteMinutes" (the suite job, or null)}
   escapes       the misses log as `review_learning.py tally` reads it; an item may also name its "pr" and "key". A
                 leftover cap choice reads `escaped` only when a non-false-claim item names the same pr and key,
@@ -27,11 +28,12 @@ read it unmeasured, with that reason, never zero:
 Counting rules (written fresh: the post-0.43 assessment's counting scripts did not reach this build):
   - A PR is in the window when one of its review records is dated (`writtenAt`) inside it; only in-window records count.
   - A session's figures come from its latest record. Rounds per PR sum the sessions' `rounds.count`.
-  - Reviewer cost comes only from each session's latest record's `sessionCost`: its tokens only when it is complete,
+  - Reviewer cost comes only from each session's latest record's `sessionCost`, or, when that record has no such key,
+    from its `cost` and its reviewer rows' `cost` in the same shape (`_from_cost`): its tokens only when it is complete,
     its minutes when no run lacks a figure (#2545); `runs: 0` adds zero; a record without a well-formed one reads unmeasured, never zero.
     A seat's tokens are a number only when every in-window session that ran it has a complete `sessionCost` whose `bySeat` names it, and its minutes likewise when every such session's `sessionCost` has no run lacking a figure (an incomplete one's `bySeat` also counts as a run); a finding's lens never blanks a cost, and any other seat reads unmeasured.
     A session with a partial run (#2514: `runsPartial` of one or more, written when a silence-watchdog-ended attempt left no usage total beside a measured one) is never complete, so its PR stays out of the tokens figures; but a partial run's minutes are every attempt's wall time, so a PR whose only shortfall is partial runs counts in the minutes figures. A `sessionCost` that says `complete` with a partial run is not well-formed. A seat unmeasured only because every session that blanks it is partial-only (no run lacking a figure, one or more partial) reads `cost-partial`, which is now only ever a tokens reason in practice (a partial-only session does not blank minutes); any other blanking keeps `cost-not-recorded`.
-    The window figures are over the measured PRs, and `prsLeftOut.<k>` counts the rest for that measure (`count`), saying why (`why`) and how many of them hold a session with a partial run (`partial`); a PR left out for `k` only because every session unmeasured for `k` has a latest record with no `sessionCost` key (a hand-written account) counts under `prsLeftOut.<k>.handWritten`, not in `count`, so each left-out PR counts once. Each measure is read on its own, and `partial` counts only the PRs under `count`, so it never exceeds `count`; a PR left out of a measure only by hand-written sessions counts under `handWritten` for it even beside a partial session.
+    The window figures are over the measured PRs, and `prsLeftOut.<k>` counts the rest for that measure (`count`), saying why (`why`) and how many of them hold a session with a partial run (`partial`); a PR left out for `k` only because every session unmeasured for `k` has a latest record with no `sessionCost` key and no readable `cost` (a hand-written account) counts under `prsLeftOut.<k>.handWritten`, not in `count`, so each left-out PR counts once. Each measure is read on its own, and `partial` counts only the PRs under `count`, so it never exceeds `count`; a PR left out of a measure only by hand-written sessions counts under `handWritten` for it even beside a partial session.
   - Finding outcomes read each PR's latest record, one per finding key, merged members left out, and count for the seats the finding's `raisedBy` names, never its lens; one that names no lens seat, or only a seat that did not run on the PR (in any of its valid records, in the window or not), counts under `unattributed` and credits that seat nothing, and a PR with a counted finding that has no `raisedBy` leaves the outcomes of every seat that ran on it unmeasured (`raising-seat-not-recorded`). An
     undecided finding is `open`. Seats are named through `review_learning._seats`.
   - A loop came back clean when the record a vet read (the PR's latest at or before the vet) is `reviewed` with
@@ -88,7 +90,9 @@ WATCHDOG_ENDS_SINCE = (0, 48, 0)  # the first release whose records list silence
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 ROW_KEYS =("schema", "window", "writtenAt", "prs", "measures", "seatingRow", "leftOut", "unmeasured")
 # `extra-audit-round` is a spelling read from receipts; no new receipt writes it
-CAP_CHOICES = ("extra-audit-round", "leftover", "rethink")
+CAP_CHOICES = ("extra-audit-round", "leftover", "rethink", "narrower-fix")
+# a row written before `narrower-fix` was a choice holds the others only
+_EARLIER_KEYS = {"capChoices": set(CAP_CHOICES) - {"narrower-fix"}}
 COSTLY = ("lateFindsOnUnchangedCode", "repeatFindingLocations")
 COSTLY_BASES = ("monthly", "sample")
 MEASURE_KEYS = {"roundsPerPr": ("median", "p90"), "sessionsPerPr": ("median", "p90", "shareOverOne"),
@@ -156,12 +160,51 @@ def _nat(v):
     return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 
 
+def _ran_rows(rows):
+    """The reviewer rows that ran in this record: not `not-run`, and not carried from an earlier head."""
+    return [x for x in rows if x["ran"] != review_record.RAN_NOT_RUN and "carried" not in x]
+
+
+def _from_cost(rec):
+    """The record's own `cost` in the `sessionCost` shape, or None: a `cost` the record writer did not build from
+    engine records, one with a figure that is not a number, or one with no reviewer run that has a figure (a record
+    written by hand). The totals are the record's; the runs and the per-reviewer split are its rows that ran. A run
+    with minutes and no tokens is partial; a run with no minutes is one without a figure."""
+    cost = rec.get("cost")
+    if not (isinstance(cost, dict) and cost.get("source") == "engine records"):
+        return None
+    tokens, minutes = cost.get("tokens"), cost.get("minutes")
+    # axis: a total that is not a number reads unmeasured, never zero
+    if _num(minutes) is None or not (tokens is None or _nat(tokens)):
+        return None
+    by, without, partial, measured = {}, 0, 0, False
+    for row in _ran_rows(rec["reviewers"]):
+        got = row.get("cost") if isinstance(row.get("cost"), dict) else {}
+        t = got.get("tokens") if tokens is not None and _nat(got.get("tokens")) else None
+        m = _num(got.get("minutes"))
+        measured = measured or t is not None or m is not None
+        # axis: a run with a figure missing leaves the session's figure unmeasured, never short
+        if m is None:
+            without += 1
+        elif t is None:
+            partial += 1
+        seat = by.setdefault(row["name"], {"tokens": 0, "minutes": 0.0, "runs": 0})
+        seat.update(tokens=seat["tokens"] + (t or 0), minutes=round(seat["minutes"] + (m or 0), 1), runs=seat["runs"] + 1)
+    if not measured:
+        return None
+    return {"tokens": tokens or 0, "minutes": minutes, "runs": sum(v["runs"] for v in by.values()),
+            "runsWithoutFigure": without, **({"runsPartial": partial} if partial else {}),
+            "complete": not without and not partial, "bySeat": by}
+
+
 def _session_cost(rec):
     """The record's `sessionCost` when well-formed (the shape #2307 writes), else None: that session's cost is then
-    unmeasured, and nothing else about the record is. An optional `runsPartial` (#2514) must be an int of one or more
-    that with `runsWithoutFigure` fits within `runs`; `complete` is true only when no run lacks a figure and none is
-    partial. A record without `runsPartial` reads as before."""
-    sc = rec.get("sessionCost")
+    unmeasured, and nothing else about the record is. A record with no `sessionCost` key is read from its `cost`
+    (`_from_cost`). An optional `runsPartial` (#2514) must be an int of one or more that with `runsWithoutFigure`
+    fits within `runs`; `complete` is true only when no run lacks a figure and none is partial. A record without
+    `runsPartial` reads as before."""
+    # axis: `sessionCost`, when the record has one, is read in place of `cost`
+    sc = rec["sessionCost"] if "sessionCost" in rec else _from_cost(rec)
     ok = (isinstance(sc, dict) and _nat(sc.get("tokens")) and _nat(sc.get("runs")) and _nat(sc.get("runsWithoutFigure"))
           and _num(sc.get("minutes")) is not None and isinstance(sc.get("complete"), bool)
           # axis: a `runsPartial` that is not an int of one or more within the runs makes the record's cost unmeasured — see bite-proof record i2514_partial_cost
@@ -192,9 +235,8 @@ _raiser = review_learning._raiser  # the one raiser rule lives in review_learnin
 
 
 def _ran_seats(rows):
-    """The lens seats the reviewer rows show ran: not `not-run`, and not carried from an earlier head."""
-    return {s for x in rows if x["ran"] != review_record.RAN_NOT_RUN and "carried" not in x
-            for s in review_learning._seats(x["name"])}
+    """The seats the reviewer rows show ran."""
+    return {s for x in _ran_rows(rows) for s in review_learning._seats(x["name"])}
 
 
 def _sum(vals, k, exact=False):
@@ -211,7 +253,7 @@ def _r1(spread):
 
 def _pr_cost(rs, k):
     """A PR's reviewer cost for `k`, the sum of its sessions' (`rs` is its in-window records), each read from the
-    session's latest record's `sessionCost`: zero when it ran nothing, its figure when whole for `k`, else unmeasured.
+    session's latest record (`_session_cost`): zero when it ran nothing, its figure when whole for `k`, else unmeasured.
     Tokens are whole only for a complete `sessionCost`; minutes for one with no run lacking a figure (#2545), so a PR
     whose only shortfall is partial runs has minutes and no tokens."""
     figures = []
@@ -229,10 +271,12 @@ def _hand_written_only(rs, k):
     """True when a PR left out of the `k` cost figure is left out only because it was hand-written: every in-window
     session whose figure is unmeasured for `k` (by `_pr_cost`, which reads `_whole(sc, k)`, so each measure is judged on its own)
     has a latest record with no `sessionCost` key at all (the session writer
-    writes one on every record). A `sessionCost` that is present but malformed or incomplete is incomplete, never hand-written."""
+    writes one on every record) and no `cost` to read in its place. A `sessionCost` that is present but malformed or
+    incomplete is incomplete, never hand-written."""
     unmeasured = [_latest(recs) for recs in _by_session(rs) if _pr_cost(recs, k) is None]
     # axis: a session counts hand-written only when its latest record carries no sessionCost key, and a PR only when every unmeasured session does — see bite-proof record i2515_hand_cost
-    return bool(unmeasured) and all("sessionCost" not in r for r in unmeasured)
+    # axis: a session whose cost is read from `cost` is never hand-written
+    return bool(unmeasured) and all("sessionCost" not in r and _session_cost(r) is None for r in unmeasured)
 
 
 def _cap_outcome(choice, key, pr, later, escapes, before=frozenset()):
@@ -249,14 +293,16 @@ def _cap_outcome(choice, key, pr, later, escapes, before=frozenset()):
     later = sorted(later, key=lambda r: r["writtenAt"])
     if choice == "extra-audit-round":
         later = [r for r in later if "extraAudit" in r["rounds"]]  # the follow-up R9 names: a record of the audit round
-    else:  # the rethink: the first session that had not written before the vet, at its latest
+    else:  # the rethink and the narrower fix: the first session that had not written before the vet, at its latest
         later = [r for r in later if r["sessionId"] not in before]
         later = [r for r in later if r["sessionId"] == later[0]["sessionId"]] if later else later
     if not later:
         return "pending"
     if choice == "rethink":
         return "converged" if _clean(later[-1]) else "not-converged"
-    found = [f for f in later[0]["findings"] if (f.get(session_contract.FINDING_KEY_FIELD) or f.get("id")) == key]
+    # axis: a narrower fix is judged on its own finding at the new session's latest record, an audit round at its first
+    at = later[-1] if choice == "narrower-fix" else later[0]
+    found = [f for f in at["findings"] if (f.get(session_contract.FINDING_KEY_FIELD) or f.get("id")) == key]
     return "settled" if found and all(not _open(f) for f in found) else "not-settled"
 
 
@@ -502,8 +548,7 @@ def compute(inp, start, end, written_at=None):
         sizes = collections.Counter()
         for ss in per:
             for r in ss:
-                ran = [x for x in r["reviewers"] if x["ran"] != review_record.RAN_NOT_RUN and "carried" not in x]
-                sizes[str(len({s for x in ran for s in review_learning._seats(x["name"])}))] += 1
+                sizes[str(len(_ran_seats(r["reviewers"])))] += 1
         m["panels"] = {"sizes": dict(sizes), "sessions": sum(n)}
     m.update(_release_measures(inp, prs, every, sessions, reason, miss))
 
@@ -603,8 +648,9 @@ def problems(row):
     a, b = (_day(w.get(k)) if isinstance(w, dict) else None for k in ("from", "until"))
     if a is None or b is None or b < a:
         out.append("the window is not two ISO dates in order")
+    # axis: a row written before a key was added still reads and renders
     out += ["%s does not hold exactly %s" % (k, keys) for k, keys in MEASURE_KEYS.items()
-            if isinstance(m.get(k), dict) and set(m[k]) != set(keys)]
+            if isinstance(m.get(k), dict) and set(m[k]) not in (set(keys), _EARLIER_KEYS.get(k))]
     if isinstance(m.get("seats"), dict) and not all(isinstance(s, dict) for s in m["seats"].values()):
         out.append("a seat is not a dict")
     # axis: a by-release measure holds a value or unmeasured per release, and a count of unplaced — see bite-proof record i2498_by_release

@@ -680,7 +680,8 @@ Codex tier map: each Claude tier that has a codex peer runs the codex model that
 An optional per-role `enginePreferences.codexModels` pin may select `gpt-6.2-sol` (the
 default), the pin-only `gpt-5.6-sol`, `gpt-6-sol` or `gpt-6.1-sol` (valid only for a role
 with a codex cell, at that role's own effort), or `gpt-6.2-astra` or the pin-only
-`gpt-6-astra` for `reviewer-deep` only (at effort `high`); a pinned model runs at the
+`gpt-6-astra` for `reviewer-deep` only (at effort `high`), or the pin-only `gpt-6.3-astra`
+for `reviewer-deep` or `reviewer` (at effort `high`); a pinned model runs at the
 effort of its own registry rung, not the role's configured effort. A pin to the retired
 `gpt-5.6-terra` is refused by name
 (`model-retired: gpt-5.6-terra is retired; use gpt-6.2-sol`), never falling back silently.
