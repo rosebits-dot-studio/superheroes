@@ -113,7 +113,7 @@ def test_native_stacks_keeps_never_bring_current_mid_review():
     # axis: the section keeps the rule that a layer is not brought current while its review loop is open
     section = _stays_current()
     _assert_mid_review_catch_up_is_refused(section)
-    assert "`view-head-anchor-mismatch`" in section
+    assert "`moved`" in section
 
 
 def test_native_stacks_holds_no_stop_and_restart_wording():
@@ -130,7 +130,7 @@ def test_native_stacks_pushes_a_layer_before_its_review():
     assert "pushes the layer's branch and has its draft pull request open" in section
     assert "before `review-code` starts on a layer" in section
     assert "pushes them again before any fresh review session" in section
-    assert "`view-head-anchor-mismatch`" in section
+    assert "`no-pull-request`" in section
 
 
 # --- review-code ----------------------------------------------------------------------------------

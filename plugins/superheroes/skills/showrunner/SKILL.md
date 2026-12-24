@@ -31,7 +31,7 @@ reviewer **outside every maker's family** and (b) the owner's **per-change autho
 standing grants; every micro change is authorized on its own, and the authorizing owner is
 independent of the maker **but is not comparing the change against a build record they have read**:
 no build brief, no advisor vet — the reviewer receipt and the explicit authorization are what stand
-in; post both where `review-discipline.md` names their durable home (`### Micro — owner authorization`). That reviewer keeps the same 4-round cap and only-what-changed rule as every lane.
+in; post both where `review-discipline.md` names their durable home (`### Micro — owner authorization`). That reviewer keeps the same 4-round cap and only-what-changed rule as the light lane.
 
 The change must **pass the quiet-failure question** unless the owner **explicitly waives it** —
 **owner-only, per change, never a standing grant; the risk must be stated explicitly** (the single
@@ -307,8 +307,8 @@ above).
    **Check the single reviewer's availability yourself at kickoff** (light and micro, as bounded in
    `review-discipline.md`; on light this covers the test reviewer `test-role` too, seated beside the
    one reviewer when the change touches a test). When no reviewer outside the makers' families is available, the change
-   resolves upward (a light call becomes full when an independent full panel can be composed, and
-   parks otherwise; micro resolves as § Micro — hard-line edit says),
+   resolves upward (a light call becomes full when a full-lane review can get reviewers outside those
+   families, and parks otherwise; micro resolves as § Micro — hard-line edit says),
    never a wait for the owner. The single reviewer's review record, with the test reviewer's row
    when it is seated, answers to the reading rule in
    `review-discipline.md` (§ What never changes in any lane), which owns the criterion, the retry,
@@ -414,7 +414,7 @@ above).
      **Post the receipt first, then write the owner half that points at it**. **Check the slot against your most recent receipt whenever you
      next read this PR's body.** **Read `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/vetting.md` when the slot is missing, unstamped, or stale.**
    - **Time the vet by the show-it level, not by attendance.** **Read `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/vetting.md` when the call is show it.**
-   - **You may escalate to a full panel before merge when the lane call looks wrong** — the vet is
+   - **You may escalate to a full-lane review before merge when the lane call looks wrong** — the vet is
      the backstop for lane calls in both directions. **Read
      `${CLAUDE_PLUGIN_ROOT}/skills/showrunner/reference/vetting.md` when you doubt the lane or vet
      a gate** — it holds the triggers and how to size the escalation.
@@ -435,15 +435,15 @@ above).
    it holds the enumerable net.
    **Fail-direction is explicitly not an owner call** — inside a policy already chosen it applies a
    set rule to a new case, which is always craft
-   ([always craft](${CLAUDE_PLUGIN_ROOT}/rubric/owner-vs-craft-line.md#always-craft)); the premortem
-   and security lenses own it, and routing it up is a craft call dressed as a consequence.
+   ([always craft](${CLAUDE_PLUGIN_ROOT}/rubric/owner-vs-craft-line.md#always-craft)); the review
+   owns it, and routing it up is a craft call dressed as a consequence.
    **Three presentation levels** — **show it** / **say it** / **nothing to see** (the mapping from
    the retired tier numbering lives in `review-discipline.md`); only **show it** spends owner
    attention before the click:
    1. **show it** — both tests → owner spot-check before the click — prose voice, app feel, a cost
       trade, a changed default.
    2. **say it** — perceivable but a craft call → the PR states the change in plain language, no
-      spot-check — fail-direction flips, receipt-shape changes, storage moves; the panel is the check.
+      spot-check — fail-direction flips, receipt-shape changes, storage moves; the review is the check.
    3. **nothing to see** — neither test → nothing perceivable to judge — internal correctness, tech
       debt, bug fixes with no perceivable surface.
    When a change is both, **show it** wins.

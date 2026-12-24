@@ -43,8 +43,9 @@ The omission floor is what `## What we're accepting` can never leave out:
   aside, every kind of dash read as `-` and the punctuation around it ignored; the title is matched by its words, ignoring
   case, quotes and punctuation (`lib/leftover_accepting.py` states both). A finding a higher layer of the same stack fixes
   gets the line `<id> <title> — fixed-above #<layer PR> <commit>` instead of an acceptance, and that line is shown on the
-  sheet as fixed above. Every break-it test the review record shows as
-  `not run: transit-redacted` is named here as a missing proof. When there are genuinely none, write exactly **None**, the same word *Follow-ups for the advisor* uses.
+  sheet as fixed above. In a review started on the old loop, every break-it test the review record
+  shows as `not run: transit-redacted` is also named here as a missing proof. When there are genuinely
+  none, write exactly **None**, the same word *Follow-ups for the advisor* uses.
 - **`## How to see it`.** On a show-it PR, read the project's `## Show-it surface` declaration in
   `core.md` for the level and shape, then carry the concrete instance here. An absent declaration
   means level `none`, disclosed. The section carries the entry point (the URL or the command) and
@@ -62,7 +63,7 @@ levels and the presentation standard live in `rubric/review-discipline.md` § Pr
 ## Commands the owner runs
 
 A command block the owner is asked to run that names a database tool or reads a Keychain item lives
-only in a committed file on the PR's branch, so the review panel reads it like any other changed
+only in a committed file on the PR's branch, so the review reads it like any other changed
 file. The PR body points to that file and tells the owner to run the file (`bash <path>`) rather than
 paste its lines, because a pasted block can run differently in the owner's shell. Whether the file
 stays after merge (at an existing `ops/` or `scripts/` path) or is removed before merge is the
@@ -171,7 +172,7 @@ The build record holds, below the marker:
   row has any may write a single line, `Refusals: none`, in place of the column.
 - **In both lanes**, the reworks the third-rework tripwire counts, typed or dispatched: one line each
   with the surface, the commit, and who did it, or `Reworks: none`. Only a mechanical fix applied inside
-  `review-code`'s own rounds is left out (`rubric/review-discipline.md` § The third-rework tripwire).
+  a `review-code` fix turn is left out (`rubric/review-discipline.md` § The third-rework tripwire).
 - **In both lanes**, the *Follow-ups for the advisor* section, the size tripwire row, and the
   disclosed degradations section, each described below.
 
@@ -216,11 +217,20 @@ included), and `fixed-above-unverified` when the stack cannot be read. On a stac
 catch-up step (`rubric/native-stacks.md` § How a stack stays current), while the PR's pushed head is
 behind its lower layer's current head, or `stack-lower-unreadable` when that head cannot be read.
 
+It refuses `review-not-settled` while the latest record's review ended `not reviewed` or was
+abandoned, leaves open a problem that must be fixed, or holds a Critical for the owner. The PR stays
+a draft. For `not reviewed`, clear what stopped the run and run `review-code` again, or follow the
+owner's go-ahead. For an open problem or a held Critical, tell the advisor and wait. You never settle
+one alone, and never start another review just to get more turns
+(`skills/review-code/SKILL.md` § Settling an open problem).
+
 **Read the review record write's transit result, in every build.** After every review-record write
-(`review_record.py write`, or the session writer), read its `transit`. On `matched`, nothing is owed.
-Otherwise copy its `transitLine` into the build record's Disclosed degradations as it is (and, in a
-cloud build, into the handback comment too, per `cloud.md` § Text changed in transit). On the refusal
-`review-record-unreadable-after-write` there is no handback: the record is missing, so follow
+you make (`review_record.py write`, or the old loop's session writer), read its `transit`. On
+`matched`, nothing is owed. Otherwise copy its `transitLine` into the build record's Disclosed
+degradations as it is (and, in a cloud build, into the handback comment too, per `cloud.md` § Text
+changed in transit). In the full lane the program posts the record and prints no transit result: read
+it with `review_record.py read --pr <n>` and disclose the `transitDamage` it shows, if any. On the
+refusal `review-record-unreadable-after-write` there is no handback: the record is missing, so follow
 `skills/review-code/reference/review-record.md` § When it refuses. This rule applies to local and
 cloud builds alike.
 
@@ -264,7 +274,7 @@ The PR body carries a DoD disposition table, marked `<!-- superheroes:dod-table 
 issue or spec. It sits below the build-record marker, never in the advisor-vet slot span. It has one row per Definition-of-Done bullet, each **done** with an evidence pointer,
 or **deferred** with a filed issue and a one-line reason. It differs from the review dispositions
 table: that one grades review findings, and this one grades every specified claim as shipped,
-deferred, or dropped. It is the honesty marker the review seat verifies (CONVENTIONS `§10.7`,
+deferred, or dropped. It is the honesty marker the vet checks (CONVENTIONS `§10.7`,
 `rubric/review-discipline.md`).
 
 ## Disclosed degradations
@@ -293,7 +303,7 @@ harmless one stays only in the build record: it is never a body acceptance, so t
 accounting never counts it. On the merge sheet, the advisor may mention a harmless one as a line of
 the sheet's routine "What you're accepting" fold item; such a fold line is sheet-side, is not a body
 acceptance, and needs no accounting entry. A costly one keeps its line, and so its sheet card, until
-its fix lands. The review seat checks that each **costly** bullet has a consequence line in the owner
+its fix lands. The vet checks that each **costly** bullet has a consequence line in the owner
 half.
 
 **A calibration degradation is read off the review record, never off the sanitized view.** Before you disclose that a review seat lacked its calibration (`core.md`, `review-crew.md` or `CLAUDE.md` stripped, missing or withheld), read that seat's line in the review record: its `calibrationRead` is the measurement. The sanitized view's strip list says only what left the seat's working directory; seats are handed their calibration by absolute path, outside the view. Disclose a seat that lacked calibration only with this marker, one Markdown code span inside a degradation bullet:
@@ -314,15 +324,15 @@ A change that alters meaning gets reviewed again. Pure wording does not.
 
 | What changed since the last review | What it needs |
 |---|---|
-| Only hunks that change no meaning: wording that changes no claim and states no rule | no review, once CI is green on the new head and the vet's head-coverage check answers `proven`, or `judgement` that the vet clears. A `needs-review` answer sends it to the second row; a renamed or moved file usually gets that answer |
+| Only hunks that change no meaning: wording that changes no claim and states no rule | no review, once CI is green on the new head and the vet's head-coverage check answers `proven`, or `judgement` that the vet clears. A `needs-review` answer sends it to the second row, except one with the why token `review-not-settled` (the advisor settles that finding first); a renamed or moved file usually gets that answer |
 | Anything else | another review, with the scope the returning-review decider answers: `changed` reads only what changed since the last reviewed commit, `full` reads the whole change again |
 
 Product code, a test's assertions or inputs, configuration, CI, a hook, a rule that a session or a gate
 follows, and a claim the PR makes all change meaning. A hunk you cannot clearly call meaningless takes the
 second row.
 
-- **You never pick the scope yourself.** In the full lane, run `review-code` again: it asks the decider
-  and runs what it answers. In the light lane, save what
+- **You never pick the scope yourself.** In the full lane, run `review-code` again: the program picks
+  what to read and checks the open findings again. In the light lane, save what
   `python3 -B <plugin root>/lib/review_record.py read --pr <n>` prints to a file and ask the decider with
   `python3 -B <plugin root>/lib/returning_review.py decide --repo-root <worktree> --base <pinned base> --earlier-record <that file> --head <head under review> --delta-out <scratch patch>`.
   - `full`: the build moves up a lane (`rubric/review-discipline.md` § A build that moves up a lane) and
