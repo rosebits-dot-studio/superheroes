@@ -70,6 +70,8 @@ def _assert_new_review_refused(proc, out):
 
 @pytest.mark.parametrize("env_name_set", (False, True))
 def test_next_on_an_empty_folder_refuses_and_leaves_it_as_it_was(tmp_path, env_name_set):
+    # axis: an empty folder; the old loop opening a review there, a variable named like its switch letting it, or a
+    # refusal that writes
     repo = _repo(tmp_path)
     folder = _empty_folder(tmp_path)
     git_dir_before = sorted(os.listdir(os.path.join(repo["root"], ".git")))
@@ -87,6 +89,7 @@ def test_next_on_an_empty_folder_refuses_and_leaves_it_as_it_was(tmp_path, env_n
     ("--seat-map", "{missing}"),
 ))
 def test_next_with_fresh_session_flags_reads_the_same_refusal(tmp_path, flag, value):
+    # axis: a new review's own flags; one of them read, or refused for its value, before the old loop says it is closed
     folder = _empty_folder(tmp_path)
     seats = tmp_path / "seats.json"
     seats.write_text("{}", encoding="utf-8")
@@ -97,6 +100,7 @@ def test_next_with_fresh_session_flags_reads_the_same_refusal(tmp_path, flag, va
 
 
 def test_cmd_next_refuses_and_writes_nothing(tmp_path, monkeypatch):
+    # axis: the function under the command line; the refusal kept only by the command line, or the git folder written to
     repo = _repo(tmp_path)
     folder = _empty_folder(tmp_path)
     git_dir = os.path.join(repo["root"], ".git")
@@ -110,6 +114,7 @@ def test_cmd_next_refuses_and_writes_nothing(tmp_path, monkeypatch):
 
 
 def test_a_mirror_that_cannot_be_trusted_opens_no_new_review(tmp_path):
+    # axis: a torn mirror and no state; taken for a review under way, or for leave to start one
     folder = _empty_folder(tmp_path)
     (folder / RD.MIRROR_FILE).write_text("{torn", encoding="utf-8")
     before = _snapshot(folder)
@@ -119,6 +124,7 @@ def test_a_mirror_that_cannot_be_trusted_opens_no_new_review(tmp_path):
 
 
 def test_a_folder_that_does_not_exist_is_refused_by_the_command_line_and_not_made(tmp_path):
+    # axis: a folder that is not there; made by the refusal
     folder = tmp_path / "absent"
     proc, out = _next(folder)
     assert proc.returncode == 2 and out is None
@@ -128,6 +134,7 @@ def test_a_folder_that_does_not_exist_is_refused_by_the_command_line_and_not_mad
 # --- a review already under way -----------------------------------------------------------------
 
 def test_next_on_saved_state_gives_its_pending_step(tmp_path):
+    # axis: a review under way; refused with the new ones, or given another step than its own
     repo = _repo(tmp_path)
     session_dir, _diff = _session(tmp_path, repo)
     ok, state = RD.load_state(session_dir)
@@ -138,6 +145,7 @@ def test_next_on_saved_state_gives_its_pending_step(tmp_path):
 
 
 def test_a_missing_state_with_a_valid_mirror_is_repaired_and_goes_on(tmp_path):
+    # axis: a lost state with a good mirror; taken for a folder with no review, or repaired to something else
     repo = _repo(tmp_path)
     session_dir, _diff = _session(tmp_path, repo)
     saved = _read_bytes(_state_path(session_dir))
@@ -149,6 +157,7 @@ def test_a_missing_state_with_a_valid_mirror_is_repaired_and_goes_on(tmp_path):
 
 
 def test_a_first_state_still_held_by_a_sealed_commit_is_saved_state(tmp_path, monkeypatch):
+    # axis: a first state sealed and not yet written out; taken for a folder with no review
     repo = _repo(tmp_path)
     real_begin = round_commit.begin
 
@@ -171,6 +180,7 @@ def test_a_first_state_still_held_by_a_sealed_commit_is_saved_state(tmp_path, mo
 
 
 def test_an_old_review_at_its_last_steps_finishes_and_writes_its_record(tmp_path, monkeypatch):
+    # axis: a review past its fixes; stopped before its end, or before its record is posted
     session, gitdir, head_path = drive._bootstrap(tmp_path)
     findings = [drive._blocking_finding("missing bounds guard", 2)]
     drive._drive_to_phase(session, gitdir, findings, head_path, RD.P_AUDITS)
@@ -187,6 +197,7 @@ def test_an_old_review_at_its_last_steps_finishes_and_writes_its_record(tmp_path
 
 
 def test_a_held_lock_on_saved_state_answers_as_before(tmp_path):
+    # axis: a review another call holds; told the old loop is closed in place of `next-locked`
     repo = _repo(tmp_path)
     session_dir, _diff = _session(tmp_path, repo)
     with round_records.session_lock(session_dir):
@@ -197,6 +208,7 @@ def test_a_held_lock_on_saved_state_answers_as_before(tmp_path):
 # --- folders that keep the answer they had ------------------------------------------------------
 
 def test_a_damaged_state_with_no_mirror_keeps_its_own_answer(tmp_path):
+    # axis: a state nobody can read; told the old loop is closed, which hides the damage
     folder = _empty_folder(tmp_path)
     (folder / RD.STATE_FILE).write_text("{torn", encoding="utf-8")
     proc, out = _next(folder)
@@ -204,6 +216,7 @@ def test_a_damaged_state_with_no_mirror_keeps_its_own_answer(tmp_path):
 
 
 def test_an_unfinished_state_of_an_earlier_version_meets_the_upgrade_refusal_first(tmp_path):
+    # axis: a state of an earlier version; told the old loop is closed in place of what to do about the version
     folder = _empty_folder(tmp_path)
     (folder / RD.STATE_FILE).write_text(json.dumps({"schemaVersion": 2}), encoding="utf-8")
     proc, out = _next(folder)
@@ -264,6 +277,8 @@ def _driver_calls(path, relative):
 
 
 def test_every_shipped_caller_of_a_state_maker_is_named():
+    # axis: a shipped function that makes the old loop's state and is not on the list above, or a line there with no
+    # caller
     found = set()
     for base, dirs, files in os.walk(_PLUGIN):
         dirs[:] = [d for d in dirs if d != "tests"]

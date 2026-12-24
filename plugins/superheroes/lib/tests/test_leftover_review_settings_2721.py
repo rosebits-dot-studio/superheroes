@@ -71,6 +71,7 @@ def test_the_interpreter_carries_a_note(tmp_path):
 
 
 def test_nothing_left_over_or_nothing_readable_is_an_empty_list(tmp_path):
+    # axis: no leftover, no file, no settings block, pins that are no map; an entry made up, or an error raised
     root = repo(tmp_path, core())
     assert leftover.found(root) == []
     assert leftover.found(root, str(tmp_path / "absent.md")) == []
@@ -111,6 +112,7 @@ def test_each_removal_command_removes_its_setting_and_no_other(tmp_path):
 
 
 def test_the_calibration_carries_the_leftovers(tmp_path):
+    # axis: a project with leftovers; found, and left out of what the review reads at its start
     project = Project(tmp_path, base={CORE: with_settings(core())})
     assert names(project.calibration()["leftover"])[-1] == ("breakItInterpreter", None)
 
@@ -132,6 +134,7 @@ def test_the_programs_output_names_them_and_the_review_runs(tmp_path):
 
 
 def test_a_project_with_none_prints_nothing_extra(tmp_path):
+    # axis: a project with no leftover; an empty `leftoverSettings` printed in every answer
     assert "leftoverSettings" not in World(tmp_path).start()
 
 

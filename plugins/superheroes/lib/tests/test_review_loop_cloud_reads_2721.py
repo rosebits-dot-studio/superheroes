@@ -167,8 +167,9 @@ def test_the_live_read_is_over_rest(monkeypatch):
 
 
 def test_no_events_is_no_base_change(monkeypatch):
+    # axis: a page that was read and is empty; taken for one that was not read
     got, _ = live(monkeypatch, {PULL: LIVE, EVENTS % 1: []})
-    assert got["baseChangedAt"] is None
+    assert got["baseChangedAt"] is None and "eventsUnread" not in got
 
 
 @pytest.mark.parametrize("events", [{}, {EVENTS % 1: [changed("2026-01-03T00:00:00Z")] * 100}])
@@ -188,6 +189,20 @@ def test_a_read_that_is_not_whole_is_no_answer(monkeypatch, answers):
 
 
 def test_outside_a_cloud_session_the_live_read_is_the_one_query(monkeypatch):
+    # axis: one GraphQL query, for this pull request of this repository, and its answer read into the five values
     monkeypatch.delenv(cloud_pass.CLOUD_ENV)
-    got, asked = live(monkeypatch, {})
-    assert got is None and asked == [None]
+    pull = {"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": "abc", "baseRefName": "main"}
+    held = dict(pull, timelineItems={"nodes": [{"createdAt": "2026-01-04T00:00:00Z"}]})
+    asked = []
+
+    def run(self, argv, cwd, timeout=None):
+        asked.append(argv)
+        given = dict(word.split("=", 1) for word in argv[4::2])
+        right = argv[:3] == ["gh", "api", "graphql"] and (
+            given["owner"], given["name"], given["number"]) == ("owner", "name", "7")
+        answer = {"data": {"repository": {"pullRequest": held}}}
+        return subprocess.CompletedProcess(argv, 0 if right else 1, json.dumps(answer).encode() if right else b"", b"")
+
+    monkeypatch.setattr(round_driver._VerifyCi, "_run", run)
+    assert test_line._read_pull_request(CTX) == dict(pull, baseChangedAt="2026-01-04T00:00:00Z")
+    assert len(asked) == 1
