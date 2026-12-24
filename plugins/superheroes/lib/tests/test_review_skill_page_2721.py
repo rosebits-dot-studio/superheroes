@@ -4,7 +4,10 @@ Actions, verbs, flags, ending words and ruling kinds are read from the program; 
 """
 import ast
 import re
+import shlex
 from pathlib import Path
+
+import pytest
 
 import review_loop
 import review_loop_shapes
@@ -16,8 +19,8 @@ PAGE = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
 OLD_LOOP_PAGES = {
     "old-loop.md", "setup.md", "round-driver.md", "auto-fix-loop.md", "verification-pass.md", "synthesis-pass.md",
 }
-_RUNS_OLD_LOOP = re.compile(
-    r"round_driver\.py[\"'`]*\s+[\"'`]*(?:next|submit|record-result|record-missing|advance|run-verify|rule)\b")
+# Its program with any word after it in the same command, or named beside it in backticks.
+_RUNS_OLD_LOOP = re.compile(r"round_driver\.py(?:[\"']*\s+[\"']*|`\s+`)[a-z<]")
 
 
 def _program_actions():
@@ -58,11 +61,44 @@ def test_every_flag_the_page_names_exists_and_every_verb_is_named():
     assert not [verb for verb in verbs if "`%s`" % verb not in PAGE]
 
 
+def recipe(verb, makers=("anthropic",)):
+    """The arguments of the page's one command line for `verb`, its placeholders filled in as the page says."""
+    [line] = re.findall(r"^python3 -B <plugin root>/lib/review_loop\.py %s .*$" % verb, PAGE, re.M)
+    if verb == "start":
+        assert line.count("--maker <value>") == line.count("--replay <value>") == 1
+    line = line.replace("--maker <value>", " ".join("--maker %s" % maker for maker in makers))
+    line = line.replace("--replay <value>", "--replay no")
+    return shlex.split(re.sub(r"<[^<>]+>", "/filled", line))[3:]
+
+
+def test_each_command_line_of_the_page_is_one_its_own_verb_takes():
+    # axis: a flag of another verb on a command line, or the makers' flag gone from the line that starts a review
+    started = review_loop._parser().parse_args(recipe("start", makers=("anthropic", "openai")))
+    assert (started.verb, started.maker, started.replay, started.lane) == (
+        "start", ["anthropic", "openai"], "no", "full")
+    assert review_loop._parser().parse_args(recipe("next")).verb == "next"
+    with pytest.raises(SystemExit) as refused:
+        review_loop._parser().parse_args([*recipe("next"), "--replay", "no"])
+    assert refused.value.code == 2
+
+
 def test_the_ending_words_and_ruling_kinds_are_the_programs():
     # axis: the page's ending words are exactly the program's
     assert sorted(_first_cells("## How a review ends")) == sorted(review_loop_shapes.ENDINGS)
     # axis: the page's ruling kinds are exactly the program's
     assert set(re.findall(r'"ruling": "([^"]+)"', _section("## Rulings"))) == set(review_loop_shapes.RULING_KINDS)
+
+
+@pytest.mark.parametrize("line, runs", [
+    ("python3 -B <plugin root>/lib/round_driver.py checkpoint --session-dir SESSION --stop-reason park", True),
+    ('python3 -B "<plugin root>/lib/round_driver.py" attest --session-dir SESSION', True),
+    ("Run `round_driver.py` `next`.", True),
+    ("The old loop (`lib/round_driver.py`) starts no new review.", False),
+    ("What `round_driver.py` saves stays.", False),
+])
+def test_a_command_of_the_old_loop_is_known_by_its_program_not_its_verb(line, runs):
+    # axis: a verb nobody listed, or a sentence that only names the program
+    assert bool(_RUNS_OLD_LOOP.search(line)) is runs
 
 
 def test_no_page_outside_the_old_loops_own_runs_the_old_loop():

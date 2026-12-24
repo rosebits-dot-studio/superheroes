@@ -19,7 +19,8 @@ are gone with them; no lib/*.js copy-holders remain):
 - Base-guard refusal reasons                           (home: review_base_guard.py)
 - Omission floor + PR-body marker semantics (§10.7)   (home: CONVENTIONS.md §10.7;
   copy-holders: review-discipline.md, skills/workhorse/reference/handback.md § The owner half,
-  pr_body_regions.py; the charter's PR-body skeleton under § Handing back holds
+  skills/review-code/reference/old-loop.md § PR-body honesty check, pr_body_regions.py; the charter's
+  PR-body skeleton under § Handing back holds
   the slot marker, the advisor reminder and the close link)
 - Session modes                                       (home: review_base_guard.py)
 - Wave-watch verbs and exit contract                     (home: wave_watch.py)
@@ -1011,10 +1012,19 @@ def _review_discipline_ship_phase_honesty():
     return m.group(0)
 
 
+_OLD_LOOP_HONESTY_LABEL = "skills/review-code/reference/old-loop.md § PR-body honesty check"
+
+
+def _old_loop_honesty_check():
+    parts = _read("skills/review-code/reference/old-loop.md").split("\n## PR-body honesty check\n")
+    assert len(parts) == 2, "old-loop.md: expected exactly one '## PR-body honesty check' heading"
+    return parts[1].split("\n## ", 1)[0]
+
+
 # CONVENTIONS §10.7 carries two distinct marker families, and only one of them propagates.
 #
 # The OMISSION FLOOR family is a PR-body contract every copy-holder restates, so §11 drift
-# applies to it: review-discipline.md and handback.md must each carry it.
+# applies to it: review-discipline.md, handback.md and old-loop.md § PR-body honesty check must each carry it.
 _FLOOR_MARKERS = frozenset({
     "<!-- superheroes:build-record -->",
     "<!-- superheroes:degradations -->",
@@ -1075,6 +1085,11 @@ _OMISSION_FLOOR_ENUMERATION_PINS = {
         "(1) every **deferred** DoD row; (2) every **blocking or important** review finding that was\n"
         "**not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation**\n"
         "(sorted in skills/workhorse/reference/handback.md § Disclosed degradations)."
+    ),
+    _OLD_LOOP_HONESTY_LABEL: (
+        "enumerate (1) each deferred DoD row, (2) each blocking or important dispositions-table "
+        "finding not fixed (by severity, not disposition label), and (3) each costly disclosed degradation "
+        "under `<!-- superheroes:degradations -->` (bullets, or **None** when empty)"
     ),
 }
 
@@ -1255,6 +1270,7 @@ def test_omission_floor_matches_conventions_10_7():
         ("rubric/review-discipline.md (Ship-phase honesty)", _review_discipline_ship_phase_honesty(), None),
         # handback.md states the floor's rows in § The owner half and its markers further down.
         (_HANDBACK_OWNER_HALF_LABEL, _handback_owner_half(), _read(_HANDBACK_DOC)),
+        (_OLD_LOOP_HONESTY_LABEL, _old_loop_honesty_check(), None),
     )
     for label, text, marker_text in copies:
         _assert_omission_floor_matches_home(text, label, home, marker_text)
