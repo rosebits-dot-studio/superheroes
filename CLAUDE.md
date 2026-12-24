@@ -185,16 +185,18 @@ no matter how small the diff or how it was built (direct build, external engine,
 fix PR, fast-follow):
 
 - Work driven through the review skills reviews itself — the cross-vendor review (review-code's, and for a spec the spec checks) is the review.
-- **A direct build ends with `/superheroes:review-code`** (or an explicit
-  owner/owner-agent review) before the PR is handed back. A review is cheap on
+- **A direct build ends with a review**: `/superheroes:review-code` in the full lane, the
+  lane's independent reviewer in the light lane (or an explicit owner/owner-agent review)
+  before the PR is handed back. A review is cheap on
   small diffs — "too small to review" is
   exactly how past escapes shipped (see issue #183: the worst defects in this
   repo's history came from the handful of PRs that skipped review).
 - A full-lane review that ends with an open problem goes to the advisor, and is
   settled there (`plugins/superheroes/skills/review-code/SKILL.md`, the section
   Settling an open problem). A light or micro review that halts with an open
-  blocker is resolved or explicitly owner-accepted in the PR body. Neither is
-  ever quietly merged.
+  blocker is resolved or, below Critical, explicitly owner-accepted in the PR body.
+  An open Critical is fixed or rethought, never accepted, in every lane. None of
+  them is ever quietly merged.
 
 The convention also ships to plugin users: the canonical statement lives in
 `plugins/superheroes/rubric/review-discipline.md`, the SessionStart bootstrap injects the

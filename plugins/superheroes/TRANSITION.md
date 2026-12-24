@@ -29,6 +29,88 @@ switches: it moves to a new version only when the advisor relaunches it after ad
 before-switching step therefore binds the advisor's seat and every lane it launches after
 switching, never a lane already running.
 
+## 0.55.0
+
+### Before you upgrade
+
+Check these in a consuming project when it adopts 0.55.0. Each step names the note it comes from.
+
+- **After switching.** **An advisor may now merge the base into a PR itself in one narrow case: every conflicting file is one a project ruling says to rebuild by command, and the linked procedure's other conditions hold. A project with no such ruling does nothing.** See [Rebuilding conflicting files by ruling](#rebuilding-conflicting-files-by-ruling).
+- **After switching.** **Four Claude labels are renamed. Replace an old one wherever the project writes it: a seat pin, a `--pins` value, or the `model` in a script's `--seat` value. A project that writes none does nothing.** See [Claude labels: the names follow the served models](#claude-labels-the-names-follow-the-served-models).
+- **After switching.** **A caller that matches refusal texts checks them against the linked list, because three can gain an ending and one can start differently. Claude dispatch results also gain fields about the served model; a caller that ignores unknown keys does nothing about those.** See [Claude dispatches report the served model](#claude-dispatches-report-the-served-model).
+- **After switching.** **Nothing is owed: builds started after the update follow a much shorter set of instructions, and a builder may type code itself in the full lane.** See [Shorter builder instructions](#shorter-builder-instructions).
+- **Before switching.** **A project with database migrations puts a focus note in place first, on the branch its pull requests target when the calibration is kept in the repository: a full-lane review no longer warns a reviewer about a file because of its type.** See [Full-lane review: a focus note for migrations](#full-lane-review-a-focus-note-for-migrations).
+- **After switching.** **Remove the leftover per-seat review pins and break-it interpreter that nothing else in the project uses.** See [Full-lane review: leftover settings](#full-lane-review-leftover-settings).
+- **After switching.** **Open a draft pull request before running `review-code`: a branch without one is no longer reviewed.** See [Full-lane review: how a review works](#full-lane-review-how-a-review-works).
+- **After switching.** **Nothing is owed: a review already under way finishes on the old loop, and a pull request last reviewed by the old loop gets one whole read when it comes back.** See [Full-lane review: work already under way](#full-lane-review-work-already-under-way).
+- **Before switching.** **A project that lets CI stand in for its tests (`reviewCiVerify`) makes sure the named workflow runs on `pull_request`: a run started by a push no longer counts.** See [Full-lane review: CI in place of the tests](#full-lane-review-ci-in-place-of-the-tests).
+- **After switching.** **Nothing is owed: review endings, refusal tokens and two model settings are new, and the `--result-file` shape is the same.** See [Full-lane review: endings, refusals and settings](#full-lane-review-endings-refusals-and-settings).
+
+### Rebuilding conflicting files by ruling
+
+- **The change.** A PR that conflicts with its base still goes back to its builder. The one exception is a conflict inside files that both sides still have, where the project's Canon names every conflicting file and the commands that rebuild it. The advisor then makes the merge and tests it. Before pushing, it proves that the result is still covered from the review record and, when the PR's sheet is already published, from the commit that sheet describes. The full conditions and the steps are in `skills/showrunner/reference/merge-train.md` § Files a project ruling says to rebuild.
+- Replacement. Nothing to do, and nothing changes, until the project's Canon holds such a ruling. To use it, ask the owner for a ruling that lists the files and every command that rebuilds them, in the order to run them. A file whose command gives a different result depending on which side's copy it starts from, as some lockfile installs do, still goes back to the builder.
+
+### Claude labels: the names follow the served models
+
+- **The change.** `haiku-4.5` is now `haiku-5.5`, `sonnet-5.5` is `sonnet-5.6`, `opus-5.5` is `opus-5.6`, and `fable-5.1` is `fable-5.2`. Same tiers, same efforts, same roles.
+- **A seat pin** (`enginePreferences.seatPins` or a `--pins` value): replace the old label, or leave `model` and `effort` out, which takes the registry's current model for that seat and never goes stale. Leaving them out can be done at any time; the old version refuses the new labels, so write those once the seat runs this one. The tier word (`sonnet`) is not a usable `model` in a seat pin.
+- **A `--seat` value a script passes:** replace the label, or use the tier word, which `--seat` accepts.
+- **Until then.** A stored seat pin is not applied: the seat is filled as if it had no pin, or stays unfilled when no available engine may take it, and the seat map's degradations carry `model-retired: sonnet-5.5 is retired; use sonnet-5.6`. A `--pins` value with an old label makes `compose` exit 1 with that text. A `--seat` with an old label is refused with it.
+- **A run left open across the upgrade under an old label.** A `dispatch-review` or `dispatch-write` run is refused when it is continued, naming the replacement. Finish it on the version that opened it, or end it with `dispatch-abandon` (`skills/workhorse/reference/dispatch-entry.md`) and dispatch it again in a new run directory. To see first whether it had already finished, run `dispatch-poll --run-dir <its run directory>`: when the command exits 0, a `poll.state` of `folded` or `run-abandoned` means it has ended. Any other exit is a refused read and says nothing about the run. A `dispatch-write` run that was not ended can still hold its worktree after its engine exits, and the new run is then refused `worktree-lease-held`. Read what `dispatch-abandon` returns, not its exit code: a `detail` of `run-abandoned`, or the stored final result of a run that had already finished, means the run has ended. Any other answer, such as `run-locked`, means it may still hold the worktree. A native helper run is not continued, only closed, and one opened before the upgrade closes as normal.
+
+### Claude dispatches report the served model
+
+- **No more hand recovery.** A finished native helper run is no longer refused only because its tier's version moved, so a builder no longer recovers that work by hand. `native-model-mismatch` now means another tier, or a model whose tier cannot be read.
+- **New result fields.** A native close result and its journal record can carry a top-level `servedModels` (a list, or `null` when the close has no list of models from the transcript) and `servedModelCheck`. The final result a Claude dispatch records can carry `servedModelCheck` too, even when the run failed before any helper started, and its execution record copies it when it is there. Its `status` is `match`, `differs`, `incomplete` or `not-reported`. Treat both fields as optional: a run that is still going, was abandoned, or ended before the upgrade comes back without them, and so do some refusals. A reader that ignores unknown keys changes nothing.
+- **Changed refusal texts.** `run-dir-seat-mismatch`, `engine-config:unregistered-engine-model` and `pins-invalid:<seat>` can now be followed by `: model-retired: …`. A caller that compares them for equality compares the start instead. A `--seat` whose old label was also not allowed for its role used to be refused with the allowlist wording; its text now starts `model-retired:`, so a caller that looks for the allowlist wording looks for that too.
+- **Records already written** under old labels read as before.
+
+### Shorter builder instructions
+
+- **The change.** Builds started after the update follow a much shorter set of instructions. In the full lane a builder may type the code itself or hand parts to helpers. A build that is already running keeps the instructions it started with.
+- **What the advisor sees.** A handed-back pull request links to a short plan on the issue, not to a long brief. It may show no work orders and no order-lint rows. Typed code is not a degradation. The build session that typed it still counts as a maker in the review.
+- **Small command additions.** `seat_map.py light-seats` now runs with no flags and says which commits it read; the old flags still work. `command_refusals.py helper-rules` prints the rules a helper's brief must carry. A build that typed all its own code can set `AUTHOR_ENGINE` before `review-code`, so a configured engine that wrote nothing may review it.
+- Replacement. Nothing needs doing.
+
+### Full-lane review: a focus note for migrations
+
+- **The change.** The old loop warned its reviewers when a changed file's type called for extra care, a database migration among them. A full-lane review gives no such warning.
+- Replacement. Before switching, use `/superheroes:configure` to write the note in the `## Focus hints` section of the review layer file (`review-crew.md`). For example: `A migration that changes or removes a column or table: check that existing rows survive it and that it can be rolled back.` When the project keeps its calibration in the repository, merge the note to the branch its pull requests target, because a review reads the layer file from there. When the calibration is in the project's store, saving it is enough.
+
+### Full-lane review: CI in place of the tests
+
+- **The change.** With `reviewCiVerify` on, the old loop took any run of the named workflow on the exact commit. A full-lane review takes only a run the pull request started, against the base branch it has now, because a run started by a push tests the branch without its base. With no such run the review ends without a pass, and says so.
+- Replacement. Before switching, add `pull_request` to the triggers of the workflow `ciWorkflow` names, on the branch pull requests target. If that trigger lists its `types`, `synchronize` must be one of them, or a new commit starts no run. A project that has its own test command may turn `reviewCiVerify` off through `/superheroes:configure` instead. With neither one, a review does not start (`no-tests`).
+- **Pull requests already open.** The run that counts is on the pull request's newest commit, and is newer than its last change of base branch. A pull request with no such run needs one before its review can pass: bring it up to date with its base, or push another commit to it, and check that the pull request itself, not only a push, started the named workflow on that commit.
+
+### Full-lane review: leftover settings
+
+- **The change.** A full-lane review reads no per-seat pin (`enginePreferences.seatPins`) and no break-it interpreter (`breakItInterpreter`). A project that still holds one is reviewed as usual, and `review-code` names it with the command that removes it.
+- Replacement. To see them, run `/superheroes:configure`: the view names each as a `leftover review setting`. Remove the ones the next bullet does not tell you to keep, from the project's root, with `<plugin root>` replaced by the absolute path of the installed plugin. For a pin, name the seat: `printf '%s\n' '{"architecture-reviewer": null}' | python3 -B "<plugin root>/lib/core_md.py" write-engine-pins --key seatPins --cwd .`. For the interpreter: `python3 -B "<plugin root>/lib/core_md.py" write-break-it-interpreter --cwd . --clear`.
+- **Keep these.** A reviewer panel picked with `seat_map.py compose` still gets the pin of each seat it holds (`code-reviewer`, `test-role`, `security-reviewer`, `premortem-reviewer`); the light lane's usual step, `light-seats`, reads none. Keep the pin if the project composes a panel. The cloud setup text also runs `breakItInterpreter` to fill dependencies; keep it if the project has cloud builds. A review still under way on the old loop reads both.
+
+### Full-lane review: how a review works
+
+- **The change.** `review-code` used to run five specialist reviewers, check each finding and each fix on its own, and could run four rounds and a closing pass, with break-it tests, style nits, warnings by file type and a check of the PR description. A full-lane review of a whole change now runs one or two independent looks, one check of all their findings, and at most two turns of fixes, each with its own check. After reading a whole change it also searches the rest of the project for each Critical or Important mistake the check confirmed, unless the project's no-sweep setting is on. Then come the project's tests and one review record. A change gets two looks when it touches a risk area, its risk or a file's size is unclear, it is large, it has more than 60 files (each look then reads them in groups, and one more look reads across the groups), or the build's plan answered its replay question with yes or not at all. A review planned with one look gets the second when its fixes reach a new risk area or make the risk unclear.
+- **When nothing changed.** A pull request whose last record still covers it, with nothing open, gets only the tests. The review then posts no new record and gives the link to the last one.
+- **What a review needs.** An open pull request of this project, a draft included, checked out with nothing uncommitted, and either a test command or the CI setting. On Claude Code the step that runs the tests needs no approval, so an unattended session gets through it; on another host it follows that host's own permission rules.
+- **The description.** The advisor's vet now does the whole check of what the PR description claims. The review checks none of it: it takes from the description only which issues the pull request closes, and sometimes the lane, or the reason for it, that the record shows.
+
+### Full-lane review: work already under way
+
+- **The change.** A review started on the old loop finishes on it, in its own session folder. No new review starts there.
+- A pull request last reviewed by the old loop is read whole once, the next time `review-code` runs on it, even when only a little changed: the old record names no base commit the new review can compare with. The reviews after that read only what changed since the last record, when that record can be built on.
+
+### Full-lane review: endings, refusals and settings
+
+- **The change.** A review ends one of four ways, with the test result on its own line. `reviewed`: no problem that must be fixed is open, though the tests can still have failed, which holds the handback. `reviewed, with these open problems`: the advisor settles each one, by ordering a narrower fix for the named findings or a rethink, or, for a finding that is not Critical, by ruling on it with a reason or leaving it for the owner. `waiting for the owner`: the owner answers on the sheet, but a held Critical, or an open problem that must be fixed, holds the pull request back and goes to the advisor first. `not reviewed`: the build session fixes what stopped it and runs it again, or the owner says in their own words that it may go on without a named run that did not happen or a named file nobody read. A review that was abandoned, or whose pull request was pointed at another base branch, is always run again.
+- **The narrower fix.** The advisor orders it in a vet receipt on the pull request, with one marker line for each finding. The program reads that line, so a sentence in plain words orders nothing. It names the latest review record and the finding's `findingKey` from it; the exact line is in `skills/review-code/SKILL.md` § Settling an open problem. The build session then starts `review-code` with `--one-fix`. The named findings share one turn of fixes and one check, and an order is used once.
+- **Settings.** `reviewLooksModel` picks the model that reads the change and `reviewChecksModel` the model that does both checks, each set through `/superheroes:configure`, and each may name `gpt-6.3-astra`. Unset, each is any live reviewer for its role from a family that wrote none of the change; the project's reviewer preference does not choose it.
+- **Refusal tokens a caller may meet.** `review-not-settled` (a handback or a ready verdict over a review that is not settled), `new-review-on-old-loop`, `tests-command-changed` (the test command changed during the review), `one-fix-not-ordered` and `several-pull-requests` (the branch has more than one open pull request, so the review is told which with `--pr`).
+- **A caller of `--result-file`.** It stays: `{"action", "round", "reason"}`, where `action` is `exit_clean` only for a review that ended `reviewed` with its tests passed and its record cleared, on the head it reviewed, and `halt` otherwise.
+- **What is unchanged.** The light and micro lanes, hand-written review records and sheets already waiting. A review record with no `ending` block reads as before.
+
 ## 0.54.0
 
 ### Before you upgrade

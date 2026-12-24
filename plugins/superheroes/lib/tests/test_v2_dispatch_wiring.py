@@ -5,8 +5,8 @@
 2. §11 config-key drift guard — every enginePreferences key the workhorse charter + preflight +
    configure prose CITE exists in engine_pref.ENGINE_PREF_KEYS (the schema home), and a retired
    key (`planAuthor`) can never re-appear in the calibration prose.
-3. Observability wiring — the workhorse charter REQUIRES recording engine+model per dispatch (§7)
-   and a PR dispatch-provenance section (§11); removing either fails CI.
+3. Observability wiring — the builder's handback page (§ The build record) REQUIRES dispatch
+   provenance with the engine and model of each dispatch; removing either fails CI.
 
 Fail-closed means: a guard that cannot find what it is looking for RAISES, it never silently
 passes. The §11 extractor in particular asserts its own found-set is non-empty before comparing

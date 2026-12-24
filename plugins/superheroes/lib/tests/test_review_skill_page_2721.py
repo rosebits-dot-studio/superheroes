@@ -20,7 +20,7 @@ OLD_LOOP_PAGES = {
     "old-loop.md", "setup.md", "round-driver.md", "auto-fix-loop.md", "verification-pass.md", "synthesis-pass.md",
 }
 # Its program as the script of a Python command, or first in backticks, with a word after it.
-_RUNS_OLD_LOOP = re.compile(r"(?:`|python3?(?:\s+-X\s+\S+|\s+-\w+)*\s+[\"']?)(?:<[^<>]*>|[^\s\"'`])*"
+_RUNS_OLD_LOOP = re.compile(r"(?:`|python3?(?:\s+-X\s+[^\s-]\S*|\s+-\w+)*\s+[\"']?)(?:<[^<>]*>|[^\s\"'`<])*"
                             r"round_driver\.py(?:[\"']*\s+[\"']*|`\s+`)[a-z<]")
 
 

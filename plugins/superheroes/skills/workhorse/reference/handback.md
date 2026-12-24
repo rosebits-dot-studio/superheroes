@@ -325,7 +325,7 @@ A change that alters meaning gets reviewed again. Pure wording does not.
 | What changed since the last review | What it needs |
 |---|---|
 | Only hunks that change no meaning: wording that changes no claim and states no rule | no review, once CI is green on the new head and the vet's head-coverage check answers `proven`, or `judgement` that the vet clears. A `needs-review` answer sends it to the second row, except one with the why token `review-not-settled` (the advisor settles that finding first); a renamed or moved file usually gets that answer |
-| Anything else | another review, with the scope the returning-review decider answers: `changed` reads only what changed since the last reviewed commit, `full` reads the whole change again |
+| Anything else | another review, with the scope the returning-review decider answers: `changed` reads only what changed since the last reviewed commit, `full` reads the whole change again; in the full lane the review program also reads it whole when it cannot build on the last record or more than 60 files changed |
 
 Product code, a test's assertions or inputs, configuration, CI, a hook, a rule that a session or a gate
 follows, and a claim the PR makes all change meaning. A hunk you cannot clearly call meaningless takes the
