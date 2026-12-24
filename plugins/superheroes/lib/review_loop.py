@@ -7,6 +7,7 @@ fixes, answers, pushes and calls again: no argument hands in a look, a check or 
 Stdlib and sibling lib modules only.
 """
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -173,10 +174,14 @@ def call(argv=None, seams=None):
     state = {}
     try:
         if args.verb == "start":
-            os.makedirs(session, exist_ok=True)
+            with contextlib.suppress(OSError):
+                os.makedirs(session, exist_ok=True)
         if os.path.isdir(session):
             with rls.locked(session):
                 out, state = _held(args, session, seams)
+        elif args.verb == "start":
+            out = _refused("folder-unusable", "%s is no folder and cannot be made one." % session)
+            flow.write_result_file(args.result_file, "halt", 0, out["detail"])
         else:
             out = _refused("state-damaged", "There is no such session folder; run `start`.")
     except rls.Busy:

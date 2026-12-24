@@ -2,6 +2,7 @@
 
 import inspect
 import json
+import shlex
 import subprocess
 
 import pytest
@@ -330,9 +331,13 @@ def test_the_wait_goes_on_from_the_saved_line():
     line, want = wait_ci(FakeCi([running()]), json.loads(json.dumps(line)), max_wait=30, timeout=60)
     assert (line["result"], line["spent"]) == ("timeout", 60)
     failed, saved = [ci_run(conclusion="failure")], []
-    wait_ci(FakeCi(failed), save=lambda line: saved.append(json.dumps(line)))
+    # the call dies while it asks for the retry, so only a line saved before that is there to go on from
+    dying = FakeCi(failed)
+    dying.rerun_failed = lambda *args: (_ for _ in ()).throw(KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        wait_ci(dying, save=lambda line: saved.append(json.dumps(line)))
     ci = FakeCi(failed)
-    line, want = wait_ci(ci, json.loads(saved[0]))
+    line, want = wait_ci(ci, json.loads(saved[-1]))
     assert (line["result"], want, ci.reruns) == (None, "wait", [])
     line, want = wait_ci(FakeCi([ci_run(2)]), json.loads(json.dumps(line)))
     assert (line["result"], want) == ("pass", None)

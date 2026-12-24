@@ -45,6 +45,7 @@ def test_a_files_touched_lines_are_told_whatever_its_name_or_text(tmp_path, name
     got = looks.change(repo.root, base, repo.commit("after"))
     assert got["touched"] == {name: [1, 2, 5]}
     hits = [{"file": name, "line": line, "what": "w"} for line in (4, 5)]
+    hits.append({"file": "./" + name, "line": 5, "what": "the same place again"})
     out = answers.take_hits(dict(finding(), id="L1-1", kind="k"), {"hits": hits}, got["touched"], 1)
     assert [row["line"] for row in out["raised"]] == [5] and [h["line"] for h in out["outside"]["hits"]] == [4]
 
@@ -432,6 +433,18 @@ def test_no_block_opens_or_closes_another_kind_of_block(tmp_path, body, linked):
     project = in_repo(tmp_path)
     project.pr["body"] = body
     assert project.start()["issues"] == linked
+
+
+def test_a_session_path_that_is_a_file_is_refused_and_leaves_no_pass(tmp_path):
+    # axis: a session folder that cannot be made; no answer the caller can read, or an earlier pass left standing
+    world = World(tmp_path / "w")
+    path = str(tmp_path / "result.json")
+    flow.write_result_file(path, "exit_clean", 1, "reviewed")
+    world.session = str(tmp_path / "taken")
+    put(str(tmp_path), "taken", "mine\n")
+    out = world.start("--result-file", path)
+    assert (out["action"], out["reason"], result_of(path)["action"]) == ("refused", "folder-unusable", "halt"), out
+    assert (tmp_path / "taken").read_text() == "mine\n"
 
 
 @pytest.mark.parametrize("name", ["meta.json", "pr.json", "start.json"])

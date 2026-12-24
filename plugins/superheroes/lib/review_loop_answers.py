@@ -4,6 +4,7 @@
 Pure: dicts in, new dicts out. A finding a look raised leaves the check of the findings only kept,
 dropped with a file and line that proves it wrong, or still open.
 """
+import posixpath
 import re
 
 from loop_plan_common import BLOCKING
@@ -220,6 +221,8 @@ def take_hits(problem, payload, touched, number):
     seen = {"%s:%s" % (problem["file"], problem["line"]), *problem.get("places", ())}
     raised, outside = [], []
     for hit in payload["hits"]:
+        # axis: a path written another way, such as with a leading ./, is the same file
+        hit = dict(hit, file=posixpath.normpath(hit["file"]))
         spot = "%s:%d" % (hit["file"], hit["line"])
         if spot in seen:
             continue
