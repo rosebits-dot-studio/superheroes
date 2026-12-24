@@ -163,12 +163,14 @@ def test_derivation_helpers():
         "gpt-6-astra",
         "gpt-6.2-sol",
         "gpt-6.2-astra",
+        "gpt-6.3-astra",
     )
     assert MR.codex_model_strength() == (
         "gpt-5.6-sol",
         "gpt-6-sol",
         "gpt-6.1-sol",
         "gpt-6-astra",
+        "gpt-6.3-astra",
         "gpt-6.2-sol",
         "gpt-6.2-astra",
     )
@@ -782,6 +784,7 @@ def test_planted_probe_pending_pin_only_astra_hidden_from_allowlist(monkeypatch)
         ("gpt-5.6-sol", "xhigh"),
         ("gpt-6-sol", "xhigh"),
         ("gpt-6.1-sol", "xhigh"),
+        ("gpt-6.3-astra", "high"),
     )
     ok, reason = MR.codex_pin_verdict("reviewer-deep", "gpt-6-astra")
     assert ok is False
@@ -796,6 +799,7 @@ def test_registered_astra_on_reviewer_deep_allowlist_and_probe_role_admits():
         ("gpt-6-sol", "xhigh"),
         ("gpt-6.1-sol", "xhigh"),
         ("gpt-6-astra", "high"),
+        ("gpt-6.3-astra", "high"),
     )
     # registration-probe is not a codex pin role, so no pin-only model is appended; its cell sits at
     # the head of the ladder, so its allowlist is the full ladder.
@@ -832,6 +836,7 @@ def test_planted_probe_pending_astra_hidden_from_ladder_and_allowlist(monkeypatc
         ("gpt-6-sol", "xhigh"),
         ("gpt-6.1-sol", "xhigh"),
         ("gpt-6-astra", "high"),
+        ("gpt-6.3-astra", "high"),
     )
 
 
@@ -973,7 +978,7 @@ def test_i1_no_default_surface_names_a_retired_or_pin_only_model():
     (retired) or gpt-5.6-sol / gpt-6-sol (pin-only)."""
     banned = set(MR.pin_only_models("codex")) | set(MR._RETIRED_MODELS.get("codex", {}))
     assert banned == {
-        "gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra", "gpt-5.6-terra"
+        "gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.3-astra", "gpt-5.6-terra"
     }
     for role in MR.roles():
         for vendor in MR.vendors():
@@ -1042,7 +1047,7 @@ def test_i3_pin_only_sol_appended_after_ladder_slice_at_cell_effort():
 # bite-axis: a gpt-6-sol pin stays resolvable on every codex pin role that has a cell, at that cell's effort, and stays refused on a role with no cell
 def test_gpt6_sol_pin_resolves_at_each_codex_pin_roles_cell_effort():
     assert MR.pin_only_models("codex") == (
-        "gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra"
+        "gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.3-astra"
     )
     for role in ("reviewer", "reviewer-deep", "implementer"):
         assert MR.codex_pin_verdict(role, "gpt-6-sol") == (True, None), role
@@ -1086,7 +1091,7 @@ def test_i3_reviewer_deep_pin_sol_resolves_xhigh_others_resolve_high():
 
 def test_i3_codex_model_strength_pin_only_first_then_ladder_order():
     assert MR.codex_model_strength() == (
-        "gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"
+        "gpt-5.6-sol", "gpt-6-sol", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"
     )
     assert set(MR.codex_models()) <= set(MR.codex_model_strength())
 

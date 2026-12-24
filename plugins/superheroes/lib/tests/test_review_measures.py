@@ -158,7 +158,7 @@ def test_cost_comes_only_from_a_complete_session_cost():
     assert got["tokens"]["total"] == 250 and got["minutes"]["total"] == 3.5
     got = _pr_cost(_rec(1, sc=_sc(250, 3.5, runs=2, without=1)))  # the same figures, but `complete` is false
     assert got["tokens"] == U and got["minutes"] == U
-    # no sessionCost: the reviewer rows' `cost` and `observation` and the record-level `cost` are never read
+    # no sessionCost: a `cost` that does not say it was built from engine records is never read, nor the rows' figures
     rows = [dict(_row("security-reviewer (round 1)"), observation={"tokens": 100, "wallSeconds": 90})]
     old = dict(_rec(1, rows=rows, sc=None), cost={"tokens": 999, "minutes": 9, "notCounted": []})
     got = _pr_cost(old)

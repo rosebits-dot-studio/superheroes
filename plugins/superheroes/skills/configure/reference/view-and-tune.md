@@ -293,6 +293,36 @@ action that owns it, leaving the rest of the calibration untouched:
   was saved. A review session reads the setting once, when it starts, so a change reaches the next
   review, never one already running.
 
+- **Choose the model that reads the change in a review (item 24)** → write only item 24, with a
+  model name on stdin as a JSON string. Unset by default: the project's present deep reviewer reads.
+  The name must be one a vendor lists for the `reviewer-deep` role, else it is refused with
+  `malformed-value`.
+
+  ```bash
+  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
+  python3 -B "$ROOT_DIR/lib/project_config.py" set --item reviewLooksModel --cwd . <<'SUPERHEROES_ANSWER'
+  "gpt-6.3-astra"
+  SUPERHEROES_ANSWER
+  ```
+
+  Read the result the same way as the `stackingTool` write above: only `written` or `noop` means it
+  was saved.
+
+- **Choose the model that does both checks in a review (item 25)** → write only item 25, with a
+  model name on stdin as a JSON string. Unset by default: the project's present regular reviewer
+  checks. The name must be one a vendor lists for the `reviewer` role, else it is refused with
+  `malformed-value`.
+
+  ```bash
+  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
+  python3 -B "$ROOT_DIR/lib/project_config.py" set --item reviewChecksModel --cwd . <<'SUPERHEROES_ANSWER'
+  "gpt-6.3-astra"
+  SUPERHEROES_ANSWER
+  ```
+
+  Read the result the same way as the `stackingTool` write above: only `written` or `noop` means it
+  was saved.
+
 - **Item 13 after the move into Canon** → once item 13 points to Canon, it holds no value of its
   own, and `set --item materialConsequenceLine` is refused with `material-line-in-canon`. Record a
   new example of what counts as a material consequence in Canon as a standing ruling, by
@@ -652,8 +682,8 @@ action that owns it, leaving the rest of the calibration untouched:
 - **Pin a concrete Codex model for one role** → keep the provider-neutral `## Model tiers` block
   unchanged and write the pin under `core.md`'s `enginePreferences.codexModels`. Valid role keys are
   `reviewer`, `reviewer-deep`, `implementer`, and `pilot`; valid
-  model IDs are `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol`, `gpt-6-astra` and `gpt-6.2-astra` (the two Astra models are eligible only for
-  `reviewer-deep` at effort `high`; pinning either on any other role is refused
+  model IDs are `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol`, `gpt-6-astra`, `gpt-6.2-astra` and `gpt-6.3-astra` (`gpt-6-astra` and `gpt-6.2-astra` are eligible only for
+  `reviewer-deep`, and `gpt-6.3-astra` for `reviewer-deep` or `reviewer`, each at effort `high`; pinning one on any other role is refused
   `pin-role-not-eligible`). `gpt-6.2-astra` is the codex ladder's top rung for every role; a `reviewer-deep` pin to `gpt-6-astra` keeps that seat on GPT-6 Astra. A pin to the retired `gpt-5.6-terra` is refused at write time
   (`model-retired`; `model_registry.retired_model_reason` names the text). A pin must
   also resolve on its role's own codex allowlist, else it is refused `pin-not-on-allowlist`
