@@ -381,7 +381,7 @@ pull request (`no-pull-request` otherwise) and from that pull request's branch
 (`skills/review-code/SKILL.md` § The loop). So before `review-code` starts on a layer, the builder
 **pushes the layer's branch and has its draft pull request open**, and confirms the remote head
 equals the local head. The review reads the commit in the checkout, and on the layer's own branch it
-does not refuse one that is not pushed, so the builder pushes each fix commit before calling `next`. When commits land after a
+does not refuse one that is not pushed, so the builder checks that itself. Commits made in a fix turn stay local unless the program's action is `push`; handback pushes them. When other commits land after a
 review session ends, the builder **pushes them again before any fresh review session** on the layer.
 Pushing only at handback is the shape that fails. On a light-lane layer, seat the review with the whole
 `light-seats` command and give it the pull request's own base as `--base-ref`: the layer below, or the

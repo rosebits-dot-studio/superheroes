@@ -292,10 +292,11 @@ or `unasked` entry (for an entry, `unasked` stands for the id and its own words 
 A record with no "listed for the vet" reason and an empty or absent `unasked` list needs no line for
 it: the vet writes no field.
 
-**The plan's replay answer is compared with the looks.** The builder's plan says whether the change
+**The plan's replay answer is compared with the looks.** This is for a record whose lane is `full` and
+that has an `ending` block, on a review that read the whole change; no other record owes it. The builder's plan says whether the change
 keeps, shows or replays something after the session, account or connection may have changed; no
 answer counts as yes. The record's reviewer rows name the looks (`look-A-…`, and `look-B-…` for a
-second). On a review that read the whole change, a `yes` owes two looks, and so does a missing
+second). A `yes` owes two looks, and so does a missing
 answer. Judge from the change whether a `no` was right. A missing second look or a wrong `no` is a vet finding, and the
 receipt states the answer, the looks and your call.
 
