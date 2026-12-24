@@ -286,6 +286,20 @@ def test_a_ruling_in_hand_settles_a_returning_finding_by_its_key(tmp_path, merge
     assert {row["outcome"] for row in world.record()["findings"]} == {"ruling"}
 
 
+def test_a_ruling_in_hand_settles_the_finding_it_names_and_no_other(tmp_path):
+    # axis: two findings of an earlier review, a ruling on the second; it settles the first, which is then never fixed
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding(), finding("the other place", line=2))
+    left_open(world, world.run())
+    key = next(row["findingKey"] for row in world.record()["findings"] if row["id"] == "LA1-2")
+    next_session(world)
+    world.commit("b = 1\n", "app.py")
+    out = world.run("--rulings", ruled(tmp_path, key))
+    assert [row["id"] for row in listed(out["prompt"], "The problems:\n")] == ["E-LA1-1"], out
+    assert world.fix(out)["ending"] == "reviewed"
+    assert {row["id"]: row["outcome"] for row in world.record()["findings"]} == {"E-LA1-1": "fixed", "E-LA1-2": "ruling"}
+
+
 def test_rulings_that_cannot_be_read_start_nothing(tmp_path):
     # axis: a named file that is not there; the review started without the ruling it was handed
     world = with_finding(tmp_path)

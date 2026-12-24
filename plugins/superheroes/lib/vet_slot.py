@@ -861,7 +861,7 @@ def check_settled(pr, repo, comments):
     record = _latest_record(pr, repo, comments)
     lines = review_loop_answers.unsettled(record)
     if lines:
-        raise _Refusal("review-not-settled", "%s (%s)" % ("; ".join(lines), record.get("url")))
+        raise _Refusal(review_loop_answers.NOT_SETTLED, "%s (%s)" % ("; ".join(lines), record.get("url")))
 
 
 def reads_ready(slot_text):

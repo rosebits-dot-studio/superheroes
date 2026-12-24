@@ -11,6 +11,9 @@ import review_seats
 from test_review_loop_record import build, data, found
 from test_review_record import CODEX, HEAD
 
+from review_loop_fakes import kept
+from test_review_loop import SEARCHED, SIXTY, with_finding
+
 DAY = "2026-10-05"
 
 
@@ -26,6 +29,18 @@ def test_each_row_name_has_its_tally_name(row, reviewer):
         assert review_seats.loop_reviewer(name) == reviewer, name
         assert RL._seats(name) == [reviewer], name
     assert reviewer in review_seats.LOOP_REVIEWERS
+
+
+def test_every_reviewer_a_whole_review_ran_has_its_tally_name(tmp_path):
+    # axis: the names the program itself writes; a reviewer renamed there and dropped from the tally unseen
+    world = with_finding(tmp_path, change=SIXTY)
+    world.engine.answers.update({"check-1": {"findings": [], "dropped": []}, "check-1-again": kept(**SEARCHED)})
+    assert world.fix(world.run())["ending"] == "reviewed"
+    named = {call["key"]: review_seats.loop_reviewer(call["key"]) for call in world.engine.calls}
+    searches = {call["key"] for call in world.engine.calls if call["expected_result_kind"] == "search"}
+    assert searches and {key for key, name in named.items() if name is None} == searches
+    assert set(named.values()) == {None, *review_seats.LOOP_REVIEWERS} and "check-1-again" in named
+    assert set(RL.tally([world.record()], [], "2020-01-01", until="2100-01-01")["seats"]) == set(review_seats.LOOP_REVIEWERS)
 
 
 @pytest.mark.parametrize("name", [

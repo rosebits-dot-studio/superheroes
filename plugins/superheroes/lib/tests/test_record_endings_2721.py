@@ -15,11 +15,11 @@ import test_cloud_parked as CT
 import test_pr_sheet as PT
 import test_vet_slot_leftovers_2280 as VT
 import vet_slot as vs
+from review_loop_answers import NOT_SETTLED
 from review_loop_shapes import ENDED_NOT_REVIEWED, ENDED_REVIEWED, ENDINGS, OPEN_PROBLEMS, WAITING
 
 NOT_RUN = "the fixes check did not run"
 SHA, BASE = "a" * 40, "b" * 40
-NOT_SETTLED = "review-not-settled"
 
 
 def item(severity="Important", security="no"):

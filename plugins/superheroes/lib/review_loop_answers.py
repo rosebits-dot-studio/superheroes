@@ -265,6 +265,9 @@ def ending(not_run, held, still_open):
     return ENDED_REVIEWED
 
 
+NOT_SETTLED = "review-not-settled"  # the reason every reader gives for a record `unsettled` names something of
+
+
 def unsettled(record):
     """What a review record's `ending` block leaves unsettled, as plain lines: none when it is settled or the record has
     no block. Never raises."""
