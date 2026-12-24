@@ -224,11 +224,11 @@ def test_unread_file_is_found_by_whole_path():
     # axis: an unread file is missed, or a longer path counts as naming it
     near = ["lib/users.py", "old-users.py", "users.pyc"]
     assert answers.unread({"notRead": near, "tests": None}, ["users.py"]) == {
-        "files": [], "other": near}
+        "files": [], "other": near, "untold": []}
     entries = ["the end of users.py.", "./accounts.py:3-9", "users.py", "None", "N/A", "nothing",
                " ", "the generated client"]
     assert answers.unread({"notRead": entries, "tests": None}, ["users.py", "accounts.py"]) == {
-        "files": ["accounts.py", "users.py"], "other": ["the generated client"]}
+        "files": ["accounts.py", "users.py"], "other": ["the generated client"], "untold": []}
 
 
 def test_changed_test_file_with_no_row_counts_as_unread():
@@ -237,7 +237,8 @@ def test_changed_test_file_with_no_row_counts_as_unread():
             {"file": "tests/test_b.py", "catches": " "}]
     changed = ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py"]
     out = answers.unread({"notRead": [], "tests": rows}, [], changed)
-    assert out == {"files": ["tests/test_b.py", "tests/test_c.py"], "other": []}
+    lost = ["tests/test_b.py", "tests/test_c.py"]
+    assert out == {"files": lost, "other": [], "untold": lost}
 
 
 def test_ending_order():

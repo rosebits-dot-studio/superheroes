@@ -60,8 +60,9 @@ _SETTLED = ("fixed", "dropped", "merged", "leftover", "ruled", "inherited")
 
 def new_state(args, started_again=None):
     """A review that has done nothing yet."""
-    lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "filesRead", "unasked", "notRun", "rows",
-             "raw", "fixCommits", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier")
+    lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "filesRead", "untold", "unasked", "notRun", "rows",
+             "raw", "fixCommits", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier",
+             "sinceBinary")
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
                         turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
                         abandoned=None, missingTest=None, line=None, lastAnswers=None, testsSaid=None,
@@ -92,7 +93,10 @@ class Review:
 
 def is_result_file(path):
     """Whether `path` may be written as a result file: absent, or already holding a result."""
-    return not os.path.lexists(path) or review_result.read_result(path) != review_result._GATE
+    got, ours = review_result.read_result(path), review_result._GATE
+    # axis: only the whole shape the writer gives; another tool's file may name an action too
+    return not os.path.lexists(path) or (got != ours and set(got) == set(ours) and type(got["round"]) is int
+                                         and isinstance(got["reason"], str))
 
 
 def write_result_file(path, action, rnd, reason):
@@ -228,6 +232,8 @@ def _tests_of(s, start, files):
 
 def _unread(s, answer, start, files, lines, final=False):
     """What one look's answer says it left of `files`, whose lines to read are `lines`: the one place its `notRead` is read."""
+    # axis: a binary file nobody can read holds nothing; a file whose mode or name alone changed has to be read
+    files = [path for path in files if path not in s["now"]["binary"] + s["sinceBinary"]]
     return answers.unread(answer["payload"], files, _tests_of(s, start, files), lines, final)
 
 
@@ -308,18 +314,20 @@ def _take_looks(s, parts, missed, got, lines):
     for key, (start, files) in parts.items():
         if not got[key]["ok"]:
             continue
-        other = _unread(s, got[key], start, files, lines)["other"]
-        left, again = missed.get(key, []), got.get(key + "-again")
+        last = _unread(s, got[key], start, files, lines)
+        left, other, again = missed.get(key, []), last["other"], got.get(key + "-again")
         if again and again["ok"]:
-            second = _unread(s, again, start, left, lines, final=True)
-            left, other = second["files"], other + second["other"]
+            last = _unread(s, again, start, left, lines, final=True)
+            left, other = last["files"], other + last["other"]
+        _lines(s, "untold", last["untold"])
         if start:  # the last look over the groups reads for how they fit, so it reads no file for the others
             _lines(s, "filesRead", [path for path in files if path not in left])
             _lines(s, "unreadFiles", left)
         _lines(s, "unread", ["%s: %s was not read" % (key, path) for path in left])
         _lines(s, "unread", ["%s: %s" % (key, text) for text in other])
-    # axis: a file that one look read is not unread because another look left it
-    s["unreadFiles"] = [path for path in s["unreadFiles"] if path not in s["filesRead"]]
+    # axis: a file that one look read is not unread because another look left it, but only look A is asked to
+    # account for a test file, so no other look's reading stands for that
+    s["unreadFiles"] = [path for path in s["unreadFiles"] if path not in s["filesRead"] or path in s["untold"]]
 
 
 def _take_finished(s):
@@ -394,7 +402,8 @@ def _plan(r):
             planned = {"files": files, "counted": back["counted"] or 0, "movedFrom": changed["movedFrom"],
                        "testFiles": [f for f in files if size_count.is_test_path(f)],
                        "unsized": [f for f in files if f in changed["unsized"]]}
-            s["sinceLines"] = looks.touched_lines(returning_review._sections_by_file(back["delta"]) or {})
+            sections = returning_review._sections_by_file(back["delta"]) or {}
+            s.update(sinceLines=looks.touched_lines(sections), sinceBinary=looks.binary(sections))
             text = back["delta"].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
             rls.write_file(r.dir, DELTA, text or "(no text changed)\n")
             if r.git("cat-file", "-e", "%s^{commit}" % back["lastReviewed"]) is not None:
@@ -738,7 +747,9 @@ def _tests(r):
         let = [entry["reviewer"] for entry in s["goAheads"]]
         for path in s["unreadFiles"]:
             if UNREAD + path not in let:
-                why = "it was a proven copy and is no longer one" if path in copies else "no look read what changed in it"
+                why = ("it was a proven copy and is no longer one" if path in copies else
+                       "look A gave no account of this test file" if path in s["untold"] else
+                       "no look read what changed in it")
                 _not_run(s, UNREAD + path, "%s%s was not read: %s" % (UNREAD, path, why))
         s["resume"] = "tests"
     if s["notRun"]:

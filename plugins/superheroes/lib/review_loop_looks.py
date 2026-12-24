@@ -60,6 +60,12 @@ def touched_lines(sections):
     return out
 
 
+def binary(sections):
+    """The files whose diff section says git shows no text for them, for ``{file: section}``."""
+    return [name for name, section in sections.items()
+            if any(line.startswith(returning_review._BINARY_MARKERS) for line in section.splitlines())]
+
+
 def change(repo_root, base, head, proof=None):
     """The change from the merge base ``base`` to ``head``: its files without proven copies, the proven
     copies, the counted lines, the test files, the old paths of renamed files and each file's touched lines
@@ -83,8 +89,7 @@ def change(repo_root, base, head, proof=None):
             "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
             "unsized": [row["file"] for row in counted["unsettled"]
                         if row["reason"] in _UNSIZED and "\n@@ " not in by_file.get(row["file"], "")],
-            "binary": [f for f in files if any(line.startswith(returning_review._BINARY_MARKERS)
-                                               for line in by_file[f].splitlines())]}
+            "binary": binary({f: by_file[f] for f in files})}
 
 
 def _pinned(stored_risk):

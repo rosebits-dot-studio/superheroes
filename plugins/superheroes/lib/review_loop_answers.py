@@ -62,9 +62,10 @@ def _names(text, path, then=""):
 def _leaves(entry, path, lines, final):
     """Whether a `notRead` entry says the look left a changed part of `path`; `lines` are its changed lines."""
     named = _names(entry, path)
-    if not named or lines == []:
+    if not named:
         return False
-    spans = _names(entry, path, _SPANS)
+    # axis: ranges stand for the whole entry only when it names the file once
+    spans = _names(entry, path, _SPANS) if not _names(entry[named.end():], path) else None
     if spans and lines is not None:
         # axis: line ranges that hold no changed line leave nothing of the change unread
         ends = [re.findall(r"\d+", span) for span in re.split(r",|and", spans.group(1))]
@@ -74,9 +75,10 @@ def _leaves(entry, path, lines, final):
 
 
 def unread(payload, files, test_files=(), touched=None, final=False):
-    """The files a look left unread, and what else it said it did not read. `touched` has each file's changed
+    """The files a look left unread, those of them that are test files it gave no account of (`untold`), and what
+    else it said it did not read. `touched` has each file's changed
     lines; `final` is for the second try."""
-    missed, other, touched = set(), set(), touched or {}
+    missed, other, untold, touched = set(), set(), set(), touched or {}
     for entry in payload["notRead"]:
         left = [path for path in files if _leaves(entry, path, touched.get(path), final)]
         missed.update(left)
@@ -85,8 +87,8 @@ def unread(payload, files, test_files=(), touched=None, final=False):
     for path in [path for path in test_files if touched.get(path) != []]:
         rows = [row for row in payload.get("tests") or [] if _names(row["file"], path)]
         if not rows or any(not row["catches"].strip() for row in rows):
-            missed.add(path)
-    return {"files": sorted(missed), "other": sorted(other)}
+            untold.add(path)
+    return {"files": sorted(missed | untold), "other": sorted(other), "untold": sorted(untold)}
 
 
 def _inherits(problem, entry):
