@@ -391,7 +391,9 @@ builder never settles one alone.
    outcome in the record is `left-for-owner`, and the third row of the review record checks holds
    the PR until the owner is shown it.
 
-A narrower fix that did not settle its finding leaves a rethink or, below Critical, the owner.
+A narrower fix that did not settle its finding leaves a rethink or, below Critical, the owner. When the
+check of that fix now grades the finding Minor, the review can still end `reviewed`: read the finding in
+the record and settle it all the same.
 
 **An open Critical is never a leftover.** It gets the narrower fix or a rethink. A held Critical
 waits on the owner's choice: put that question to the owner now, or order a rethink.

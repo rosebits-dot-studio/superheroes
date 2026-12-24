@@ -265,9 +265,9 @@ def one_fix_keys(ctx, earlier, readers=None):
         if (not lines or lines[0].rstrip() != finding_outcomes.VET_RECEIPT_MARKER
                 or comment.get("association") not in ("OWNER", "MEMBER", "COLLABORATOR")):
             continue
-        for mark in (finding_outcomes.CAP_CHOICE_MARKER.fullmatch(line.strip()) for line in lines):
+        for mark in finding_outcomes.cap_choices(comment["body"]):
             # axis: an order names the latest review record, so it never buys a second fix after that review posts one
-            if mark and mark["record"] == earlier.get("url"):
+            if mark["record"] == earlier.get("url"):
                 last[mark["key"]] = mark["choice"]
     # axis: the last choice for a finding is the one that counts
     keys = [key for key, choice in last.items() if choice == NARROWER_FIX]

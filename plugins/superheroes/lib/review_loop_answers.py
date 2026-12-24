@@ -9,7 +9,7 @@ import re
 
 from loop_plan_common import BLOCKING
 from review_findings_schema import OUTCOMES
-from review_loop_shapes import (_SEVERITIES, ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, LEAVE_FOR_OWNER, OPEN_PROBLEMS,
+from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, LEAVE_FOR_OWNER, OPEN_PROBLEMS,
                                 OUT_OF_SCOPE, RULING_KINDS, WAITING)
 
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
@@ -192,13 +192,19 @@ def pair(problems, answers):
             for p in problems for one in (p, *p.get("mergedReports", ()))]
 
 
+def _worst(rows):
+    """The first of the rows with the worst severity a finding can carry; one that is none of these ranks as None. Never raises."""
+    order = ("Critical", None, "Important", "Minor", "Nit")
+    return min(rows, key=lambda row: order.index(row.get("severity") if row.get("severity") in order else None))
+
+
 def _own_answer(one, severity, rows):
     """What the check's rows for this one finding say of it; with none to use, it is open at the group's `severity`."""
     own = [row for row in rows if row["id"] == one["id"]]
     failed = [{"severity": row["severityNow"] or severity, "tried": row["tried"], "why": row["why"]}
               for row in own if row["settled"] is False]
     if failed:
-        return min(failed, key=lambda row: _SEVERITIES.index(row["severity"]))
+        return _worst(failed)
     if own and all(row["settled"] is True and row["why"].strip() for row in own):
         return {"settledWhy": "; ".join(row["why"] for row in own), "wouldFail": own[0]["wouldFail"]}
     return {"severity": severity, "why": "the check gave no answer"}
@@ -213,7 +219,7 @@ def check_fixes(problems, payload, turn):
         left = [one for one in own if "settledWhy" not in one]
         if left:
             # axis: of several findings not settled, the worst one gives the problem its severity
-            still.append(dict(problem, **min(left, key=lambda one: _SEVERITIES.index(one["severity"]))))
+            still.append(dict(problem, **_worst(left)))
         else:
             whys = [one["settledWhy"] for one in own]
             settled.append(dict(problem, settledWhy="; ".join(whys), cited=all(map(cites, whys)),

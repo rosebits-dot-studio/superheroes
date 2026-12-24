@@ -302,8 +302,13 @@ def taken_back(world, record):
     order(world, marker(record, choice="rethink"))
 
 
+def with_words_beside_it(world, record):
+    order(world, marker(record) + " please proceed")
+
+
 NOT_ORDERED = {
     "nothing": nothing,
+    "words-beside-it": with_words_beside_it,
     "older-record": received(url="http://c/999"),
     "settled-key": received(ident="LA1-2"),
     "missing-key": received(key="rr1:nothing"),

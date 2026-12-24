@@ -51,6 +51,16 @@ def test_a_run_with_no_figure_or_part_of_one_is_never_a_whole_cost():
     assert rrs.cost_of_folders({"a": ["x"]}, lambda folder: (None, "gone"))["runsWithoutFigure"] == 1
 
 
+def test_a_folder_no_reviewer_was_launched_in_is_no_run(tmp_path):
+    # axis: a launch refused before the engine opened; counted as a run without a figure, or a real run left out with it
+    (tmp_path / "refused").mkdir()
+    folders = {"a": [str(tmp_path / "refused"), "ran"], "b": ["timed out"], "c": [str(tmp_path / "gone")]}
+    known = {"ran": ({"attemptsCost": cost(5, 60)}, None), "timed out": (None, "attempt-not-completed")}
+    got = rrs.cost_of_folders(folders, lambda folder: known.get(folder) or engine_dispatch.run_execution_record(folder))
+    assert {name: seat["runs"] for name, seat in got["bySeat"].items()} == {"a": 1, "b": 1, "c": 1}
+    assert (got["runs"], got["runsWithoutFigure"], got["complete"]) == (3, 2, False)
+
+
 def test_an_engine_that_gives_no_tokens_still_gives_its_minutes():
     # axis: a run with a time and no tokens; its minutes lost, or its tokens read as measured
     records = {"a": {"attemptsCost": cost(5, 60)}, "b": {"attemptsCost": None, "attemptsSeconds": 120}}
@@ -156,6 +166,54 @@ def test_a_merged_finding_needs_its_own_answer(rows, severity, why, first):
     assert out["settled"] == [] and [(x["severity"], x["why"]) for x in out["open"]] == [(severity, why)]
     payload["settled"] = [verdict("A", True), verdict("B", True)]
     assert len(answers.check_fixes([problem], payload, 1)["settled"]) == 1
+
+
+@pytest.mark.parametrize("severity", ["Nit", "unknown", None])
+@pytest.mark.parametrize("rows, why", [([], "the check gave no answer"), ([verdict("A", False, why="not fixed")], "not fixed")])
+def test_a_finding_from_an_older_record_keeps_a_severity_no_reply_may_give(severity, rows, why):
+    # axis: a saved severity outside the reply's list, with no answer or one that names none; the check of the fixes stops
+    payload = {"settled": rows, "findings": [], "unasked": []}
+    out = answers.check_fixes([{"id": "A", "severity": severity}], payload, 1)
+    assert [(x["severity"], x["why"]) for x in out["open"]] == [(severity, why)] and out["settled"] == []
+
+
+@pytest.mark.parametrize("severity", ["unknown", None, ["Minor"]])
+@pytest.mark.parametrize("given, worst", [("Critical", "Critical"), ("Important", None), ("Minor", None)])
+def test_a_severity_nobody_knows_ranks_right_after_critical(severity, given, worst):
+    # axis: a group with a known and an unknown severity; the unknown one hides a Critical, or is hidden by less
+    payload = {"settled": [verdict("B", False, given, "known")], "findings": [], "unasked": []}
+    for order in ("A", "B"), ("B", "A"):
+        problem = {"id": order[0], "severity": severity, "mergedReports": [{"id": order[1]}]}
+        [left] = answers.check_fixes([problem], payload, 1)["open"]
+        assert left["severity"] == (worst or severity), order
+        [left] = answers.check_fixes([dict(problem, severity="Nit")], payload, 1)["open"]
+        assert left["severity"] == given, order
+
+
+@pytest.mark.parametrize("severity", ["Nit", None])
+def test_a_review_that_starts_from_an_older_records_small_finding_posts_its_record(tmp_path, severity):
+    # axis: an unsettled finding of a record with no ending block, which no check answers for; the review stops unposted
+    world = with_finding(tmp_path)
+    left_open(world, world.run())
+    first, read = world.record()["url"], world.seams["read_record"]
+
+    def older(pr, repo):
+        got = read(pr, repo)
+        if got["url"] != first:
+            return got
+        return dict({k: v for k, v in got.items() if k != "ending"},
+                    findings=[dict(row, severity=severity) for row in got["findings"]])
+
+    world.seams["read_record"] = older
+    next_session(world)
+    nothing = {"findings": [], "dropped": []}
+    skipped = {"settled": [], "findings": [], "unasked": []}
+    world.engine.answers.update({"check-1": nothing, "check-1-again": nothing, "fixes-1": skipped, "fixes-1-again": skipped,
+                                 "fixes-2": skipped, "fixes-2-again": skipped})
+    out = world.fix(world.fix(world.run()))
+    assert (out["action"], out["ending"]) == ("done", "reviewed, with these open problems"), out
+    [row] = world.record()["ending"]["open"]
+    assert row["severity"] == (severity or "unknown") and world.record()["url"] != first
 
 
 def test_a_second_check_that_skips_a_merged_finding_leaves_the_group_as_the_first_judged_it(tmp_path):

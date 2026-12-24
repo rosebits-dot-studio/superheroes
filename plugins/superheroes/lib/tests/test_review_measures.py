@@ -629,10 +629,11 @@ def test_a_damaged_cap_receipt_makes_the_cap_choices_unmeasured():
     row = RM.compute(_full(vetReceipts=[vet]), FROM, UNTIL)
     assert row["measures"]["vetSendBacksOnCleanLoops"] == U and row["measures"]["capChoices"] == U
     assert _why(row)["vetSendBacksOnCleanLoops"] == _why(row)["capChoices"] == "incomplete-evidence"
-    torn = "\n".join([_cap("rethink"), "<!-- superheroes:cap-choice choice=rethink vet=7 -->"])
-    row = RM.compute(_full(vetReceipts=[_vet(torn)]), FROM, UNTIL)
-    assert row["measures"]["capChoices"] == U and _why(row)["capChoices"] == "incomplete-evidence"
-    assert row["measures"]["vetSendBacksOnCleanLoops"] != U  # only the cap choices lose their evidence
+    # a marker with words beside it orders nothing, as the review reads it, so it is not counted as a choice either
+    for bad in ("<!-- superheroes:cap-choice choice=rethink vet=7 -->", _cap("narrower-fix") + " please proceed"):
+        row = RM.compute(_full(vetReceipts=[_vet("\n".join([_cap("rethink"), bad]))]), FROM, UNTIL)
+        assert row["measures"]["capChoices"] == U and _why(row)["capChoices"] == "incomplete-evidence"
+        assert row["measures"]["vetSendBacksOnCleanLoops"] != U  # only the cap choices lose their evidence
 
 
 @pytest.fixture

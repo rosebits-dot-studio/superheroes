@@ -71,6 +71,7 @@ if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
 import control_plane  # noqa: E402
+import finding_outcomes  # noqa: E402
 import mode_registry  # noqa: E402
 import review_findings_schema  # noqa: E402
 import review_learning  # noqa: E402
@@ -102,7 +103,6 @@ MEASURE_KEYS = {"roundsPerPr": ("median", "p90"), "sessionsPerPr": ("median", "p
                 **dict.fromkeys(COSTLY, ("basis", "value", "source")), **dict.fromkeys(BY_RELEASE, ("byRelease", "unplaced"))}
 LEFT_OUT_WHY = "a review session has no complete sessionCost"
 HAND_WRITTEN_WHY = "cost not measured (hand-written)"
-_CAP_RE = re.compile(r"<!-- superheroes:cap-choice choice=(\S+) vet=\S+ record=\S+ key=(.+?) -->")
 _OPEN = (None, review_findings_schema.LEFT_FOR_OWNER)
 _day = review_learning._day
 
@@ -601,8 +601,8 @@ def compute(inp, start, end, written_at=None):
     since = _day(inp.get("capChoicesSince"))
     cap_reason = ("no-cap-choices-since" if since is None else "before-cap-choice-recording" if start < since
                   else vet_reason)
-    found = [(v, mt.group(1), mt.group(2)) for v in in_window for mt in _CAP_RE.finditer(v["body"])]
-    torn = any("<!-- superheroes:cap-choice" in ln and not _CAP_RE.search(ln) for v in in_window for ln in v["body"].splitlines())
+    found = [(v, mt["choice"], mt["key"]) for v in in_window for mt in finding_outcomes.cap_choices(v["body"])]
+    torn = any("<!-- superheroes:cap-choice" in ln and not finding_outcomes.cap_choices(ln) for v in in_window for ln in v["body"].splitlines())
     if not cap_reason and (torn or any(choice not in CAP_CHOICES for _, choice, _ in found)):
         cap_reason = "incomplete-evidence"
     if not cap_reason and m["escapes"] == UNMEASURED:  # a leftover's outcome reads the misses log
