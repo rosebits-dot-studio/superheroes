@@ -700,8 +700,9 @@ action that owns it, leaving the rest of the calibration untouched:
   `brief-check`, and `pilot` (role **kinds**, not dispatch role names — `build`, never
   `implementation`). This map governs **configure display** and non-pin Codex effort resolution only
   — it does **not** set the effort a **pinned** model runs at (that comes from the model's own
-  registry rung). Dispatch effort for unpinned roles comes from the registry, or on a light-lane or
-  old-loop seat from its pin (`enginePreferences.seatPins`), resolved through `dispatch_guard` /
+  registry rung). Dispatch effort for unpinned roles comes from the registry, or on a seat that the
+  old loop or `seat_map.py compose` fills from its pin (`enginePreferences.seatPins`; the light lane's
+  `light-seats` reads none), resolved through `dispatch_guard` /
   `seat_map`; use the per-role engine and model-tier tune actions above for those knobs.
 
   ```bash

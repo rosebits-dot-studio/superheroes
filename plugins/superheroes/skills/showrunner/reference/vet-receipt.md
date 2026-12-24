@@ -104,7 +104,8 @@ shape is wrong and the thinking wins.
    body's `superheroes:dod-table` table: `done` with evidence that shows it, or `deferred` with a filed
    issue and a reason. A missing table, or a bullet with no row, is a vet finding. Then read the
    degradations it states, and every receipt or test run it claims. This read of the
-   description is the only one in any lane. The receipt says what was read and names any claim the
+   description is the only one in the full and light lanes; in the micro lane, which has no vet, the one
+   reviewer reads it. The receipt says what was read and names any claim the
    artifacts do not support.
 3. **Calls accepted, with reasons.** Every builder judgment call you are letting stand, each with
    why. Silence here reads as *not noticed*, not as *endorsed*.

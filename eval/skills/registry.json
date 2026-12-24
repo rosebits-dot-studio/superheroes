@@ -9,7 +9,7 @@
       "Not checkpoint or resume"
     ],
     "superheroes/review-code": [
-      "reviewing code changes on a local branch or an open pull request",
+      "reviewing code changes before merging, on an open pull request or on a branch",
       "auto-fixed locally"
     ],
     "superheroes/review-init": [
