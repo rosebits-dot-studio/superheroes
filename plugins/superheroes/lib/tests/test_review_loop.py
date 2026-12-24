@@ -147,6 +147,20 @@ def test_a_failed_look_ends_not_reviewed_and_runs_no_tests(tmp_path):
     assert world.record()["ending"]["codeRead"] is False
 
 
+def test_an_empty_look_that_shows_no_reading_ends_not_reviewed(tmp_path):
+    # axis: a look that found nothing and shows no sign it read anything; taken as a clean look
+    world = World(tmp_path / "w")
+
+    def unread(folder):
+        world.engine.done[folder]["engagement"] = {"read": "unknown"}
+
+    world.engine.after_open = unread
+    path = str(tmp_path / "result.json")
+    out = world.run("--result-file", path)
+    assert (out["ending"], world.tests_run) == ("not reviewed", []), out
+    assert json.loads(read(path))["action"] == "halt"
+
+
 def test_the_second_look_is_dispatched_and_sees_nothing_of_the_first(tmp_path):
     # axis: independence of two looks; B not dispatched, or one look told what the other answered
     world = World(tmp_path)
@@ -1146,19 +1160,18 @@ def test_an_abandoned_review_keeps_what_its_finished_looks_raised(tmp_path, othe
     # axis: abandon during the looks; a finished look's findings, run and answer left out of the record
     world = with_finding(tmp_path)
     if other == FAILS:
-        world.engine.answers["look-B-1"] = FAILS
-        running(world, "look-groups", "check-1")
-    running(world, "look-B-1")
+        world.engine.answers.update({"look-A-1": look(finding(), notRead=["users.py"]), "look-B-1": FAILS})
+    running(world, "look-A-1-again" if other == FAILS else "look-B-1")
     out = world.start("--max-wait", "0", replay="yes")
     assert (out["action"], out["step"]) == ("again", "look"), out
-    if other == FAILS:
-        world.seams["dispatch"] = world.engine
-        running(world, "check-1")
+    answer = state_of(world)["runs"]["look-B-1"]["answer"]
+    assert (answer and answer["ok"]) is (False if other == FAILS else None)
     out = world.call("abandon", "--why", "stopping")
     assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
     record = world.record()
     assert [f["id"] for f in record["findings"]] == ["LA1-1"]
-    assert reviewers(world) == [("look-A-1", "engine-record"), ("look-B-1", "not-run")]
+    late = [("look-A-1-again", "not-run")] if other == FAILS else []
+    assert reviewers(world) == [("look-A-1", "engine-record"), ("look-B-1", "not-run"), *late]
     assert [x["file"] for x in record["rawOutputs"]] == ["answer-look-A-1.json"]
 
 

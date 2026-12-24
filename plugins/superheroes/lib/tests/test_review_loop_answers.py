@@ -205,10 +205,12 @@ def test_missing_or_doubled_check_row_leaves_the_problem_open():
         assert out["settled"] == []
         assert (out["open"][0]["why"], out["open"][0]["severity"]) == (
             "the check gave no answer", "Important")
-    doubled = run(_row(), _row(False, why="users.py:30 still writes", tried="locked one path"))
-    assert doubled["settled"] == []
-    assert (doubled["open"][0]["why"], doubled["open"][0]["tried"]) == (
-        "users.py:30 still writes", "locked one path")
+    no = _row(False, why="users.py:30 still writes", tried="locked one path")
+    for rows in ((_row(), no), (no, _row())):
+        doubled = run(*rows)
+        assert doubled["settled"] == []
+        assert (doubled["open"][0]["why"], doubled["open"][0]["tried"]) == (
+            "users.py:30 still writes", "locked one path")
     done = run(_row())
     assert done["open"] == []
     assert (done["settled"][0]["settledWhy"], done["settled"][0]["wouldFail"]) == (
