@@ -14,8 +14,8 @@ from review_loop_fakes import World, entry, finding, listed, look
 from test_ending_reopened_ruling_2720 import GONE, ruled
 from test_engine_dispatch import _pin_temp_base_to_tmp_path  # noqa: F401  autouse: keeps views under tmp_path
 from test_returning_review_c1l11 import Repo, _isolated_git  # noqa: F401
-from test_review_loop import next_session, put, ruling, with_finding
-from test_review_loop_inputs import git, in_repo
+from test_review_loop import next_session, ruling, with_finding
+from test_review_loop_inputs import git
 from test_review_loop_reading import posted_then_killed, returning
 from test_review_loop_record import build, data, found
 
@@ -55,17 +55,6 @@ def test_a_second_answer_adds_what_is_new_and_repeats_nothing(tmp_path, extra, i
     assert sorted(p["id"] for p in listed(out["prompt"], "The problems:\n")) == ids
 
 
-@pytest.mark.parametrize("body, linked", [
-    ("a note <!--\nCloses #98\n-->\n\nCloses #12.\n", [12]),
-    ("<div>\n<!--\n</div>\n\nCloses #98\n\n<p>\n-->\n</p>\n\nCloses #12.\n", [12]),
-    ("\ufeff<!--\n```\n-->\n\nCloses #12.\n", [12]), ("\ufeffCloses #12.\n", [12])])
-def test_what_a_comment_hides_links_nothing_and_what_follows_it_does(tmp_path, body, linked):
-    # axis: a comment that opens or ends inside another block; its example fetched, or a real closing line lost
-    project = in_repo(tmp_path)
-    project.pr["body"] = body
-    assert project.start()["issues"] == linked
-
-
 def test_a_label_inside_what_never_ends_it():
     # axis: a line of a requirement that looks like a label; the rest of what was asked cut off
     body = "Anchor: x\n\nWhat: build it.\n\nCSV: keep headers\n\nDoD:\n- it works\n\nTests: both formats\n"
@@ -81,43 +70,6 @@ def test_a_file_that_cannot_be_read_has_no_known_size(tmp_path, monkeypatch):
     row = {"file": "users.py", "reason": "content-unreadable"}
     monkeypatch.setattr(looks.countable_lines, "count", lambda *a, **k: {"countable": 1, "files": [], "unsettled": [row]})
     assert looks.change(repo.root, base, head)["unsized"] == ["users.py"]
-
-
-@pytest.mark.parametrize("name", ["meta.json", "pr.json"])
-def test_a_link_to_an_excused_file_is_not_excused(tmp_path, name):
-    # axis: a link in the folder to the result file; the review's own file written over the result through it
-    world = World(tmp_path)
-    result = str(tmp_path / "result.json")
-    flow.write_result_file(result, "halt", 0, "none")
-    os.makedirs(world.session, exist_ok=True)
-    os.symlink(result, os.path.join(world.session, name))
-    assert world.start("--result-file", result)["reason"] == "folder-in-use"
-
-
-def test_a_refused_start_keeps_a_result_named_in_another_case(tmp_path):
-    # axis: the result's path in other letters, where the disk takes both for one file; a finished review's result replaced
-    world = World(tmp_path)
-    result = str(tmp_path / "Result.json")
-    assert world.run("--result-file", result)["ending"] == "reviewed"
-    other = str(tmp_path / "result.json")
-    if not os.path.exists(other):
-        os.link(result, other)
-    assert world.start("--result-file", other)["reason"] == "already-started"
-    for path in (result, other):
-        assert flow.review_result.read_result(path)["action"] == "exit_clean"
-
-
-def test_a_copy_proof_in_a_folder_a_review_made_is_refused_too(tmp_path):
-    # axis: a damaged review started again with a proof under a name it writes; the caller's file replaced
-    world = World(tmp_path)
-    world.run()
-    put(world.session, "review-loop.json", "{")
-    proof = os.path.join(world.session, "pr.json")
-    with open(proof, encoding="utf-8") as fh:
-        before = fh.read()
-    assert world.start("--proof", proof)["reason"] == "proof-in-folder"
-    with open(proof, encoding="utf-8") as fh:
-        assert fh.read() == before
 
 
 def test_a_pipe_is_no_result_file(tmp_path):
@@ -147,10 +99,11 @@ def test_a_submodule_put_back_is_still_unread(tmp_path):
     assert out["ending"] == "not reviewed" and "vendored" in " ".join(out["why"]), out
 
 
-def test_text_a_look_read_is_not_listed_as_a_binary_nobody_read(tmp_path):
-    # axis: a file git marks as binary in the whole change and as text since the last review; read, and listed as not read
+def test_a_binary_of_the_change_is_listed_though_a_look_got_its_text(tmp_path):
+    # axis: a file git marks as binary in the whole change and as text since the last review; left off the record's list
     world = returning(tmp_path, {"data.txt": "a\0b\n"}, {"data.txt": "one\n"}, {"data.txt": "two\n"})
-    assert (world.run()["ending"], world.record()["ending"]["unread"]) == ("reviewed", [])
+    assert (world.run()["ending"], world.record()["ending"]["unread"]) == (
+        "reviewed", ["data.txt was not read: git marks it as binary"])
 
 
 def test_a_skipped_link_in_place_of_a_binary_is_asked_for_again(tmp_path):

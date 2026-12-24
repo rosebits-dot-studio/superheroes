@@ -5,7 +5,6 @@ import json
 import os
 import re
 import subprocess
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -480,56 +479,35 @@ def test_a_folder_in_use_for_something_else_is_left_as_it_is(tmp_path, name):
 
 
 def test_a_damaged_file_of_the_reviews_name_does_not_make_the_folder_its_own(tmp_path):
-    # axis: whose folder it is; a state file nobody can read taken as proof, and the files beside it overwritten
+    # axis: a state file nobody can read; a review started over it, and the files beside it overwritten
     world = World(tmp_path)
     put(world.session, rls.STATE_NAME, "{}")
     put(world.session, "meta.json", "mine\n")
-    assert world.start()["reason"] == "folder-in-use"
+    assert world.start()["reason"] == "state-damaged"
     with open(os.path.join(world.session, "meta.json"), encoding="utf-8") as fh:
         assert fh.read() == "mine\n"
 
 
-def test_a_result_file_elsewhere_excuses_no_file_of_its_name_in_the_folder(tmp_path):
-    # axis: which file the caller named; one of the same name in the session folder overwritten
-    world = World(tmp_path / "w")
-    put(world.session, "meta.json", "mine\n")
-    assert world.start("--result-file", str(tmp_path / "meta.json"))["reason"] == "folder-in-use"
+@pytest.mark.parametrize("name", ["rulings.json", "answers.json"])
+def test_a_folder_holding_only_a_file_the_builder_writes_is_refused(tmp_path, name):
+    # axis: a ruling or an answer left in a folder; a new review taking it for its own
+    world = World(tmp_path)
+    put(world.session, name, "[]")
+    out = world.start()
+    assert (out["action"], out.get("reason")) == ("refused", "folder-in-use") and name in out["detail"], out
+    assert os.listdir(world.session) == [name] and not world.engine.calls
+    with open(os.path.join(world.session, name), encoding="utf-8") as fh:
+        assert fh.read() == "[]"
 
 
 def test_a_copy_proof_kept_in_the_folder_is_never_written_over(tmp_path):
     # axis: a caller's own file under a name the review writes; excused as given, then replaced
     world = World(tmp_path / "w")
     put(world.session, "pr.json", "mine\n")
-    for proof, why in ((os.path.join(world.session, "pr.json"), "proof-in-folder"),
-                       (str(tmp_path / "pr.json"), "folder-in-use")):
-        assert world.start("--proof", proof)["reason"] == why
+    for proof in (os.path.join(world.session, "pr.json"), str(tmp_path / "pr.json")):
+        assert world.start("--proof", proof)["reason"] == "folder-in-use"
     with open(os.path.join(world.session, "pr.json"), encoding="utf-8") as fh:
         assert fh.read() == "mine\n"
-
-
-def test_a_pipe_named_like_the_saved_start_is_refused(tmp_path):
-    # axis: a saved file that is no file; the call waiting for ever on it with the folder locked
-    world = World(tmp_path)
-    os.makedirs(world.session, exist_ok=True)
-    os.mkfifo(os.path.join(world.session, flow.START))
-    got = []
-    call = threading.Thread(target=lambda: got.append(world.start()["reason"]), daemon=True)
-    call.start()
-    call.join(60)
-    assert got == ["folder-in-use"]
-
-
-@pytest.mark.parametrize("body, linked", [
-    ("Closes #12.\n\n<kbd>Ctrl</kbd> opens settings.\n```\n\nCloses #98\n\n```\n", [12]),
-    ("<b>Note</b>\n```\n\nCloses #98\n\n```\n\nCloses #12.\n", [12]),
-    ("<pre>Example</pre>\n```\n\nCloses #98\n```\n\nCloses #12.\n", [12]),
-    ("Closes #12.\n\nOverview\n<div>\n```\n</div>\n\n```\nCloses #98\n\n```\n", [12]),
-    ("Closes #12.\n\n<kbd>\n```\n</kbd>\n\n```\nCloses #98\n\n```\n", [12])])
-def test_a_tag_opens_a_block_only_where_github_says_so(tmp_path, body, linked):
-    # axis: which tag starts an HTML block and where it ends; an example's issue fetched, or a real one lost
-    project = in_repo(tmp_path)
-    project.pr["body"] = body
-    assert project.start()["issues"] == linked
 
 
 def test_no_other_character_ends_a_line_of_an_issue(tmp_path):

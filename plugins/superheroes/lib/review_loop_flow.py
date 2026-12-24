@@ -33,7 +33,6 @@ import size_count
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_loop.py")
 TURNS = 2
 ANSWERS, RULINGS, DELTA = "answers.json", "rulings.json", "changed-since-review.patch"
-START = "start.json"
 UNREAD = "unread:"  # with the file's path, the name the owner's go-ahead uses for a file no look read
 TESTS_NOT_RUN = "Tests: not run, because the review stopped."
 SEARCH = """You are a searcher. You search a fixed list of files for one described mistake and report every place that makes it. You do not review the change, judge how serious a place is, or fix anything.
@@ -56,13 +55,12 @@ _RULED = ("id", "ruling", "by", "note", "link")
 _SETTLED = ("fixed", "dropped", "merged", "leftover", "ruled", "inherited")
 
 
-def new_state(args, started_again=None):
+def new_state(args):
     """A review that has done nothing yet."""
     lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "filesRead", "untold", "unasked", "notRun", "rows",
              "raw", "fixCommits", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier",
              "sinceBinary")
-    return rls.new(dict({name: [] for name in lists}, step="plan", args=args, startedAgain=started_again,
-                        turns=0, checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
+    return rls.new(dict({name: [] for name in lists}, step="plan", args=args, turns=0,checks=0, searched=False, secondLook=False, looked=False, lookFailed=False,
                         abandoned=None, missingTest=None, line=None, lastAnswers=None, testsSaid=None,
                         testsPassed=False, joined={}, otherBase=None, sinceLines={}, **{"pass": 0}))
 
@@ -673,11 +671,8 @@ def _fix(r):
         delta = looks.change(root, s["fixFrom"], head)
     except (inputs.Refused, looks.PlanError) as exc:
         return _fix_action(r, "the fixed change cannot be read: %s" % exc.detail)
-    if taken[2] != s["args"]["maker"]:
-        s["joined"].update({m: s["turns"] + 1 for m in taken[2] if m not in s["args"]["maker"]})
-        # saved for a review that starts again after damage, before the state that counts on them
-        s["args"]["maker"] = taken[2]
-        rls.write_file(r.dir, START, json.dumps(s["args"]))
+    s["joined"].update({m: s["turns"] + 1 for m in taken[2] if m not in s["args"]["maker"]})
+    s["args"]["maker"] = taken[2]
     s.update(answers=taken[0], commits=taken[1], seats=taken[3], listed=ids, lastAnswers=digest,
              fixCommits=s["fixCommits"] + (["turn %d: %s" % (s["turns"] + 1, ", ".join(taken[1]))] if taken[1] else []),
              turns=s["turns"] + 1, head=head, now=now, fixDelta=delta, line=None, step="fixes",
@@ -831,8 +826,8 @@ def _record_data(s, session, relisted):
     word, not_run, _, _ = _ending(s)
     let = ["%s: the owner let the review go on (%s)" % (x["reviewer"], x["where"]) for x in s["goAheads"]
            if x["reviewer"].startswith(UNREAD)]
-    let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]
-            if not (s["now"]["touched"].get(path) or (s["read"] == "changed" and s["sinceLines"].get(path)))]
+    let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]]
+    let += ctx["skipped"]
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),

@@ -19,8 +19,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_loop_flow as flow  # noqa: E402
 import review_loop_state as rls  # noqa: E402
 
-_SAVED = ("repoRoot", "maker", "pr", "replay", "focus", "noSweep", "proof", "lane", "resultFile")
-
 
 def _parser():
     parser = argparse.ArgumentParser(prog="review_loop")
@@ -48,90 +46,43 @@ def _refused(reason, detail):
     return {"action": "refused", "reason": reason, "detail": detail}
 
 
-def _set_aside(session, state):
-    """Move away answers and rulings left in the folder, so a new review never takes another's."""
-    for name in (flow.ANSWERS, flow.RULINGS):
-        path = os.path.join(session, name)
-        if os.path.exists(path):
-            kept = "%s-before-%s.json" % (os.path.splitext(name)[0], state["generation"])
-            os.replace(path, os.path.join(session, kept))
-
-
-def _fresh(session, args, why):
-    # a result left by an earlier review must not read as this one's
-    flow.write_result_file(args["resultFile"], "halt", 0, "the review has not ended")
-    state = flow.new_state(args, why)
-    _set_aside(session, state)
-    rls.save(session, state)
-    return state
-
-
-def _saved_args(session):
-    """The arguments an earlier `start` saved in the folder, or None when they cannot be read."""
-    path = os.path.join(session, flow.START)
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as fh:
-            args = json.load(fh)
-    except (OSError, ValueError, RecursionError):
-        return None
-    if not (isinstance(args, dict) and set(args) == set(_SAVED) and isinstance(args["maker"], list)
-            and isinstance(args["repoRoot"], str)):
-        return None
-    return args
-
-
-def _again(session, why):
-    """A new review from the saved arguments of a damaged one, or None when those cannot be read."""
-    args = _saved_args(session)
-    return args and _fresh(session, args, why)
-
-
-def _foreign(session, state, *given):
-    """A file in the folder that no earlier review left there and that is not one the caller `given`, or None."""
-    # axis: excused by its own name; a link is never excused for what it points at
-    home = os.path.realpath(session)
-    given = {os.path.join(home, name) for name in (rls.LOCK_NAME, *given) if name}
-    names = [name for name in os.listdir(session) if os.path.join(home, name) not in given]
-    # axis: only a state or saved arguments that can be read show that a review made the folder
-    return None if state is not None or _saved_args(session) is not None else min(names, default=None)
+def _damaged():
+    return _refused("state-damaged", "The saved review cannot be read; run `start` in a new folder.")
 
 
 def _open(args, session):
     """`start`: (None, the new state), or (the refusal, the state that is already there)."""
     # axis: one spelling of the result's path, whatever link its folder was reached through
     folder, name = os.path.split(os.path.abspath(args.result_file or ""))
-    result = args.result_file and os.path.join(os.path.realpath(folder), name)
+    folder = os.path.realpath(folder)
+    result = args.result_file and os.path.join(folder, name)
+    # axis: a result kept among the review's own files could be written over one of them
+    if result and os.path.join(folder, "").startswith(os.path.join(os.path.realpath(session), "")):
+        return _refused("result-in-folder", "%s is in the session folder; give a new or an empty folder and a result "
+                                            "file outside it." % result), {}
     if result and not flow.is_result_file(result):
         return _refused("result-file-not-ours", "%s holds something that is not a review result." % result), {}
-    why, state, out = None, None, None
-    try:
-        state = rls.load(session)
-    except rls.Damaged as exc:
-        why = str(exc)
-    # axis: every file of the review has a fixed name, so a folder in use for something else is refused before a write
-    foreign = _foreign(session, state, flow.ANSWERS, flow.RULINGS, result)
-    if args.proof and os.path.realpath(args.proof).startswith(os.path.join(os.path.realpath(session), "")):
-        # axis: also in a folder a review made, whose files are written again
-        out = _refused("proof-in-folder", "Keep the copy proof outside %s; the review writes its files there." % session)
-    elif foreign:
-        out = _refused("folder-in-use", "%s holds %s and no review; give a new or an empty folder." % (session, foreign))
-    elif not args.maker:
-        out = _refused("makers-unknown", "Name the model family of every maker with --maker.")
-    elif state is not None:
-        out = _refused("already-started", "This folder holds a review already; go on with `next`.")
-    if out:
-        # axis: a refused start leaves the result of the review that ended in this folder, while HEAD is what it read
-        ended = state and state["step"] == "done" and state["args"]["resultFile"]
-        if not (ended and result and os.path.exists(ended) and os.path.exists(result) and os.path.samefile(ended, result)
-                and rls._git_head(state["args"]["repoRoot"]) == state["head"]):
-            flow.write_result_file(result, "halt", 0, out["detail"])
-        return out, state or {}
-    saved = dict(zip(_SAVED, (os.path.abspath(args.repo_root), args.maker, args.pr, args.replay, args.focus,
-                              args.no_sweep, args.proof and os.path.abspath(args.proof), args.lane, result)))
-    rls.write_file(session, flow.START, json.dumps(saved))
-    return None, _fresh(session, saved, why)
+    # axis: a review starts only in a new or an empty folder, so it never takes a file it did not write for its own
+    held = sorted(set(os.listdir(session)) - {rls.LOCK_NAME})
+    if held:
+        try:
+            state = rls.load(session)
+        except rls.Damaged:
+            return _damaged(), {}
+        if state is None:
+            return _refused("folder-in-use", "%s holds %s and no review; give a new or an empty folder."
+                            % (session, held[0])), {}
+        return _refused("already-started", "This folder holds a review already; go on with `next`."), state
+    if not args.maker:
+        return _refused("makers-unknown", "Name the model family of every maker with --maker."), {}
+    state = flow.new_state({
+        "repoRoot": os.path.abspath(args.repo_root), "maker": args.maker, "pr": args.pr, "replay": args.replay,
+        "focus": args.focus, "noSweep": args.no_sweep, "proof": args.proof and os.path.abspath(args.proof),
+        "lane": args.lane, "resultFile": result})
+    # a result left by an earlier review must not read as this one's
+    flow.write_result_file(result, "halt", 0, "the review has not ended")
+    rls.save(session, state)
+    return None, state
 
 
 def _verb(verb, args, state, session, seams):
@@ -151,26 +102,22 @@ def _verb(verb, args, state, session, seams):
 
 
 def _held(args, session, seams):
-    """One verb on the locked folder: (what to print, the state it left). A damaged review starts again."""
+    """One verb on the locked folder: (what to print, the state it left)."""
     state, verb = None, args.verb
     if verb == "start":
         refusal, state = _open(args, session)
         if refusal:
             return refusal, state
         verb = "next"
-    for _ in range(2):
-        try:
-            if state is None:
-                state = rls.load(session)
-                if state is None:
-                    raise rls.Damaged("there is no state file")
+    try:
+        state = state or rls.load(session)
+        if state:
             return _verb(verb, args, state, session, seams), state
-        except rls.Damaged as exc:
-            state = _again(session, str(exc))
-            if state is None:
-                break
-            verb = "next" if verb == "tests" else verb
-    return _refused("state-damaged", "The saved review cannot be read; run `start` in a new folder."), {}
+    except rls.Damaged:
+        # axis: a review that was read and can go no further leaves `halt`, never an earlier pass
+        if state:
+            flow.write_result_file(state["args"]["resultFile"], "halt", 0, _damaged()["detail"])
+    return _damaged(), {}
 
 
 def call(argv=None, seams=None):
@@ -187,12 +134,14 @@ def call(argv=None, seams=None):
                 out, state = _held(args, session, seams)
         elif args.verb == "start":
             out = _refused("folder-unusable", "%s is no folder and cannot be made one." % session)
-            flow.write_result_file(args.result_file, "halt", 0, out["detail"])
         else:
             out = _refused("state-damaged", "There is no such session folder; run `start`.")
     except rls.Busy:
         out = _refused("busy", "Another call is working on this review.")
-    return dict(out, step=state.get("step"), session=session, startedAgain=state.get("startedAgain"))
+    # axis: whatever refused a `start`, the result file it was given holds no pass afterwards
+    if args.verb == "start" and out["action"] == "refused":
+        flow.write_result_file(args.result_file, "halt", 0, out["detail"])
+    return dict(out, step=state.get("step"), session=session)
 
 
 def main(argv=None, seams=None):

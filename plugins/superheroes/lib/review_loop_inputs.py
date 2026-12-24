@@ -18,13 +18,11 @@ import calibration_paths  # noqa: E402
 import calibration_pin  # noqa: E402
 import core_md  # noqa: E402
 import md_fence  # noqa: E402
-import md_hidden  # noqa: E402
 import mode_registry  # noqa: E402
 import project_config  # noqa: E402
 import review_base_guard  # noqa: E402
 import review_record  # noqa: E402
 import sanitized_view  # noqa: E402
-import stack_check  # noqa: E402
 import store_core  # noqa: E402
 
 PR_FIELDS = "number,title,headRefName,headRefOid,baseRefName,url,state,mergeable,body,closingIssuesReferences"
@@ -111,30 +109,12 @@ def _md_lines(text):
     return [line.rstrip("\r\n") for line in md_fence.split_lines(text or "")]
 
 
-def _plain_lines(body):
-    """The lines of `body`, blank wherever GitHub reads a line as code or HTML and not as text, or hides it."""
-    body = (body or "").removeprefix("\ufeff")
-    lines, states = _md_lines(body), [state for _, state in md_hidden.scan(body).lines]
-    parser = md_hidden._Parser([0] * len(lines), [line.expandtabs(4) for line in lines])
-    parser.run()
-    shown = {block.first + k for block in parser.paras for k in range(len(block.lines))}
-    return [line if k in shown and states[k] != md_hidden.HIDDEN else "" for k, line in enumerate(lines)]
-
-
 def _issues(body, raw_view, repo):
-    """Issue numbers: the body's closing lines, then GitHub's own closing links in this repository."""
-    found = []
-    # axis: a closing line inside a code fence or a comment is an example, and one after it still counts
-    for line in _plain_lines(body):
-        match = stack_check.CLOSING_REF_RE.match(line)
-        if match:
-            slug = match.group("slug") or match.group("uslug")
-            if slug is None or slug.lower() == repo.lower():
-                found.append(int(match.group("n") or match.group("bare") or match.group("un")))
+    """`issues`, the numbers the body links and then GitHub's own closing links, and `linked`, those links alone."""
     linked = review_record.github_closing_issues(raw_view, repo)
     if linked is None:
         raise Refused("pull-request-unreadable", "The pull request's closing links could not be read.")
-    return list(dict.fromkeys(found + linked))
+    return {"issues": list(dict.fromkeys(review_record.closing_issues(body, repo) + linked)), "linked": linked}
 
 
 def start(repo_root, session_dir, pr=None, run=run):
@@ -191,7 +171,7 @@ def start(repo_root, session_dir, pr=None, run=run):
         raise Refused("base-unresolved", "The change could not be compared: %s" % err.strip())
     return {"repoRoot": root, "repo": repo, "pr": view["number"], "url": view["url"], "branch": branch,
             "prBranch": view["headRefName"], "baseBranch": base_branch, "baseRef": base, "main": main,
-            "head": head, "issues": _issues(view.get("body"), raw, repo),
+            "head": head, **_issues(view.get("body"), raw, repo),
             "baseDegraded": checked["baseDegraded"]}
 
 
@@ -218,14 +198,23 @@ def what_and_dod(body):
 
 
 def issue_text(ctx, session_dir, run=run):
-    """Write `asked.md`, what the linked issues ask for, and return its path."""
-    parts = []
+    """Write `asked.md`, what the linked issues ask for, and return its path; `ctx["skipped"]` gets a line for each
+    issue left out as unreadable."""
+    parts, ctx["skipped"] = [], []
     for number in ctx["issues"]:
-        issue, _ = _gh(ctx["repoRoot"], run, "issue-unreadable", dict,
-                       "issue", "view", str(number), "--json", "title,body")
-        title, body = issue.get("title"), issue.get("body") or ""
-        if not isinstance(title, str) or not isinstance(body, str):
-            raise Refused("issue-unreadable", "Issue %d has no readable title and body." % number)
+        try:
+            issue, _ = _gh(ctx["repoRoot"], run, "issue-unreadable", dict,
+                           "issue", "view", str(number), "--json", "title,body")
+            title, body = issue.get("title"), issue.get("body") or ""
+            if not isinstance(title, str) or not isinstance(body, str):
+                raise Refused("issue-unreadable", "Issue %d has no readable title and body." % number)
+        except Refused:
+            # axis: only an issue GitHub itself links holds the start back; one the body alone names is said and left
+            if number in ctx["linked"]:
+                raise
+            ctx["skipped"].append("Issue #%d, named in the pull request's body, could not be read." % number)
+            parts.append(ctx["skipped"][-1] + "\n")
+            continue
         parts.append("## Issue #%d: %s\n\n%s\n" % (number, title, what_and_dod(body)))
     return _write(session_dir, "asked.md",
                   "\n".join(parts) or "No issue is linked to this pull request.\n")
