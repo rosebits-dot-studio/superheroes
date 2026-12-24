@@ -74,6 +74,7 @@ class Project:
                    "baseRefName": "main", "url": "https://github.example/owner/name/pull/7", "state": "OPEN",
                    "body": "BODY-SENTINEL", "closingIssuesReferences": []}
         self.listed = [{"number": 7}]
+        self.others = {}  # number -> another pull request's view
         self.issues = {}
         self.raw = None
         self.offline = False
@@ -99,8 +100,12 @@ class Project:
                 return 0, json.dumps(self.listed if head == self.pr["headRefName"] else []), ""
             if argv[1:3] == ["pr", "view"]:
                 # axis: a field the program reads but does not ask for; as `gh`, only the asked fields come back
+                # axis: another pull request asked for than the one meant; as `gh`, the number decides
+                view = {str(self.pr["number"]): self.pr, **self.others}.get(argv[3])
+                if view is None:
+                    return 1, "", "no pull request found"
                 asked = argv[argv.index("--json") + 1].split(",")
-                return 0, json.dumps({k: v for k, v in self.pr.items() if k in asked}), ""
+                return 0, json.dumps({k: v for k, v in view.items() if k in asked}), ""
             issue = self.issues.get(int(argv[3]))
             return (0, json.dumps(issue), "") if issue else (1, "", "not found")
         if argv[1] == "fetch":

@@ -137,9 +137,14 @@ def test_a_state_of_another_schema_gets_no_decision(tmp_path):
     assert decided(command_for("--session-dir %s" % folder), str(tmp_path)) is False
 
 
-def test_a_relative_folder_is_read_against_the_cwd(tmp_path):
-    saved(tmp_path / "s")
-    assert decided(command_for("--session-dir s"), str(tmp_path)) is True
+def test_a_relative_folder_is_read_against_the_cwd(tmp_path, monkeypatch):
+    # axis: two folders of one name; the one under the hook's own working directory read, not the one under the call's
+    saved(tmp_path / "asked" / "s")
+    saved(tmp_path / "not asked" / "s", wantRun=False)
+    monkeypatch.chdir(tmp_path / "not asked")
+    assert decided(command_for("--session-dir s"), str(tmp_path / "asked")) is True
+    monkeypatch.chdir(tmp_path / "asked")
+    assert decided(command_for("--session-dir s"), str(tmp_path / "not asked")) is False
     assert decided(command_for("--session-dir s"), None) is False
     assert decided(command_for("--session-dir s"), "not/absolute") is False
 
@@ -210,9 +215,13 @@ def test_what_runs_is_what_was_just_read(tmp_path, monkeypatch):
     assert [type(argv[2]) for argv in world.tests_run] == [Fresh]
 
 
-def test_a_moved_head_is_answered_before_the_command_is_read(tmp_path):
+def test_a_moved_head_is_answered_before_the_command_is_read(tmp_path, monkeypatch):
+    # axis: the calibration read, or a command run, for a commit that is not under review
     world = StoreWorld(tmp_path)
     command = asked(world)
     world.write_core("echo another")
     world.commit("a = 9\n")
+    reads, real = [], inputs.read_core
+    monkeypatch.setattr(inputs, "read_core", lambda *args: reads.append(args) or real(*args))
     assert run_it(world, command)["action"] == "moved"
+    assert reads == [] and world.tests_run == []

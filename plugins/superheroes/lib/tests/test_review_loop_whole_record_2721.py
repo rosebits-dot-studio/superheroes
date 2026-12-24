@@ -217,19 +217,22 @@ def test_a_review_that_starts_from_an_older_records_small_finding_posts_its_reco
 
 
 def test_a_second_check_that_skips_a_merged_finding_leaves_the_group_as_the_first_judged_it(tmp_path):
-    # axis: two turns; a finding first reported Minor and since judged Important read as Minor when nobody answers for it
+    # axis: two turns; a group since judged Critical back at what it was first reported as, in the second turn's
+    # prompt or when nobody answers for it
     world = World(tmp_path)
     world.engine.answers["look-A-1"] = look(finding(), finding("the other place", line=2, severity="Minor"))
     world.engine.answers["check-1"] = lambda prompt: {
         "findings": [entry(listed(prompt, "The findings:\n")[0], **{"from": ["LA1-1", "LA1-2"]})], "dropped": []}
     skipped = {"settled": [verdict("LA1-1", True)], "findings": [], "unasked": []}
-    judged = dict(skipped, settled=[verdict("LA1-1", True), verdict("LA1-2", False, "Important")])
+    judged = dict(skipped, settled=[verdict("LA1-1", True), verdict("LA1-2", False, "Critical")])
     world.engine.answers.update({"fixes-1": judged, "fixes-2": skipped, "fixes-2-again": skipped})
     second = world.fix(world.run())
     assert (second["action"], second["turn"]) == ("fix", 2), second
+    assert [p["severity"] for p in listed(second["prompt"], "The problems:\n")] == ["Critical"]
     assert world.fix(second)["ending"] == "reviewed, with these open problems"
     row = next(x for x in rls.load(world.session)["findings"] if x["id"] == "LA1-1")
-    assert (row["became"], row["severity"], row["why"]) == ("open", "Important", "the check gave no answer")
+    assert (row["became"], row["severity"], row["why"]) == ("open", "Critical", "the check gave no answer")
+    assert [x["severity"] for x in world.record()["ending"]["open"] if x["id"] == "LA1-1"] == ["Critical"]
 
 
 @pytest.mark.parametrize("whys, how, outcome", [
@@ -325,12 +328,13 @@ def test_a_small_change_after_a_review_that_ended_as_not_reviewed_reads_everythi
 
 
 def test_a_branch_with_several_open_pull_requests_is_not_guessed(tmp_path):
-    # axis: two open pull requests on one branch; the first listed one reviewed
+    # axis: two open pull requests on one branch; the first listed one reviewed, with none named or with the other
     project = Project(tmp_path)
     project.listed = [{"number": 7}, {"number": 8}]
+    project.others["8"] = dict(project.pr, number=8, url="https://github.example/owner/name/pull/8")
     refused = project.refusal()
     assert refused.reason == "several-pull-requests" and "--pr" in refused.detail
-    assert project.start(pr=7)["pr"] == 7
+    assert [project.start(pr=number)["pr"] for number in (7, 8)] == [7, 8]
 
 
 def test_no_ci_run_counts_while_the_base_changes_are_unread():
