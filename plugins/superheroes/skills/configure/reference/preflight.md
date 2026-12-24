@@ -219,7 +219,7 @@ records `waveBinding: none`); the launcher reads that entry at wave preflight.
 ### B.1 — Seed the composition-liveness receipt (write side, #610 leg 2)
 
 When this build will run `review-code` (it always does at handback), seed the short-TTL vendor
-**liveness receipt** now, so the build's review loop rides it instead of re-probing every round:
+**liveness receipt** now, so the build's review rides it instead of probing again:
 
 ```bash
 ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
@@ -235,8 +235,8 @@ compose inside the TTL rides it.
 read the homes rather than any prose restatement: the artifact writer in `lib/liveness_cache.py`,
 the `compose-liveness` command in `lib/preflight_probe.py`, and `lib/seat_map.py`'s compose (which
 stamps `liveCellsSource` downstream).** This file deliberately restates no field lists: a restated
-shape drifts from the code by construction, and the homes cannot. When per-seat
-review pins are configured (the `--pins` supply the compose accepts, added by #607), pass them
+shape drifts from the code by construction, and the homes cannot. When the light lane's seat pins
+are configured (the `--pins` supply the compose accepts, added by #607), pass them
 through so only pin-reachable models are probed. This is the **write side** — the read side lives in
 the `review-code` compose. **Fail-direction unchanged:** a probe failure drops **that cell**
 loudly, not the vendor; the cache only skips re-proving recent liveness, never turns a failure into

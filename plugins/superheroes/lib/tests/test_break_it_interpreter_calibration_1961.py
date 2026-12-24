@@ -8,7 +8,8 @@ module constants stays green under any value (rubric/bite-proof.md, external-con
 Detector axes (bite-proof):
 - test_c1_* — the key is offered and written, other keys untouched
 - test_c2_* — refusals leave core.md bytes unchanged; clear removes the key
-- test_c3_* — the suggestion and the configure view offer the key
+- test_c3_* — the suggestion, and the configure view showing the block only when a value is held or
+  could not be read
 - test_c4_* — every core.md rewrite carries the stored value raw, malformed included
 - test_c5_* — review_code_config emits faithfully and the documented handoff fails closed
 - test_c6_* — one validator

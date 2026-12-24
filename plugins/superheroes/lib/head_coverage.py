@@ -93,10 +93,11 @@ CLI:
                          [--base-at-review SHA]... [--union-proof FILE]
   head_coverage.py outcome --answer A --ci C [--judged-clear] [--sheet none|live|held] [--sheet-commit SHA]
                            [--head SHA] [--carry-answer A] [--carry-judged-clear]
-The ``check`` command also reads the record's ``ending`` block: when ``review_loop_answers.unsettled`` finds something,
-it prints ``needs-review`` with a ``review-not-settled`` line first in ``why``, whatever ``check()`` answers.
 prints the result as one JSON object. Exit 0 for every answer, 2 on a usage error (an unreadable record, proof or
-union-proof file, a union-proof file holding null, a bad value)."""
+union-proof file, a union-proof file holding null, a bad value).
+
+The ``check`` command also reads the record's ``ending`` block: when ``review_loop_answers.unsettled`` finds something,
+it prints ``needs-review`` with a ``review-not-settled`` line first in ``why``, whatever ``check()`` answers."""
 import argparse
 import difflib
 import io

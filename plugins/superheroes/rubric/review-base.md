@@ -185,7 +185,7 @@ adding one later is a single-place change): `Architecture`, `Code`, `Security`,
 `Test`, `Failure-Mode`, `Clarity`, `Verifiability`, `Coherence`, `Safety-access`,
 `Grounding`. The crew carries **two label sets**: a **code-leg** set
 (`Architecture`, `Code`, `Security`, `Test`, `Failure-Mode`) that
-`/superheroes:review-code` dispatches as agents, and a
+the light and micro reviewers and a review on the old loop use as agents, and a
 **doc-native** set (`Clarity`, `Verifiability`, `Coherence`, `Safety-access`,
 `Failure-Mode`, `Grounding`) that the spec checks' reviewer uses to label its findings
 (`skills/architect-discovery/reference/spec-checks.md`) — it is no longer a dispatched agent
@@ -302,8 +302,8 @@ is a different thing — that is how the loop converges.)
 This is a ban on re-**finding**, not on **verifying**. A distinct judgment stage
 run over the *already-emitted* findings — deciding per finding whether it holds
 against the artifact and never searching for new ones — is **not** a second finder
-pass. It is the documented low-noise production pattern and is band policy: on the
-**standalone review-code path**, **per-finding verification** applies 3-state CONFIRMED/PLAUSIBLE/REFUTED
+pass. It is the documented low-noise production pattern and is band policy: on a
+**review on the old loop**, **per-finding verification** applies 3-state CONFIRMED/PLAUSIBLE/REFUTED
 verdicts with quoted evidence — REFUTED drops only with a reason, silence or malformed
 verdicts keep the finding as PLAUSIBLE (keep-on-uncertain), and a dropped Critical/Important
 is flagged for human scrutiny; a **synthesis** judge then merges same-root-cause survivors
@@ -336,7 +336,7 @@ finding with its taxonomy term.
 
 ## Verdict labels & mapping
 
-- `/superheroes:review-code`: `READY FOR PR` / `FIX BEFORE PR` / `MAJOR FIXES NEEDED`
+- Code review on the old loop: `READY FOR PR` / `FIX BEFORE PR` / `MAJOR FIXES NEEDED`
 
 Mapping (post-dedupe, post-filter counts) — the same shape for every skill (the first / second / third label):
 - 0 Critical, 0 Important → the **READY** label (`READY FOR PR`)
