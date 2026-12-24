@@ -139,15 +139,42 @@ def verdict(ident, ok, severity=None, why="users.py:1 holds"):
     ([verdict("A", True)], "Important", "the check gave no answer"),
     ([verdict("A", True), verdict("B", False, "Minor", "the other place")], "Minor", "the other place"),
     ([verdict("B", False, "Minor", "small"), verdict("A", False, "Critical", "worse")], "Critical", "worse"),
+    ([verdict("B", False, "Minor", "small")], "Important", "the check gave no answer"),
+    ([verdict("B", False, "Minor", "small"), verdict("A", True, why=" ")], "Important", "the check gave no answer"),
+    ([verdict("A", False, "Minor", "small")], "Important", "the check gave no answer"),
+    ([verdict("A", True), verdict("B", False, None, "not fixed")], "Important", "not fixed"),
 ])
 def test_a_merged_finding_needs_its_own_answer(rows, severity, why):
     # axis: one verdict for several findings; a part nobody answered for, or one found not fixed, read as settled
-    problem = {"id": "A", "severity": "Important", "mergedReports": [{"id": "B"}]}
+    # or as small as the part that was answered
+    problem = {"id": "A", "severity": "Important", "mergedReports": [{"id": "B", "severity": "Important"}]}
     payload = {"settled": rows, "findings": [], "unasked": []}
     out = answers.check_fixes([problem], payload, 1)
     assert out["settled"] == [] and [(x["severity"], x["why"]) for x in out["open"]] == [(severity, why)]
     payload["settled"] = [verdict("A", True), verdict("B", True)]
     assert len(answers.check_fixes([problem], payload, 1)["settled"]) == 1
+
+
+@pytest.mark.parametrize("whys, how, outcome", [
+    (["looked, and it is fine", "users.py:1 holds"], "it is fine", None),
+    (["users.py:1 holds", "looked, and it is fine"], "it is fine", None),
+    (["users.py:1 holds", "users.py:2 holds"], "it is fine", "shown-wrong"),
+    (["looked, and it is fine", "looked, and it is fine"], "users.py:1 holds for both", "shown-wrong"),
+])
+def test_a_group_is_shown_wrong_only_when_each_finding_in_it_is(tmp_path, whys, how, outcome):
+    # axis: a file and line about one finding of a group; the others dropped on it
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding(), finding("the other place", line=2))
+    world.engine.answers["check-1"] = lambda prompt: {
+        "findings": [entry(listed(prompt, "The findings:\n")[0], **{"from": ["LA1-1", "LA1-2"]})], "dropped": []}
+    world.engine.answers["fixes-1"] = {"settled": [verdict("LA1-1", True, why=whys[0]),
+                                                   verdict("LA1-2", True, why=whys[1])], "findings": [], "unasked": []}
+    out = world.fix(world.run(), done="not a problem", how=how)
+    if outcome is None:
+        assert [x["why"] for x in rls.load(world.session)["findings"] if x["id"] == "LA1-1"] == [
+            "no file and line proves it wrong"], out
+    else:
+        assert {row["outcome"] for row in world.record()["findings"]} == {outcome}, out
 
 
 # rulings handed to `start`

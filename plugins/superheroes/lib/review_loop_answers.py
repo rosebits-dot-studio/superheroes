@@ -192,24 +192,32 @@ def pair(problems, answers):
             for p in problems for one in (p, *p.get("mergedReports", ()))]
 
 
+def _own_answer(one, rows):
+    """What the check's rows for this one finding say of it; with none to use, it is open at its own severity."""
+    own = [row for row in rows if row["id"] == one["id"]]
+    failed = [{"severity": row["severityNow"] or one["severity"], "tried": row["tried"], "why": row["why"]}
+              for row in own if row["settled"] is False]
+    if failed:
+        return min(failed, key=lambda row: _SEVERITIES.index(row["severity"]))
+    if own and all(row["settled"] is True and row["why"].strip() for row in own):
+        return {"settledWhy": "; ".join(row["why"] for row in own), "wouldFail": own[0]["wouldFail"]}
+    return {"severity": one["severity"], "why": "the check gave no answer"}
+
+
 def check_fixes(problems, payload, turn):
     """What the check of the fixes settled, left open and newly found."""
     settled, still = [], []
     for problem in problems:
-        # axis: a finding merged into the problem needs an answer of its own, so none is settled by another's
-        ids = {problem["id"], *(one["id"] for one in problem.get("mergedReports", ()))}
-        rows = [row for row in payload["settled"] if row["id"] in ids]
-        if ids == {row["id"] for row in rows} and all(row["settled"] is True and row["why"].strip() for row in rows):
-            settled.append(dict(problem, settledWhy="; ".join(row["why"] for row in rows), wouldFail=rows[0]["wouldFail"]))
-            continue
-        # axis: of several parts not settled, the worst one gives the problem its severity
-        failed = sorted((_SEVERITIES.index(row["severityNow"] or problem["severity"]), n)
-                        for n, row in enumerate(rows) if row["settled"] is False)
-        if failed:
-            worst, row = failed[0]
-            still.append(dict(problem, severity=_SEVERITIES[worst], tried=rows[row]["tried"], why=rows[row]["why"]))
+        # axis: a finding merged into the problem is judged by its own answer, so none is settled by another's
+        own = [_own_answer(one, payload["settled"]) for one in (problem, *problem.get("mergedReports", ()))]
+        left = [one for one in own if "settledWhy" not in one]
+        if left:
+            # axis: of several findings not settled, the worst one gives the problem its severity
+            still.append(dict(problem, **min(left, key=lambda one: _SEVERITIES.index(one["severity"]))))
         else:
-            still.append(dict(problem, why="the check gave no answer"))
+            whys = [one["settledWhy"] for one in own]
+            settled.append(dict(problem, settledWhy="; ".join(whys), cited=all(map(cites, whys)),
+                                wouldFail=own[0]["wouldFail"]))
     fit, refused = _sift(payload["findings"], "F%s" % turn)
     new = [_unmarked(row, True, [], unanswered=False) for row in fit]
     return {"settled": settled, "open": still, "new": new, "refused": refused,
