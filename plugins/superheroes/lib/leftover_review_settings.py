@@ -14,6 +14,8 @@ import seat_map
 _CORE_MD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_md.py")
 LIGHT_LANE_SEATS = ("code-reviewer", seat_map.LIGHT_LANE_TEST_SEAT)
 LIGHT_LANE_NOTE = "This pin still chooses a light lane reviewer; keep it if the project uses the light lane."
+INTERPRETER_NOTE = ("The cloud setup text also runs it to fill dependencies; keep it if the project has cloud builds "
+                    "and its verify command names no Python launcher.")
 
 
 def _remove(verb, root, tail):
@@ -37,9 +39,9 @@ def found(cwd, path=None):
             out.append({"setting": "seatPins", "seat": seat, "note": LIGHT_LANE_NOTE if light else None,
                         "remove": _remove("write-engine-pins", root, "--key seatPins with %s on standard input"
                                           % json.dumps({seat: None}))})
-        # axis: a stored `breakItInterpreter` is named
+        # axis: a stored `breakItInterpreter` is named, and says when to keep it
         if facts.get(core_md.BREAK_IT_INTERPRETER_KEY) is not None:
-            out.append({"setting": core_md.BREAK_IT_INTERPRETER_KEY, "seat": None, "note": None,
+            out.append({"setting": core_md.BREAK_IT_INTERPRETER_KEY, "seat": None, "note": INTERPRETER_NOTE,
                         "remove": _remove("write-break-it-interpreter", root, "--clear")})
         return out
     except Exception:  # noqa: BLE001 - naming a leftover never stops a review or a view
