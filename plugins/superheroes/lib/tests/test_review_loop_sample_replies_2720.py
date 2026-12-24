@@ -54,20 +54,17 @@ def test_the_builders_own_sample_reply_is_taken_as_it_stands(tmp_path):
     reply, end = json.JSONDecoder().raw_decode(after)
     assert after[:end] == out["answersShape"]
     reply = _chosen(reply)
-    reply["answers"][0]["id"] = "LA1-1"
-    reply.update(commits=[world.commit("a = 3\n")], makers=["anthropic"])
+    # only the values the sample leaves to the builder are filled in, each in the place the sample gives it
+    reply["answers"][0]["id"], reply["commits"][0], reply["makers"][0] = "LA1-1", world.commit("a = 3\n"), "anthropic"
     with open(out["answersFile"], "w", encoding="utf-8") as fh:
         json.dump(reply, fh)
     out = world.drive(world.call("next"))
     assert (out["ending"], out["testsPassed"]) == ("reviewed", True), out
 
 
-def asked(tmp_path, kind, prompt):
-    """What the program tells the dispatch such a prompt's answer may leave out."""
-    world = World(tmp_path)
-    world.run()
-    review = flow.Review(flow.rls.load(world.session), world.session, 0, world.seams)
-    return flow._job(review, "k", kind, "looks", prompt)["mayOmit"]
+def omitted(name):
+    """What the answer to the sample prompt `name` may leave out; the last test here holds the program to the same."""
+    return prompts.TEST_FIELDS if SAMPLES[name][0] == "look" and not name.startswith("look-A-rules") else ()
 
 
 @pytest.mark.parametrize("name", sorted(SAMPLES))
@@ -75,7 +72,7 @@ def test_every_prompts_own_sample_reply_is_read(tmp_path, name):
     # axis: a reply in exactly the form its prompt shows is refused for a field the prompt never named
     kind, prompt = SAMPLES[name]
     reply = sample(prompt)
-    grade, _ = _grade(tmp_path, kind, _branch(kind, reply), may_omit=asked(tmp_path / "world", kind, prompt))
+    grade, _ = _grade(tmp_path, kind, _branch(kind, reply), may_omit=omitted(name))
     assert grade.get("ok") is True, grade
     assert {key: value for key, value in grade[kind].items() if value is not None or key in reply} == reply
 
@@ -85,16 +82,17 @@ def test_a_look_given_test_rules_must_answer_for_them(tmp_path, field):
     # axis: a look that was asked about the tests and says nothing of them passes as one with nothing to say
     prompt = SAMPLES["look-A-rules-whole"][1]
     reply = {key: value for key, value in sample(prompt).items() if key != field}
-    grade, _ = _grade(tmp_path, "look", _branch("look", reply), may_omit=asked(tmp_path / "world", "look", prompt))
+    grade, _ = _grade(tmp_path, "look", _branch("look", reply), may_omit=omitted("look-A-rules-whole"))
     assert grade.get("forfeit") is True and grade["detail"] == "native-result-schema-invalid", grade
 
 
-def test_only_the_looks_given_test_rules_owe_the_test_fields(tmp_path):
-    # axis: what a look may leave out never reaches its dispatch, or a check is let off a field too
-    world = World(tmp_path, base={"CLAUDE.md": "Fixtures are Review-Enforced.\n"})
+@pytest.mark.parametrize("rules", [True, False])
+def test_only_the_looks_given_test_rules_owe_the_test_fields(tmp_path, rules):
+    # axis: what a look may leave out never reaches its dispatch, a check is let off a field too, or a focus note that
+    # quotes the test fields is taken for the test rules
+    world = World(tmp_path, base={"CLAUDE.md": "Fixtures are Review-Enforced.\n"} if rules else None)
     world.engine.answers["look-A-1"] = look(finding(), tests=[])
-    world.run()
+    world.run("--focus", "check the form of " + prompts.TEST_RULES_JSON, replay="yes")
     said = {call["key"]: tuple(call.get("may_omit", ())) for call in world.engine.calls}
-    rules = {call["key"] for call in world.engine.calls if prompts.TEST_RULES_JSON in call["prompt"]}
-    assert rules and len(said) > len(rules) and all(said[key] == (() if key in rules or not key.startswith("look-") else prompts.TEST_FIELDS)
-                        for key in said), said
+    assert {key: said[key] for key in ("look-A-1", "look-B-1", "check-1")} == {
+        "look-A-1": () if rules else prompts.TEST_FIELDS, "look-B-1": prompts.TEST_FIELDS, "check-1": ()}

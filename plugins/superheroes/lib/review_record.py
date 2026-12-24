@@ -2066,7 +2066,8 @@ def _finding_lines(findings):
             else:
                 # axis: a no-outcome Important, Critical or unknown severity keeps its "has no outcome" line, so it withholds — see bite-proof record i2493_wo1_record (E-noout-important)
                 lines.append(f"finding {_name(f)} has no outcome")
-        elif not f.get("reason"):
+        # axis: one held for the owner waits for them with or without a reason of its own
+        elif not f.get("reason") and not f.get(HELD_FIELD):
             if not (f.get("severity") in LISTED_SEVERITIES and f.get("inRiskArea") is False):
                 lines.append(f"finding {_name(f)} has no reason")
         # axis: a kept left-for-owner repeat adds no leftover line; the earlier finding holds the owner's card — see bite-proof record c1l8_wo_b_record_repeats
@@ -2086,21 +2087,23 @@ def _ending_lines(ending):
     return lines + list(ending["notRun"])
 
 
-def _ending_now(e, findings):
+def _ending_now(e, findings, before):
     """The `ending` block as the findings stand once the writer has rechecked them: a finding a recheck gave back to
     the owner is on the `held` list, one it settled is on no list, and the ending word is worked out again from the
-    lists by the review program's own order of endings."""
+    lists by the review program's own order of endings. `before` is the account's findings, as they stood."""
+    waited = {f["id"] for f in before if f.get("outcome") == _LEFT_FOR_OWNER}
     outcomes = {f["id"]: f.get("outcome") for f in findings}
     opened = [x for x in e["open"] if outcomes[x["id"]] is None]
     held = [x for x in e["held"] if outcomes[x["id"]] == _LEFT_FOR_OWNER]
     listed = {x["id"] for x in held}
     for f in findings:
-        # axis: a finding whose ruling is not on record any more waits for the owner like any other held one
-        if f.get("outcome") == _LEFT_FOR_OWNER and f["id"] not in listed:
+        # axis: only a finding a recheck gave back joins the list; one that waited before keeps the place it had
+        if f.get("outcome") == _LEFT_FOR_OWNER and f["id"] not in listed | waited:
             held.append(dict({k: str(f.get(k) or "") for k in ("file", "situation", "effect", "proof", "fix")},
-                             id=f["id"], severity=f["severity"], title=f["title"], line=f.get("line"),
+                             id=f["id"], severity=f.get("severity") or "unknown", title=f.get("title") or f["id"],
+                             line=f.get("line"),
                              security=f["security"] if f.get("security") in SECURITY_WORDS else "no",
-                             tried=f.get("tried"), why=f.get("reason")))
+                             tried=f.get("tried"), why=shown_reason(f)))
     word = review_loop_answers.ending(e["notRun"], held, [dict(x, unanswered=True) for x in opened])
     return dict(e, ending=word, open=opened, held=held)
 
@@ -2730,7 +2733,7 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
     # axis: every finding is stamped with the writer's own reading of its file's risk; an account's inRiskArea is overwritten, never trusted — see bite-proof record i2493_wo1_record (E-stamp)
     # axis: a session's record reads each finding's risk from the risk areas the session pinned at its start, never the live core.md — see bite-proof record wo7_2502_finding_risk_pin
     if "ending" in a:
-        a = dict(a, ending=_ending_now(a["ending"], findings))
+        a = dict(a, ending=_ending_now(a["ending"], findings, a["findings"]))
     held_ids = {x["id"] for x in a["ending"]["held"]} if "ending" in a else set()
     findings = [dict(f, sheetPart=rfs.OUTCOME_SHEET_PART.get(f.get("outcome")),
                      inRiskArea=(rd["finding_risk"](a.get("repoRoot"), f.get("file"), pinned_risk) if isinstance(pinned_risk, dict)

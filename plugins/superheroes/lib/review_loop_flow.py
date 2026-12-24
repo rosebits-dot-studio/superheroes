@@ -173,8 +173,9 @@ def _names(r):
     return dict(names, diff=sanitized_view.REVIEW_DIFF_FILE_NAME)
 
 
-def _job(r, key, kind, seat, prompt, asked=True, delta=False, before=None):
-    """One engine run of `ask_all`: what it reads is the merge base, the head and the files named here."""
+def _job(r, key, kind, seat, prompt, asked=True, delta=False, before=None, may_omit=()):
+    """One engine run of `ask_all`: what it reads is the merge base, the head and the files named here. `may_omit` names
+    the fields its prompt does not ask for, so a reply in exactly the form the prompt shows is an answer."""
     s, main, names = r.s, r.s["ctx"]["main"], _names(r)
     extra = {names["calibration"]: s["cal"]["compiledPath"]}
     if asked:
@@ -191,9 +192,7 @@ def _job(r, key, kind, seat, prompt, asked=True, delta=False, before=None):
         named["before"] = before
     return {"key": key, "kind": kind, "seat": s["seats"][seat], "prompt": prompt, "commit": s["head"],
             "repoRoot": s["ctx"]["repoRoot"], "diffBase": main, "named": named, "extra": extra,
-            "leaveOut": s["leaveOut"],
-            # axis: a reply in exactly the form its prompt shows is an answer
-            "mayOmit": prompts.TEST_FIELDS if kind == "look" and prompts.TEST_RULES_JSON not in prompt else ()}
+            "leaveOut": s["leaveOut"], "mayOmit": may_omit}
 
 
 def _ask(r, jobs):
@@ -246,8 +245,11 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     since = names["since"] if delta else None
 
     def job(key, start, part):
-        prompt = prompts.look(start, names, test_rules=s["cal"]["testRules"], delta=since, part=part, note=note)
-        return _job(r, key, "look", "looks", prompt, asked=False, delta=delta)
+        rules = s["cal"]["testRules"]
+        prompt = prompts.look(start, names, test_rules=rules, delta=since, part=part, note=note)
+        # axis: read off the look's own text, without the note, which may quote those fields
+        asks = prompts.TEST_RULES_JSON in prompts.look(start, names, test_rules=rules)
+        return _job(r, key, "look", "looks", prompt, asked=False, delta=delta, may_omit=() if asks else prompts.TEST_FIELDS)
 
     parts = {"look-%s-%d" % (start, k): (start, files) for k, files in enumerate(groups, 1) for start in starts}
     jobs = [job(key, start, {"k": int(key.rsplit("-", 1)[1]), "n": len(groups), "files": files}
@@ -258,7 +260,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
 
     def across(key, over):
         prompt = prompts.groups_look(names, over, delta=since, note=note)
-        return _job(r, key, "look", "looks", prompt, asked=False, delta=delta)
+        return _job(r, key, "look", "looks", prompt, asked=False, delta=delta, may_omit=prompts.TEST_FIELDS)
 
     more, missed, grouped = [], {}, last and len(groups) > 1
     if grouped:

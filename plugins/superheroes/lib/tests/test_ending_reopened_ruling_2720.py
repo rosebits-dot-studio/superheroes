@@ -70,3 +70,25 @@ def test_a_binary_file_in_place_of_a_link_has_no_known_size(tmp_path):
     repo.write("logo", "a\x00b\n")
     changed = looks.change(repo.root, base, repo.commit("binary"))
     assert changed["binary"] == ["logo"] and changed["unsized"] == ["logo"]
+
+
+def test_a_leftover_nobody_ruled_on_stays_listed(tmp_path):
+    # axis: which findings join the owner's list; one that waited before the recheck made a new decision
+    account = rl.account(data(tmp_path, ending="reviewed"))
+    account["findings"].append({"id": "La-9", "title": "a leftover", "file": "users.py", "line": 3, "severity": "Minor",
+                                "outcome": "left-for-owner", "reason": "small"})
+    rec = build(account)
+    assert (rec["ending"]["ending"], rec["ending"]["held"], rec["status"]) == ("reviewed", [], "reviewed")
+    assert rec["listedForMerge"] == ["La-9"]
+
+
+def test_a_reopened_ruling_with_few_fields_is_still_posted_and_waits(tmp_path):
+    # axis: the fields of a ruled finding; the record lost for want of a severity, or reading reviewed for want of a reason
+    account = rl.account(data(tmp_path, ruled(severity="Minor"), ending="reviewed"))
+    whole, bare = build(account, doc=GONE), json.loads(json.dumps(account))
+    for name in ("severity", "reason"):
+        less = json.loads(json.dumps(account))
+        less["findings"][0].pop(name)
+        rec = build(less, doc=GONE)
+        assert (rec["status"], rec["leftForOwner"]) == ("awaits-owner", ["La-1"]), (name, rec["whatIsMissing"])
+    assert "is not on record" in whole["ending"]["held"][0]["why"] and bare == account
