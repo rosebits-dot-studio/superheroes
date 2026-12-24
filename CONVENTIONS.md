@@ -742,8 +742,8 @@ cursor-grok reviewer is NOT independent of a cursor-composer fix, and the
 composer→grok audit lane is closed. Because a gateway CLI still spans
 families, **review independence keys on a model's family, not on
 the dispatch CLI** (consumed by the seat map, `lib/seat_map.py`, #510). Owners' per-seat pins
-(`enginePreferences.seatPins`) are read for the light lane's two seats and for a review on the
-old loop only; a full-lane review's models are set by `reviewLooksModel` and
+(`enginePreferences.seatPins`) are read only where a seat map is composed (`seat_map.py compose`) and
+for a review on the old loop: `light-seats`, the light lane's usual step, reads none, and a full-lane review's models are set by `reviewLooksModel` and
 `reviewChecksModel`. The seat map
 **bars the maker's model family from rotation onto every reviewer seat**, on the old loop all five lens seats
 (#670, owner-ratified 2026-07-26), including seats that are neither

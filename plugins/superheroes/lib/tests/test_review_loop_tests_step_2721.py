@@ -86,7 +86,7 @@ def command_for(tail):
 
 
 def test_both_spellings_of_the_folder_are_approved(tmp_path):
-    folder = saved(tmp_path / "s")
+    folder = shlex.quote(saved(tmp_path / "s"))
     assert decided(command_for("--session-dir %s" % folder), str(tmp_path)) is True
     assert decided(command_for("--session-dir=%s" % folder), str(tmp_path)) is True
 
@@ -99,12 +99,12 @@ def test_both_spellings_of_the_folder_are_approved(tmp_path):
 ])
 def test_no_other_argument_list_is_approved(tmp_path, tail):
     # axis: exactly `--session-dir VALUE` or `--session-dir=VALUE`
-    folder = saved(tmp_path / "s")
+    folder = shlex.quote(saved(tmp_path / "s"))
     assert decided(command_for(tail.format(s=folder)), str(tmp_path)) is False
 
 
 def test_a_folder_with_no_state_file_gets_no_decision(tmp_path):
-    assert decided(command_for("--session-dir %s" % tmp_path), str(tmp_path)) is False
+    assert decided(command_for("--session-dir %s" % shlex.quote(str(tmp_path))), str(tmp_path)) is False
 
 
 def test_a_state_changed_by_hand_gets_no_decision(tmp_path):
@@ -115,26 +115,26 @@ def test_a_state_changed_by_hand_gets_no_decision(tmp_path):
         record = json.load(fh)
     record["state"]["wantRun"] = True
     put(folder, rls.STATE_NAME, json.dumps(record))
-    assert decided(command_for("--session-dir %s" % folder), str(tmp_path)) is False
+    assert decided(command_for("--session-dir %s" % shlex.quote(folder)), str(tmp_path)) is False
 
 
 def test_a_review_at_another_step_gets_no_decision(tmp_path):
     # axis: `step` is `tests`
     folder = saved(tmp_path / "s", step="fix")
-    assert decided(command_for("--session-dir %s" % folder), str(tmp_path)) is False
+    assert decided(command_for("--session-dir %s" % shlex.quote(folder)), str(tmp_path)) is False
 
 
 @pytest.mark.parametrize("want", [False, None, "true", 1])
 def test_a_review_that_asked_for_no_run_gets_no_decision(tmp_path, want):
     # axis: `wantRun` is true
     folder = saved(tmp_path / "s", wantRun=want)
-    assert decided(command_for("--session-dir %s" % folder), str(tmp_path)) is False
+    assert decided(command_for("--session-dir %s" % shlex.quote(folder)), str(tmp_path)) is False
 
 
 def test_a_state_of_another_schema_gets_no_decision(tmp_path):
     # axis: the schema is the program's own, even when the sum matches
     folder = saved(tmp_path / "s", schema="review-loop/2")
-    assert decided(command_for("--session-dir %s" % folder), str(tmp_path)) is False
+    assert decided(command_for("--session-dir %s" % shlex.quote(folder)), str(tmp_path)) is False
 
 
 def test_a_relative_folder_is_read_against_the_cwd(tmp_path, monkeypatch):

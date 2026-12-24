@@ -296,7 +296,8 @@ action that owns it, leaving the rest of the calibration untouched:
   review, never one already running.
 
 - **Choose the model that reads the change in a review (item 24)** → write only item 24, with a
-  model name on stdin as a JSON string. Unset by default: the project's present deep reviewer reads.
+  model name on stdin as a JSON string. Unset by default: any live reviewer for the `reviewer-deep` role reads, from a family that wrote none
+  of the change; a model named here is used when it is live and from such a family too.
   The name must be one a vendor lists for the `reviewer-deep` role, else it is refused with
   `malformed-value`.
 
@@ -311,8 +312,8 @@ action that owns it, leaving the rest of the calibration untouched:
   was saved.
 
 - **Choose the model that does both checks in a review (item 25)** → write only item 25, with a
-  model name on stdin as a JSON string. Unset by default: the project's present regular reviewer
-  checks. The name must be one a vendor lists for the `reviewer` role, else it is refused with
+  model name on stdin as a JSON string. Unset by default: any live reviewer for the `reviewer` role,
+  chosen by the same rule. The name must be one a vendor lists for the `reviewer` role, else it is refused with
   `malformed-value`.
 
   ```bash
@@ -752,8 +753,8 @@ action that owns it, leaving the rest of the calibration untouched:
 - **Pin a light-lane reviewer to a vendor/model** → write the pin under `core.md`'s
   `enginePreferences.seatPins`, for the light lane's two seats only: `code-reviewer` and
   `test-role` (a pin written under the old `test-reviewer` key is read as the test role's pin). The
-  pin takes effect where a light lane build picks its reviewers with `seat_map.py compose`;
-  `seat_map.py light-seats`, which names the seats, reads no pin. A
+  pin takes effect only where a light lane build picks its reviewers with `seat_map.py compose`; the
+  lane's usual step, `seat_map.py light-seats`, names the seats and reads no pin. A
   full-lane review reads no pin; its models are items 24 and 25. Each pin is
   `{vendor, model?, effort?}` — a present `model` or `effort` must be a non-empty string or the whole
   pin is rejected into `invalidSeatPins` (an absent optional field is fine; a vendor-only pin uses the

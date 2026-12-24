@@ -13,8 +13,8 @@ import seat_map
 
 _CORE_MD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_md.py")
 LIGHT_LANE_SEATS = ("code-reviewer", seat_map.LIGHT_LANE_TEST_SEAT)
-LIGHT_LANE_NOTE = ("A light lane build that picks its reviewers with seat_map.py compose still gets this pin; keep it "
-                   "if the project uses the light lane.")
+LIGHT_LANE_NOTE = ("Only a light lane build that picks its reviewers with seat_map.py compose still gets this pin; "
+                   "its usual step, light-seats, reads none. Keep it if the project composes that way.")
 INTERPRETER_NOTE = "The cloud setup text also runs it to fill dependencies; keep it if the project has cloud builds."
 
 

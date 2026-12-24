@@ -122,7 +122,7 @@ def test_t3_an_attempt_the_journal_never_ended_leaves_the_run_without_a_figure(t
     record = execution_record(tmp_path, [
         attempt(stream(input_tokens=30, output_tokens=10), None, ended=False),
         attempt(stream(input_tokens=50, output_tokens=10), 30)])
-    assert record["attemptsCost"] is None
+    assert (record["attemptsCost"], record["attemptsSeconds"]) == (None, None)
 
 
 def test_t4_one_clean_attempt_gives_the_figure_its_observation_gives(tmp_path):
