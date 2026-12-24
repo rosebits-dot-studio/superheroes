@@ -178,14 +178,3 @@ def test_a_ruling_with_no_decision_cited_posts_no_second_record(tmp_path, monkey
 
     world.seams["read_record"] = bare
     assert (world.drive(world.call("next"))["ending"], world.records()) == ("reviewed", 2)
-
-
-def test_a_quoted_name_is_a_second_file_only_where_the_project_holds_it(tmp_path):
-    # axis: a helper's quoted name costing one more look, or a file in a folder, known by its own name, passed over
-    world = World(tmp_path, base={"tools/Makefile": "all:\n\ttrue\n"})
-    world.engine.answers["look-A-1"] = look(notRead=["`users.py` (unchanged `parse` helper)"])
-    assert world.run()["ending"] == "reviewed" and "look-A-1-again" not in world.engine.keys()
-
-    held = World(tmp_path / "held", base={"tools/Makefile": "all:\n\ttrue\n"})
-    held.engine.answers["look-A-1"] = look(notRead=["`users.py`, unchanged portions of `Makefile`"])
-    assert held.run()["ending"] == "reviewed" and "look-A-1-again" in held.engine.keys()

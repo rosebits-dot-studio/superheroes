@@ -67,17 +67,16 @@ def _around(text, path):
     return re.split(r"(?<![\w./-])(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)", text)
 
 
-def unread(payload, files, test_files=(), touched=None, tree=()):
+def unread(payload, files, test_files=(), touched=None):
     """The files a look left unread, those of them that are test files it gave no account of (`untold`), and what
-    else it said it did not read. `touched` has each file's changed lines, `tree` the names the repository holds."""
+    else it said it did not read. `touched` has each file's changed lines."""
     missed, other, untold, touched = set(), set(), set(), touched or {}
     for entry in payload["notRead"]:
         named, said = [path for path in files if len(_around(entry, path)) > 1], entry
         for path in named:
             said = " ".join(_around(said, path))
         # axis: what an entry says of a second file, changed or not, may not be what it says of this one
-        # axis: a quoted word that names no file or folder, like a function's name, taken for a second file
-        second = len(named) > 1 or any(quoted.rstrip(".") in tree for _, quoted in _QUOTED.findall(said)) or any(
+        second = len(named) > 1 or _QUOTED.search(said) or any(
             _PATH_LIKE.search(word.rstrip("._-")) for word in _WORD.findall(said))
         # axis: line numbers never decide it; only words that say no more than unchanged parts were left clear a file
         if second or _MORE.search(said) or not _UNCHANGED.search(said):

@@ -4,7 +4,6 @@ import pytest
 import review_loop_answers as answers
 
 FILES = ["app.py", "pay.py", "new.py", "added/x.py"]
-TREE = {"Makefile", "LICENSE", "tools", "app.py"}
 
 
 @pytest.mark.parametrize("said, left", [
@@ -25,22 +24,21 @@ def test_an_entry_that_names_a_changed_file_leaves_it_unread(said, left):
     "Unchanged portions of app.py", "app.py:70-87, 101-240 (unchanged release history)",
     "new.py (unchanged parts)", "unchanged parts of added/x.py", "`app.py` (unchanged parts)",
     "'app.py:70-87' (unchanged)",
-    "app.py (unchanged since 0.54.0).", "app.py (unchanged helpers) and app.py:40 (unchanged tail)",
-    "app.py (unchanged `parse_name` helper)", "app.py (unchanged 'parse' and \"load\" helpers)"])
+    "app.py (unchanged since 0.54.0).", "app.py (unchanged helpers) and app.py:40 (unchanged tail)"])
 def test_an_entry_about_unchanged_parts_alone_counts_for_nothing(said):
     # axis: an entry that says only unchanged parts were left, a version number or the same file again taken for a
-    # second file, a function's quoted name taken for one, or a file whose own name holds a word that says more; one
-    # more look, and the owner asked, for nothing
-    assert answers.unread({"notRead": [said], "tests": None}, FILES, tree=TREE) == {"files": [], "other": [], "untold": []}
+    # second file, or a file whose own name holds a word that says more; one more look, and the owner asked, for nothing
+    assert answers.unread({"notRead": [said], "tests": None}, FILES) == {"files": [], "other": [], "untold": []}
 
 
 @pytest.mark.parametrize("second", [
     "old.py", "docs/", ".gitignore", "lib/helpers", "`README.md`.", "old.py:10-20", "`Makefile`", "'LICENSE'", '"Makefile"',
-    "`Makefile:10-20`", "`tools`"])
+    "`Makefile:10-20`", "`tools`", "the `parse_name` helper", "the 'parse' helper"])
 def test_an_entry_that_names_a_second_file_leaves_the_changed_one_unread(second):
-    # axis: a second file, one the change never touched; what is said of it taken as said of the changed one
+    # axis: a second file, one the change never touched; what is said of it taken as said of the changed one. Any
+    # quoted word may be one, so a function's quoted name leaves the file unread too
     said = "app.py (unchanged parts) as %s" % second
-    assert answers.unread({"notRead": [said], "tests": None}, FILES, tree=TREE) == {"files": ["app.py"], "other": [], "untold": []}
+    assert answers.unread({"notRead": [said], "tests": None}, FILES) == {"files": ["app.py"], "other": [], "untold": []}
 
 
 def test_an_entry_that_names_no_changed_file_is_kept_as_it_is():
