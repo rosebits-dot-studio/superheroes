@@ -349,10 +349,10 @@ command that takes the digest. After a bring-current, re-pin the sha in place wi
 on the receipt and let CI run on the new head. Whether the layer then needs a review is decided
 only by the head-coverage check, as `skills/showrunner/reference/vet-receipt.md` § The review
 record checks states: `proven`, or a cleared `judgement`, needs none; `needs-review` sends the
-layer back for a returning-round review of the listed files. Each layer is judged on its own
+layer back for a returning review of the listed files. Each layer is judged on its own
 diff and never waits on the layer below. A layer is not brought current, by merge or rebase, while its review loop is open: a merge
-mid-review moves the head the review session anchored, and the session breaks with
-`view-head-anchor-mismatch`. A review session reads the layer against the lower-layer commit it
+mid-review moves the commit under review, and the review program answers
+`moved`. A review session reads the layer against the lower-layer commit it
 pinned when it started, for its whole run, and a lower-layer move never stops or restarts it. Once
 the loop ends and before the layer hands back, when the lower layer has moved, the build session
 brings the layer current by a local `--no-ff` merge, runs the calibrated verify on the merged head,
@@ -376,14 +376,13 @@ needs fresh remote-head checks and CI on the new head; review follows the head-c
 
 ## A layer is pushed before its review
 
-This section covers a layer reviewed through `review-code`. That review runs in PR mode, and PR mode
-pins the review to the pull request's **remote** head (`skills/review-code/SKILL.md` § 1. Setup)
-while the seats' views are built at the local head. A layer whose commits sit only in the local
-worktree therefore loses its review session at the first round: the driver refuses the mismatch
-with `view-head-anchor-mismatch`, after the panel seats have already run. So before `review-code`
-starts on a layer, the builder **pushes the layer's branch and has its draft pull request open**,
-and confirms the remote head equals the local head. When local fix commits land after a review
-session ends, the builder **pushes them again before any fresh review session** on the layer.
+This section covers a layer reviewed through `review-code`. It starts only on the layer's own open
+pull request (`no-pull-request` otherwise) and from that pull request's branch
+(`skills/review-code/SKILL.md` § The loop). So before `review-code` starts on a layer, the builder
+**pushes the layer's branch and has its draft pull request open**, and confirms the remote head
+equals the local head. The review reads the commit in the checkout, and on the layer's own branch it
+does not refuse one that is not pushed, so the builder pushes each fix commit before calling `next`. When commits land after a
+review session ends, the builder **pushes them again before any fresh review session** on the layer.
 Pushing only at handback is the shape that fails. On a light-lane layer, seat the review with the whole
 `light-seats` command and give it the pull request's own base as `--base-ref`: the layer below, or the
 stack's base branch for the bottom layer

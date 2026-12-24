@@ -100,16 +100,20 @@ shape is wrong and the thinking wins.
    to be yours rather than the code's.
    **The PR's self-claims are checked against the diff, unconditionally.** On every full or light
    vet, read the PR body's claims against the diff and the artifacts by hand — the DoD table's `done`
-   rows, the degradations it states, and every receipt or test run it claims — whether or not a
-   review seat ran. The auto-fix loop does not run review-code's step 7 honesty check, so this read
-   is the only one. The receipt says what was read and names any claim the artifacts do not support.
+   rows, the degradations it states, and every receipt or test run it claims. This read of the
+   description is the only one in any lane. The receipt says what was read and names any claim the
+   artifacts do not support.
 3. **Calls accepted, with reasons.** Every builder judgment call you are letting stand, each with
    why. Silence here reads as *not noticed*, not as *endorsed*.
-4. **What the owner still carries that the owner half does not say.** The **principle check**, asked
-   **unconditionally**: is there a consequence of merging that this PR's owner half never states? It
-   is scoped to the **principle only** — the review seat owns the omission floor's presence match, and
-   you do not re-run it. When the answer is not `None`, that consequence goes into the **owner half**
-   too, not only here. There is **no floor-green precondition**.
+4. **What the owner still carries that the owner half does not say.** First, the whole check of
+   `## What we're accepting` (the omission floor, CONVENTIONS `§10.7`), which the vet makes. Match
+   the section against three lists, by severity and never by disposition label: each deferred
+   Definition-of-Done row; each Critical, Important or security finding that was not fixed; and each
+   costly disclosed degradation (an unlabelled one reads costly). A missing line is a vet finding.
+   The receipt says what was matched. Then the **principle check**, asked **unconditionally**: is
+   there a consequence of merging that this PR's owner half never states? When the answer is not
+   `None`, that consequence goes into the **owner half** too, not only here. There is **no
+   floor-green precondition**.
 5. **Degradations.** Everything that cost something promised — in the build, and in **your own vet**
    (a probe you could not run, a surface you could not reach, a window that closes with your session).
 6. **Accounting, with attribution.** Orders dispatched and reworks, each blocking finding attributed
@@ -124,17 +128,13 @@ shape is wrong and the thinking wins.
    clean batch. Inspecting means re-reading a sample of that batch's park and vet receipts, not
    noticing the zero.
 
-   This inspects the **verifier's** agreeableness — a different axis from the charter's park-rate
-   and receipt-integrity guards. **A panel's confirmation rate is inspected the same way.** The
-   round receipt does not today carry per-pass verdict totals, so where the rate is not derivable
-   from the durable artifacts record that plainly — **`not derivable from the receipt`** — rather
-   than guessing: the receipt carries neither the per-pass verdict totals nor, on a converged
-   delta path, any surviving findings at all. Where a rate **is** visible — because the build
-   recorded one in its own build record —
-   a verification pass whose verdicts come back **uniformly confirming** — every finding
-   CONFIRMED, over a large surface — is still a **signal to inspect**, not a clean panel: an
-   agreeable verifier and a genuinely sound batch produce the same number, and only reading a
-   sample tells them apart. Record what the rate was and what you did about it.
+   This inspects the **reviewers'** agreeableness, a different axis from the charter's park-rate
+   and receipt-integrity guards. **The check of the findings is inspected the same way:** a
+   full-lane record shows what that check kept, dropped (each with its proof) and merged. A check
+   that keeps every finding over a large surface is a **signal to inspect**: an agreeable check and
+   a sound batch look the same, and only reading a sample tells them apart. Record what you saw and
+   what you did about it; where the record does not show it, write
+   **`not derivable from the receipt`**.
 7. **Dispositions — completed, and pending.** **Completed first**, because that is the primary path:
    this PR's follow-ups are dispositioned at *this* vet, before this receipt posts. Under
    `**Dispositions — completed.**`, write one bullet per build-record id, `- FU<n>: <disposition>`.
@@ -211,7 +211,7 @@ are never holding the inventory in working memory.
 | the PR carries a **build record** (a full or light build) | the **review record checks** — one line per check, saying what was read from the record and whether it held the PR; the six checks are the rows of [The review record checks](#the-review-record-checks) |
 | the review record carries `commandRefusals`, or the build record's dispatch provenance lists a refusal | a **refusals line**: each refusal was read, and any refusal followed by the same act in another form, by any seat, as the stop rule and the session rule define that, is named as a **finding**, without listing the forms, unless a sanctioned retry covers it (`SANCTIONED_RETRIES`): a covered re-take is named as a sanctioned re-run and graded on that entry's seats, conditions and disclosure, and one that misses any of them is a finding. The rule's one home is `lib/command_refusals.py` |
 | the `vet-checks` verb reports `declared: true`, or any non-null `reason` | one receipt line per declared check, and a finding per malformed entry or unreadable calibration — see [Project vet checks](#project-vet-checks) |
-| the review record shows a finding still **open at handback** (the review stopped at its round cap, or handed back as it does at the cap) | the **handback with open findings** — the craft list and the cap choices, as [A handback with open findings](#a-handback-with-open-findings) says |
+| the review record shows a finding still **open at handback** (its `ending` block lists it, or a review without that block stopped at its round cap) | the **handback with open findings** — the craft list and the cap choices, as [A handback with open findings](#a-handback-with-open-findings) says |
 | you wrote PR-body lines recording an owner acceptance, or applied a builder's posted body correction | the **advisor-applied body lines** field, as [Recording an owner acceptance — the advisor writes it](#recording-an-owner-acceptance--the-advisor-writes-it) says |
 | the review record carries `outsideThisPR` | the **outside-list row** — every hit sorted into a proposed follow-up filing or a dismissal with its reason, as [The outside list](#the-outside-list) says |
 | the PR body claims tests ran or passed, carries a definition-of-done table, or claims the verify command passed | the **claims check** — each such claim listed with holds or does not hold and its evidence, as [The claims check](#the-claims-check) says |
@@ -247,7 +247,7 @@ receipt names the row that held it.
 | **A merged finding's fix is its own** | every entry of `findings` whose `outcome` is fixed and whose `reason` holds ` (merged into …)`, with its `title`, `consequence` and `body`, and the fix at the record's `finalCommit.sha` | the vet has not read each such finding's own title and consequence against the fix and found its own part fixed at that commit (the receipt names each one read and what in the fix covers it) |
 | **A fix's scope note has a call** | every entry of `findings` whose `outcome` is fixed and whose `reason` holds "listed for the vet", with its `title`, the note after those words, and the fix at the record's `finalCommit.sha` | the vet has not read each such note's extra change at that commit and recorded one call for it in the receipt's scope-notes field; or a call is held; or a call put to the owner is not shown in the owner half's *what is theirs to decide* |
 
-**The head-coverage outcome.** The vet writes what `review_record.py read --pr <n>` prints to a file and runs `lib/head_coverage.py check` with `--base` (the PR's base tip, or the head of the layer below for a stack layer), `--record` (that file), `--head` (the PR's head now), `--repo-root`, `--proof` for every copy or regenerated file it relies on, and `--union-proof` for a tested-union proof the vet recorded (the next paragraph). For a stack layer whose layer below was rewritten after the review, the vet adds `--base-at-review` as `skills/showrunner/reference/merge-train.md` § Merging a stack item 4(g) says; a head that no longer fits is ignored, so adding it never costs anything. It then runs `lib/head_coverage.py outcome` with the check's answer and CI on the head now, and the row holds unless the outcome is `READY`. On `judgement` the vet reads every hunk the check lists and passes `--judged-clear` only when none changes meaning; a `judgement` with why token `conflict-fix` is read by the test of the paragraph **A builder's code-conflict fix.** below, not by the meaning test that follows. A hunk changes meaning when it touches product code, a test's assertions or fixtures' expected values, prose that states a rule a session or a gate follows, or a claim the PR makes, or changes behaviour in any other way (configuration, CI, a hook, or test code beyond its assertions, such as a skip mark, a removed test or a changed input). A hunk the vet cannot call non-semantic counts as changing meaning. On `needs-review` the PR goes back for a returning-round review of the listed files, and a stack layer is judged on its own diff and never waits on the layer below. The receipt names the answer, the files and every hunk read.
+**The head-coverage outcome.** The vet writes what `review_record.py read --pr <n>` prints to a file and runs `lib/head_coverage.py check` with `--base` (the PR's base tip, or the head of the layer below for a stack layer), `--record` (that file), `--head` (the PR's head now), `--repo-root`, `--proof` for every copy or regenerated file it relies on, and `--union-proof` for a tested-union proof the vet recorded (the next paragraph). For a stack layer whose layer below was rewritten after the review, the vet adds `--base-at-review` as `skills/showrunner/reference/merge-train.md` § Merging a stack item 4(g) says; a head that no longer fits is ignored, so adding it never costs anything. It then runs `lib/head_coverage.py outcome` with the check's answer and CI on the head now, and the row holds unless the outcome is `READY`. On `judgement` the vet reads every hunk the check lists and passes `--judged-clear` only when none changes meaning; a `judgement` with why token `conflict-fix` is read by the test of the paragraph **A builder's code-conflict fix.** below, not by the meaning test that follows. A hunk changes meaning when it touches product code, a test's assertions or fixtures' expected values, prose that states a rule a session or a gate follows, or a claim the PR makes, or changes behaviour in any other way (configuration, CI, a hook, or test code beyond its assertions, such as a skip mark, a removed test or a changed input). A hunk the vet cannot call non-semantic counts as changing meaning. A `needs-review` with why token `review-not-settled` is not missing coverage: the record's review is not settled. For an open problem or a held Critical, another review does not cure it; the vet settles the finding first ([A handback with open findings](#a-handback-with-open-findings)). A review that ended `not reviewed` is cured by the run that did not happen, or by the owner's go-ahead. On every other `needs-review` the PR goes back for a returning review of the listed files, and a stack layer is judged on its own diff and never waits on the layer below. The receipt names the answer, the files and every hunk read.
 
 **A tested-union proof.** When the vet merged the PR (the commit the record certifies, or the published sheet's commit) with its base, or with a PR about to land in it, to test the union, and ran the tests on that merge, it records the run so a later bring-current identical to that merge keeps the owner's word. To record it, commit the merge as the probe; keep a ref to it so git can still read it at the check (for example `refs/superheroes/union-probe/<pr>`, never pushed); run the test command in a clean detached worktree of the probe, with `git status --porcelain` empty before and after; read the tree there with `git rev-parse HEAD^{tree}`; and write the proof file beside the record file with that command, its real exit status and that tree, as `{"schema": "union-probe/1", "probe": <the probe's full sha>, "tree": <that tree>, "base": <the full sha of the commit the probe merged the PR with>, "receipt": {"command": <the test command>, "exitCode": 0, "tree": <that tree>}}`. Quote the proof file in the receipt. A run that was not clean, did not exit 0, or ran on another tree records no proof. The check never takes the proof's word for the run: it asks git. The proof is consulted only when the check without it does not answer `proven`, the record is an ok, unabandoned record with a full final commit sha, the inputs are valid and the diff is readable; otherwise it is not consulted. Git then checks, in order: the proof has the shape above; the receipt has exactly the keys `command`, `exitCode` and `tree`, a non-blank command, exit code 0, and the same tree as the proof; the check's `--base` is exactly the proof's `base` commit (a base with an equal tree does not count, so a probe against a PR about to land carries only when the head's base is that same commit, and when landing made a new commit the vet probes again on the new base); git reads the probe as a commit; git's tree of the probe is the proof's `tree`; the probe has exactly two parents, the base and one other commit P, and P is the commit the record certifies or a commit the check itself, run from the certified commit to P with no union proof, answers `proven`; the base is an ancestor of the head; and the head's tree is git's tree of the probe, which is identity of every file byte for byte and mode for mode. Only when all of these pass is the answer `proven`, with why token `proven-union`, and the result's `unionProbe` lists `covers`, the files the check had left. Otherwise the answer is exactly what it was without the proof, with a why line `union-probe-ignored: <probe> <reason>`, so a proof never makes an answer worse. The reasons are `malformed`, `no-receipt`, `other-base`, `probe-unreadable`, `tree-unconfirmed`, `other-commit`, `head-not-current` and `other-tree`, and `not-consulted` when the proof was not consulted; the result carries `unionProbe` only when a proof was given. An unreadable proof file is a usage error. Pass the same `--union-proof` on the coverage check and on the carry check (the second `check`, from the sheet's commit, as `skills/showrunner/reference/merge-train.md` § Merging a stack item 6 says), so one probe of the sheet's commit serves both. When the carry answer is `proven` through the proof (`proven-union`), the republished sheet's `carriedForward.whyNotMaterial` names it: the head's tree is the vet's tested union probe, with the probe's and the base's short shas and the receipt's command. The receipt names the proof file, the probe, its tree, its base, the receipt's command and exit status, and the check's `unionProbe.covers`.
 
@@ -285,9 +285,16 @@ The receipt records every call in one fixed field, `**Scope notes.**`, one bulle
 
 A record with no "listed for the vet" reason needs no line for it: the vet writes no field.
 
+**The plan's replay answer is compared with the looks.** The builder's plan says whether the change
+keeps, shows or replays something after the session, account or connection may have changed; no
+answer counts as yes. The record's reviewer rows name the looks (`look-A-…`, and `look-B-…` for a
+second). On a review that read the whole change, a `yes` owes two looks, and so does a missing
+answer. Judge from the change whether a `no` was right. A missing second look or a wrong `no` is a vet finding, and the
+receipt states the answer, the looks and your call.
+
 **Whether a seat read its calibration is read from the record's own fields.** Read it from that reviewer row's `calibrationRead`, and, for the test lens, from the record's `testLens`. Never read it from the seat's `investigated` array: the sanitized view tells every seat never to list those absolute paths there, so "no calibration file in `investigated`" holds of every seat, calibrated or not, and is not evidence of anything. A `calibrationRead` entry of `unknown`, and a row or record that reads unmeasured, are not "did not read". The review record checks have no row for the calibration read, and this paragraph holds no PR on its own.
 
-**A `judgement` answer, worked.** The record certifies commit A, and the builder then pushes commit B. **Cleared:** the check answers `judgement` and lists one hunk, which rewords a code comment and changes no claim. The vet reads it, passes `--judged-clear`, and with CI green on B the outcome is `READY`. **Holding:** B instead changes the expected value in one of a test's assertions. The vet cannot call that hunk non-semantic, so it does not pass `--judged-clear`, the outcome is `NOT-READY`, and the PR waits for a returning-round review, as the re-review table in `skills/workhorse/reference/handback.md` says.
+**A `judgement` answer, worked.** The record certifies commit A, and the builder then pushes commit B. **Cleared:** the check answers `judgement` and lists one hunk, which rewords a code comment and changes no claim. The vet reads it, passes `--judged-clear`, and with CI green on B the outcome is `READY`. **Holding:** B instead changes the expected value in one of a test's assertions. The vet cannot call that hunk non-semantic, so it does not pass `--judged-clear`, the outcome is `NOT-READY`, and the PR waits for a returning review, as the re-review table in `skills/workhorse/reference/handback.md` says.
 
 A `ruling` whose reason starts `owner ruling "<words>" (<url>)` is followable. The vet opens the link and checks that the comment is the owner's ruling covering that finding and that no later owner decision overturned it. For every `ruling` outcome, whatever decision it cites (an owner ruling, a scope ruling, the advisor's bound, or a ruling named only in its reason's prose), the vet also reads that decision's words, because the record settles the finding without reading them: where the words order a fix in this PR, the vet confirms that fix holds at the record's final commit and, when the PR head differs from it, on the head being vetted too. Words that accept this PR with the fix deferred to a follow-up or another PR order nothing here; words that make this PR's merge wait on work elsewhere hold the row until that work has merged, and the receipt names the condition and the merged commit that met it. If any of these fails, the row holds the PR.
 
@@ -318,7 +325,16 @@ normalisation (`lib/leftover_accepting.py`). The vet opens the named layer's PR 
 its history; the command checks only that the layer is a higher member of the stack, so the commit is the
 vet's to follow.
 
-**`status` is not the test.** A record whose only open lines are leftovers shown to the owner reads `awaits-owner`, and one with a go-ahead for a review that did not run reads `not-reviewed`; either can still be returned as ready. A record that reads `awaits-owner` is read exactly as `not-reviewed`: it says only that every open line is a finding left for the owner, and it clears nothing. A `reviewed` record may carry listed findings (`listedForMerge`), and the leftover row still reads them. A
+**`status` is not the test.** A full-lane record also carries an `ending` block, whose word is one of
+four. `reviewed`: nothing that must be fixed is left. `reviewed, with these open problems`: settle
+each one ([A handback with open findings](#a-handback-with-open-findings)). `waiting for the owner`:
+findings wait on the owner's choice; with no Critical among them they reach the owner as cards and
+the PR can be returned, and a Critical holds it. `not reviewed`: something did not run, a file went
+unread, or the review was abandoned, so the PR is held until it runs or the owner lets the review go
+on. The block's `tests` line says how the tests came out; the ending word does not. A record without
+the block is read by `status` and the rows alone.
+
+A record whose only open lines are leftovers shown to the owner reads `awaits-owner`, and one with a go-ahead for a review that did not run reads `not-reviewed`; either can still be returned as ready. A record that reads `awaits-owner` is read exactly as `not-reviewed`: it says only that every open line is a finding left for the owner, and it clears nothing. A `reviewed` record may carry listed findings (`listedForMerge`), and the leftover row still reads them. A
 record whose finding with a real consequence was decided as craft reads `reviewed` and is held. Read
 the fields the rows name. Any line of `whatIsMissing` that the six rows do not account for is a vet
 finding. The line saying no planned reviewer ran is never accounted for: at least one reviewer runs on
@@ -326,7 +342,7 @@ every PR, and a go-ahead covers a planned reviewer that did not run, never the l
 (`skills/showrunner/SKILL.md` duty 6). A record written before CI left the certificate may hold a line saying CI was pending or none on the final commit; it is accounted
 for once the head-coverage check covers the PR's head now and CI is green there. The line saying a finding waits for the owner's decision is
 accounted for when the third row finds that finding shown to the owner, or shown as fixed above. Any other line of
-`whatIsMissing` holds the PR, and the receipt names the line. The line naming a withheld certificate ("the review session ended <terminal>, not converged, so its certificate was withheld: <cause>") is accounted for only by the owner's go-ahead over it, which the vet follows as it follows any go-ahead, and the receipt names it. A record whose owner-choice hand-back qualifies carries no such line and needs no go-ahead over it, as [the review record](../../review-code/reference/review-record.md#what-reviewed-means) says.
+`whatIsMissing` holds the PR, and the receipt names the line. On a record with no `ending` block, the line naming a withheld certificate ("the review session ended <terminal>, not converged, so its certificate was withheld: <cause>") is accounted for only by the owner's go-ahead over it, which the vet follows as it follows any go-ahead, and the receipt names it. A record whose owner-choice hand-back qualifies carries no such line and needs no go-ahead over it, as [the review record](../../review-code/reference/review-record.md#what-reviewed-means) says.
 
 **A go-ahead is followed, not trusted.** The record proves only that the go-ahead's citation is a
 non-blank string. Resolve it yourself: open the standing ruling's canon entry, or the place the owner's
@@ -340,18 +356,11 @@ The vet carries these checks. Nothing automated runs them at handback.
 
 ## A handback with open findings
 
-A review stops at its round cap and hands the PR back with every finding still open, Important and
-Critical alike; a fix that keeps failing its audit hands back the same way. Three rounds run past the
-cap, and no others: [the bounded pass](../../review-code/reference/round-driver.md#the-bounded-pass)'s
-audit of the cap round's fixes (round `cap + 1`), its audit of its one fix (round `cap + 2`), and an
-ordered extra audit round a saved state holds (round `cap + 1`). A session stops at the cap in four
-ways: `round-cap`, `extra-audit-open`, a `bounded-pass-open` of a pass whose trigger is `round-cap`,
-and a converged `round-cap` bounded pass. A pass begun by a fix that kept failing below the cap is
-not a stop at the cap. Nothing from the review
-reached the owner while it ran, so this vet is where each open finding is settled. Read the open
-findings from the latest review record and grade each one's consequence as
-[The review record checks](#the-review-record-checks) grade a real consequence: against the
-owner-vs-craft line, with doubt resolving upward.
+Nothing from a review reaches the owner while it runs, so this vet is where each open finding is
+settled. A full-lane builder reaches you with an open problem as a draft PR and a comment naming the
+review record and the findings. Read the open findings from the latest review record and grade each
+one's consequence as [The review record checks](#the-review-record-checks) grade a real
+consequence: against the owner-vs-craft line, with doubt resolving upward.
 
 **A finding whose only consequence is code quality is yours to decide.** Decide it, and list it in
 the receipt under `**Decided for the owner's veto.**`, one line each: the finding, what you decided,
@@ -362,24 +371,35 @@ finding you grade as code quality only is an entry of the sheet's decided-for-yo
 input's craftDeterminations. A finding the record shows with no outcome cannot be put on a sheet; it
 holds the PR until the record settles it. Where no sheet is built it is a line under the owner half's
 *what accepting it means*, saying what you decided and that the owner can take it back. It never
-reaches the owner as a question.
+reaches the owner as a question. Where such a finding is one a full-lane review must see fixed (an
+Important or a security finding) and you decide against the fix, record that ruling with its reason.
 
-**A finding with a real owner consequence takes one of two next steps, and you choose which.** The two
-apply to a session handed back with last decision `round-cap` or `fix-keeps-failing`. A session handed
-back `bounded-pass-open` takes the same two next steps. A cap round with unaudited fixes is handled by
-[the bounded pass](../../review-code/reference/round-driver.md#the-bounded-pass), so no extra audit
-round is ordered. A session that ended `converged` as a bounded pass has no handback, and the
-`left-for-owner` cards the pass settled are settled at the vet like any leftover: grade each one,
-decide a code-quality finding for the owner's veto, and take one of the two next steps for the rest.
+**A finding with a real owner consequence takes one of these next steps, and you choose which.** The
+builder never settles one alone.
 
-1. **A leftover for the owner.** The finding goes to the owner, framed in owner terms as
+1. **A narrower fix** (`narrower-fix`): one fix turn on the findings you name, with its own check, at
+   most once for a finding. Record it below, in a vet receipt, and send the builder that receipt's
+   link for `start --one-fix` (`skills/review-code/SKILL.md` § Settling an open problem).
+2. **A rethink** (`rethink`): the change is made another way and reviewed again.
+3. **A leftover for the owner** (`leftover`), never for a Critical. In a full-lane review, rule it
+   `leave-for-owner`. The finding goes to the owner, framed in owner terms as
    `skills/showrunner/reference/owner-decisions.md` § The per-item spine says for a leftover. Its
    outcome in the record is `left-for-owner`, and the third row of the review record checks holds
    the PR until the owner is shown it.
-2. **A rethink.** The PR goes back to the builder to rethink the approach, not to patch the finding.
-   The record of the PR's next review session shows whether the rethink converged.
 
-**An open Critical is never a leftover.** It goes to a rethink.
+A narrower fix that did not settle its finding leaves a rethink or, below Critical, the owner.
+
+**An open Critical is never a leftover.** It gets the narrower fix or a rethink. A held Critical
+waits on the owner's choice: put that question to the owner now, or order a rethink.
+
+**A ruling reaches the record only through a returning review by the builder.** Record yours as
+below, or send the owner's words; the builder enters it in the review's rulings file and runs the
+review again. A later returning review raises a finding left for the owner again, and the same
+ruling given again settles it.
+
+**The light and micro lanes** stop at their round cap (`rubric/review-discipline.md`) and hand back
+with what is still open. There, and for a record with no `ending` block, the next steps are a
+leftover or a rethink.
 
 **The cap-choice field.** The receipt records each choice in one fixed field, `**Cap choices.**`,
 which the gardening pass counts. Under it, each choice is a bullet followed by its own marker line:
@@ -390,18 +410,21 @@ which the gardening pass counts. Under it, each choice is a bullet followed by i
 <!-- superheroes:cap-choice choice=<choice> vet=<this vet's ordinal> record=<link to the review record> key=<findingKey> -->
 ```
 
-`choice` is `leftover` or `rethink`. A receipt may carry a third spelling, `extra-audit-round`, which
-no new choice writes and which the gardening pass reads. `key` is
+`choice` is `leftover`, `narrower-fix` or `rethink`. Older receipts may carry `extra-audit-round`,
+which no new choice writes and which the gardening pass reads. `key` is
 the finding's stored `findingKey`, copied exactly from the review record, and runs to the end of the
 marker line; never the finding's `id`, which is the reviewer's own and can repeat. `record` is the
-review record the choice was made against. A posted line is never removed or rewritten, even when
+review record the choice was made against. For `narrower-fix`, `record` must be the link of the PR's
+latest review record and `key` the finding's key in it, because `start --one-fix` checks both; write
+one marker line for each finding that gets the fix. A posted line is never removed or rewritten, even when
 the receipt is edited in place: a later vet's choice for the same finding, such as a rethink for a
 finding first left for the owner, is a new line in that vet's receipt, carrying that
 vet's ordinal. A receipt that records `leftover` for a Critical is a defect in the receipt. A vet
 with no open finding that has a real owner consequence writes no field.
 
-**Recording a scope ruling or the advisor's bound.** When a finding was settled by an out-of-scope
-ruling or by the advisor's bound, the vet may record it in the receipt so a review record can cite it.
+**Recording a scope ruling or the advisor's bound.** A ruling of yours (out of scope, guidance, or
+leave for owner), or your bound, is recorded in a vet receipt so a review record can cite it. A
+ruling on a finding also needs a line for each finding merged into it, and a Critical takes none.
 Each is a bullet with the words, then its marker line on the very next line:
 
 ```markdown
@@ -671,7 +694,7 @@ Two artifacts, two skeletons. **The receipt comment:**
 **What the owner still carries that the owner half does not say.** <consequence> | `None`
 **Degradations.** <build's, and my own> | `None`
 **Accounting.** orders <n>, reworks <n>, attribution <…> | `none, the builder typed it`; parks/refusals <…, each correct?>;
-receipt-integrity catches <…>; panel confirmation rate <rate or `not derivable from the receipt`>,
+receipt-integrity catches <…>; check of the findings <kept, dropped and merged counts, or `not derivable from the receipt`>,
 inspection <what you did>; window: <…>
 **Dispositions — completed.**
 - FU<n>: <disposition: fixed | filed #… | folded into #… | collector … | declined (trigger) | info> <…>

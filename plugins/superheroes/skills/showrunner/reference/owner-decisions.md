@@ -837,10 +837,12 @@ ninth duty.
   meet the check. When the tally could not measure the count (`falsePrClaims` is null), the check is
   recorded as **unmeasured**, never as **not met**. A met check **reopens the decision to run code
   review without a grounding seat**, the seat that checked a PR's own claims against the repository.
-- **The seating check.** The advisor judges whether the security and premortem reviewers still
-  look expensive for what they find. It is met when that judgment says they do. A met check
-  **reopens their seating** in the calibration. Beside the judgment, the record lists the numbers
-  it read: each seat's finding outcomes by outcome, its tokens, and its minutes. A seat's findings
+- **The seating check.** The advisor judges whether the review's reviewers still look expensive for
+  what they find. It is met when that judgment says they do. A met check **reopens the review model
+  settings** (`reviewLooksModel`, `reviewChecksModel`) in the calibration. Beside the judgment, the
+  record lists the numbers it read, which the helper below gives only for the security and premortem
+  reviewers of reviews run on the old loop: each seat's finding outcomes by outcome, its tokens, and
+  its minutes. A seat's findings
   are counted for the seat whose run raised them, never the lens they name. A finding from a record
   that does not name its raiser leaves the outcomes of the seats that ran on that PR unmeasured.
   A seat's tokens are a number only when every session that ran it recorded a complete cost naming

@@ -47,7 +47,7 @@ In the full lane, declare it: `python3 -B <plugin root>/lib/build_lane.py declar
 
 ## Building
 
-Before code, post a short plan on the issue (it is a record; don't wait for a reply): what changes where, the riskiest one or two spots, and your estimate of non-test lines. A few sentences is enough for a small change. In the full lane, also name the good cases that must keep working and how a failure would show, because someone outside will test the plan against them.
+Before code, post a short plan on the issue (it is a record; don't wait for a reply): what changes where, the riskiest one or two spots, and your estimate of non-test lines. A few sentences is enough for a small change. The plan also answers one question: does this keep, show or replay something after the session, account or connection may have changed? No answer counts as yes. In the full lane, also name the good cases that must keep working and how a failure would show, because someone outside will test the plan against them.
 
 **Full lane: one outside check of the plan, before code.** One reviewer from outside your model family reads the plan against the issue and the code, in one pass (`skills/workhorse/reference/dispatch-mechanics.md` § Brief-check dispatch; your plan is the brief). Answer every point, by changing the plan or saying why not, and post the answers with it. If that reviewer fails after its retries, use a fresh reviewer on your own model and say so in the PR.
 
@@ -70,7 +70,7 @@ Using the software finds what tests and code reading miss, so in a project with 
 
 ## Review
 
-- **Full lane:** open the PR as a draft and run `review-code` to its end. It brings the reviewers, checks fixes and writes the review record. You apply the fixes.
+- **Full lane:** open the PR as a draft, push, and run `review-code`, passing the plan's replay answer. It starts the reviewers, checks your fixes and posts the review record; you fix what it lists. When it ends with an open problem that must be fixed, the PR stays a draft: tell the advisor in a comment that names the record and the findings, and in a message, then wait for the advisor's word (a narrower fix with its own check, a rethink, or a ruling). `skills/review-code/SKILL.md` has the rest.
 - **Light lane:** one reviewer from outside your model family, plus the test reviewer when a test changed (`python3 -B <plugin root>/lib/seat_map.py light-seats`), then write the record (`skills/review-code/reference/review-record.md`).
 
 The advisor calls the lane. You may move up a lane, never down. Check each finding before you act on it: one you disagree with gets a reason in the record, not silence. When a fix keeps failing, stop and say what the underlying problem looks like.
@@ -103,7 +103,7 @@ If this PR must leave its issue open, the first line still links it, with "part 
 
 In plain words the owner can act on, say what changes for them and what they accept by merging. Name every change you made, and anything important that failed, that you assumed, or that you didn't test. State as fact only what a result showed you.
 
-Run `python3 -B <plugin root>/lib/vet_slot.py handback --pr <n> --repo <owner/name>`, fix what it names, confirm the remote head, and mark the PR ready.
+Run `python3 -B <plugin root>/lib/vet_slot.py handback --pr <n> --repo <owner/name>`, fix what it names (it also refuses a review record that is not settled, `review-not-settled`), confirm the remote head, and mark the PR ready.
 
 **Report trouble with the setup.** If an instruction here contradicts another, a tool fails without saying why, or a credential doesn't work, add it to the follow-ups. Those reports are how this gets fixed.
 
