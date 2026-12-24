@@ -162,3 +162,9 @@ def test_t7_a_record_with_only_an_observation_gives_no_figure(tmp_path, engine_r
     assert engine_record["observation"] == {"tokens": 100, "wallSeconds": 120}
     cost = session_cost(tmp_path, engine_record)
     assert (cost["tokens"], cost["runs"], cost["runsWithoutFigure"], cost["complete"]) == (0, 1, 1, False)
+
+
+def test_a_run_on_an_engine_without_tokens_gives_its_time(tmp_path):
+    # axis: every attempt's time, for an engine whose stream carries no token usage; it stays without a cost figure
+    record = execution_record(tmp_path, [attempt("", 900, **TIMED_OUT), attempt("", 30)], engine="cursor")
+    assert (record["attemptsCost"], record["attemptsSeconds"]) == (None, 930)
