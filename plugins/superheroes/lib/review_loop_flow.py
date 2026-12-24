@@ -408,7 +408,7 @@ def _plan(r):
             if why:
                 raise inputs.Refused("one-fix-not-ordered", "No fix is ordered by %s: %s." % (args["oneFix"], why))
             s["oneFixKeys"] = named
-        back =looks.coming_back(ctx, earlier, cal["riskAreas"], proof=proof)
+        back = looks.coming_back(ctx, earlier, cal["riskAreas"], proof=proof)
         read, returning = back["read"], {"open": [], "earlier": []}
         if earlier.get("ok") and read != "none":
             returning = record.from_record(earlier)
@@ -872,7 +872,8 @@ def _record_data(s, session, relisted):
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
         "makers": [dict({"family": m}, **({"fromStep": s["joined"][m]} if m in s["joined"] else {}))
                    for m in s["args"]["maker"]],
-        "cap": s.get("turnsAllowed", TURNS),"riskAreas": cal["riskAreas"], "residuals": cal["residuals"], "settings": cal["settings"],
+        "cap": s.get("turnsAllowed", TURNS),
+        "riskAreas": cal["riskAreas"], "residuals": cal["residuals"], "settings": cal["settings"],
         "seats": s["rows"], "raw": s["raw"], "findings": _account_rows(s) + relisted, "refused": s["refused"],
         "outside": s["outside"], "goAheads": s["goAheads"], "abandoned": s["abandoned"],
         "ending": {"ending": word, "notRun": not_run,

@@ -489,41 +489,42 @@ class Slow(Fake):
         return answered()
 
 
-EIGHT = ["look-%d" % n for n in range(8)]
+MANY = ["look-%02d" % n for n in range(rls.AT_ONCE + 2)]
 
 
-def test_eight_jobs_run_at_most_six_at_once_and_all_finish(session):
-    # axis: no more than six reviewers are unfinished at once, and none is left behind
+def test_more_jobs_than_places_never_pass_the_limit_and_all_finish(session):
+    # axis: no more than AT_ONCE reviewers are unfinished at once, and none is left behind
+    assert rls.AT_ONCE == 12
     state, fake = rls.new({}), Slow()
     for _ in range(6):
-        got = ask(session, state, fake, jobs=[job(k) for k in EIGHT])
+        got = ask(session, state, fake, jobs=[job(k) for k in MANY])
         if got is not None:
             break
-    assert fake.peak == 6
-    assert sorted(got) == EIGHT and all(a["ok"] for a in got.values())
+    assert fake.peak == rls.AT_ONCE
+    assert sorted(got) == MANY and all(a["ok"] for a in got.values())
 
 
 def test_with_no_wait_every_running_job_is_looked_at_once(session):
     # axis: max_wait 0 is one look each, in order, at a slice of 0
     fake = Fake(RUNNING)
-    assert ask(session, rls.new({}), fake, jobs=[job(k) for k in EIGHT]) is None
-    assert [c["max_wait"] for c in fake.calls] == [0] * 6
-    assert [f.split("-", 2)[2] for f in fake.folders()] == ["%s-1" % k for k in EIGHT[:6]]
+    assert ask(session, rls.new({}), fake, jobs=[job(k) for k in MANY]) is None
+    assert [c["max_wait"] for c in fake.calls] == [0] * rls.AT_ONCE
+    assert [f.split("-", 2)[2] for f in fake.folders()] == ["%s-1" % k for k in MANY[:rls.AT_ONCE]]
 
 
 def test_slices_are_whole_and_never_pass_the_wait(session):
-    # axis: a launch gets 20 seconds, a poll 30, and neither runs past max_wait
+    # axis: a launch gets 5 seconds, a poll 3, and neither runs past max_wait
     clock = Clock()
     fake = Slow(clock=clock, looks=99)
     jobs = [job("a"), job("b")]
-    assert ask(session, rls.new({}), fake, jobs=jobs, max_wait=95.5, clock=clock) is None
-    assert [c["max_wait"] for c in fake.calls] == [20, 20, 30, 25]
+    assert ask(session, rls.new({}), fake, jobs=jobs, max_wait=14.5, clock=clock) is None
+    assert [c["max_wait"] for c in fake.calls] == [5, 5, 3, 1]
     assert all(type(c["max_wait"]) is int for c in fake.calls)
 
 
 def test_a_finished_job_makes_room_within_one_wait(session):
-    # axis: with time left, the seventh and eighth jobs start in the same call
+    # axis: with time left, the last two jobs start in the same call
     clock = Clock()
     fake = Slow(clock=clock)
-    got = ask(session, rls.new({}), fake, jobs=[job(k) for k in EIGHT], max_wait=540, clock=clock)
-    assert sorted(got) == EIGHT and fake.peak == 6
+    got = ask(session, rls.new({}), fake, jobs=[job(k) for k in MANY], max_wait=540, clock=clock)
+    assert sorted(got) == MANY and fake.peak == rls.AT_ONCE
