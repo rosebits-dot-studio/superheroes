@@ -880,6 +880,17 @@ def test_a_result_file_in_the_session_folder_is_refused(tmp_path, through):
     assert world.start()["reason"] == "folder-in-use"
 
 
+def test_the_session_folder_in_another_case_is_still_the_session_folder(tmp_path):
+    # axis: a disk that takes two spellings of a name for one folder; the result file laid over the saved review
+    world = World(tmp_path)
+    os.makedirs(world.session)
+    other = os.path.join(os.path.dirname(world.session), os.path.basename(world.session).swapcase())
+    if not os.path.exists(other):
+        pytest.skip("this disk tells the two spellings apart")
+    out = world.start("--result-file", os.path.join(other, "review-loop.json"))
+    assert (out["action"], out.get("reason")) == ("refused", "result-in-folder"), out
+
+
 def test_a_record_posted_by_a_call_that_died_is_not_posted_twice(tmp_path):
     # axis: the record; a second post after a call died between posting and saving
     class Killed(BaseException):
@@ -1187,6 +1198,9 @@ def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):
     assert "fixes-1" not in world.engine.keys()
 
 
+NO_ISSUE = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
+
+
 def test_a_body_issue_nobody_can_read_is_said_and_holds_nothing(tmp_path):
     # axis: an issue only the body links and nobody can read; left out of the record, or holding the review
     world = World(tmp_path)
@@ -1195,8 +1209,32 @@ def test_a_body_issue_nobody_can_read_is_said_and_holds_nothing(tmp_path):
     line = "Issue #12, named in the pull request's body, could not be read."
     assert (out["action"], out.get("ending")) == ("done", "reviewed"), out
     record = world.record()
-    assert (record["status"], record["ending"]["unread"], record["ending"]["codeRead"]) == ("reviewed", [line], True)
+    assert (record["status"], record["ending"]["unread"], record["ending"]["codeRead"]) == (
+        "reviewed", [line, NO_ISSUE], True)
     assert read(os.path.join(world.session, "asked.md")).strip() == line
+
+
+@pytest.mark.parametrize("body, said", [
+    ("Closes #12", []), ("", [NO_ISSUE]), ("```\nan example\n```\n\nCloses #12\n", [NO_ISSUE])])
+def test_a_review_that_read_no_linked_issue_says_so(tmp_path, body, said):
+    # axis: no issue read at all, one below a code fence GitHub does not list too; nothing on the record says that the
+    # check of the findings had no What and DoD, or a review that read one says it had none
+    world = World(tmp_path)
+    world.project.pr["body"] = body
+    world.project.issues[12] = {"title": "Names", "body": "What: check the name\n\nDoD: checked"}
+    assert (world.run()["ending"], world.record()["ending"]["unread"]) == ("reviewed", said)
+
+
+def test_a_review_saved_before_the_left_out_issues_were_kept_goes_on(tmp_path):
+    # axis: a review saved by the program before it kept that list; its record never written
+    world = World(tmp_path)
+    out = world.start()
+    assert out["action"] == "run-tests", out
+    state = state_of(world)
+    del state["ctx"]["skipped"]
+    rls.save(world.session, state)
+    out = world.drive(out)
+    assert (out["action"], out["ending"], world.records()) == ("done", "reviewed", 1), out
 
 
 def reviewers(world):

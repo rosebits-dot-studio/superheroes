@@ -828,7 +828,7 @@ def _record_data(s, session, relisted):
     let = ["%s: the owner let the review go on (%s)" % (x["reviewer"], x["where"]) for x in s["goAheads"]
            if x["reviewer"].startswith(UNREAD)]
     let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]]
-    let += ctx["skipped"]
+    let += ctx.get("skipped", ())  # a review saved before this field has none
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),

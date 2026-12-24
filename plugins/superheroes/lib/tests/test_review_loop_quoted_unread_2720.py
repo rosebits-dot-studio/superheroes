@@ -22,7 +22,8 @@ def test_an_entry_that_names_a_changed_file_leaves_it_unread(said, left):
 @pytest.mark.parametrize("said", [
     "app.py (unchanged sections outside the traced paths)", "app.py (some unchanged sections)",
     "Unchanged portions of app.py", "app.py:70-87, 101-240 (unchanged release history)",
-    "new.py (unchanged parts)", "unchanged parts of added/x.py",
+    "new.py (unchanged parts)", "unchanged parts of added/x.py", "`app.py` (unchanged parts)",
+    "'app.py:70-87' (unchanged)",
     "app.py (unchanged since 0.54.0).", "app.py (unchanged helpers) and app.py:40 (unchanged tail)"])
 def test_an_entry_about_unchanged_parts_alone_counts_for_nothing(said):
     # axis: an entry that says only unchanged parts were left, a version number or the same file again taken for a
@@ -30,7 +31,8 @@ def test_an_entry_about_unchanged_parts_alone_counts_for_nothing(said):
     assert answers.unread({"notRead": [said], "tests": None}, FILES) == {"files": [], "other": [], "untold": []}
 
 
-@pytest.mark.parametrize("second", ["old.py", "docs/", ".gitignore", "lib/helpers", "`README.md`.", "old.py:10-20"])
+@pytest.mark.parametrize("second", [
+    "old.py", "docs/", ".gitignore", "lib/helpers", "`README.md`.", "old.py:10-20", "`Makefile`", "'LICENSE'", '"Makefile"'])
 def test_an_entry_that_names_a_second_file_leaves_the_changed_one_unread(second):
     # axis: a second file, one the change never touched; what is said of it taken as said of the changed one
     said = "app.py (unchanged parts) as %s" % second

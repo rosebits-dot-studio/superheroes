@@ -23,6 +23,8 @@ _NOTHING = ("none", "nothing", "n/a")
 # A word of an entry, and what makes it name a path: a `/`, or an ending of a dot and letters or digits, a letter first.
 _WORD = re.compile(r"[\w./-]+")
 _PATH_LIKE = re.compile(r"/|\.[^\W\d_][^\W_]*$")
+# A name in quotes, which may be a file with neither, like `Makefile`.
+_QUOTED = re.compile(r"([`'\"])[\w./-]+\1")
 _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
@@ -74,7 +76,8 @@ def unread(payload, files, test_files=(), touched=None):
         for path in named:
             said = " ".join(_around(said, path))
         # axis: what an entry says of a second file, changed or not, may not be what it says of this one
-        second = len(named) > 1 or any(_PATH_LIKE.search(word.rstrip("._-")) for word in _WORD.findall(said))
+        second = len(named) > 1 or _QUOTED.search(said) or any(
+            _PATH_LIKE.search(word.rstrip("._-")) for word in _WORD.findall(said))
         # axis: line numbers never decide it; only words that say no more than unchanged parts were left clear a file
         if second or _MORE.search(said) or not _UNCHANGED.search(said):
             missed.update(named)

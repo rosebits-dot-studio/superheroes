@@ -11,6 +11,7 @@ import contextlib
 import json
 import math
 import os
+import pathlib
 import sys
 import time
 
@@ -56,8 +57,10 @@ def _open(args, session):
     folder, name = os.path.split(os.path.abspath(args.result_file or ""))
     folder = os.path.realpath(folder)
     result = args.result_file and os.path.join(folder, name)
-    # axis: a result kept among the review's own files could be written over one of them
-    if result and os.path.join(folder, "").startswith(os.path.join(os.path.realpath(session), "")):
+    # axis: a result kept among the review's own files could be written over one of them; the folder is known by
+    # what it is, because some disks take two spellings of a name for one folder
+    above = pathlib.Path(folder, name).parents
+    if result and any(os.path.exists(up) and os.path.samefile(up, session) for up in above):
         return _refused("result-in-folder", "%s is in the session folder; give a new or an empty folder and a result "
                                             "file outside it." % result), {}
     if result and not flow.is_result_file(result):

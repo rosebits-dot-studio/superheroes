@@ -197,9 +197,12 @@ def what_and_dod(body):
     return "\n".join(kept).strip() if len(found) == 2 else body
 
 
+NO_ISSUE_READ = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
+
+
 def issue_text(ctx, session_dir, run=run):
     """Write `asked.md`, what the linked issues ask for, and return its path; `ctx["skipped"]` gets a line for each
-    issue left out as unreadable."""
+    issue left out as unreadable, and one when no issue was read at all."""
     parts, ctx["skipped"] = [], []
     for number in ctx["issues"]:
         try:
@@ -216,6 +219,9 @@ def issue_text(ctx, session_dir, run=run):
             parts.append(ctx["skipped"][-1] + "\n")
             continue
         parts.append("## Issue #%d: %s\n\n%s\n" % (number, title, what_and_dod(body)))
+    # axis: with no issue read, the check of the findings had nothing asked to go on, and the record says so
+    if len(parts) == len(ctx["skipped"]):
+        ctx["skipped"].append(NO_ISSUE_READ)
     return _write(session_dir, "asked.md",
                   "\n".join(parts) or "No issue is linked to this pull request.\n")
 
