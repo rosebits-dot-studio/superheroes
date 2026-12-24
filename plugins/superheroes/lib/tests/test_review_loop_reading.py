@@ -179,3 +179,21 @@ def test_a_posted_pass_is_taken_back_when_the_pull_request_was_retargeted(tmp_pa
     assert (out["ending"], out["testsPassed"], world.records()) == ("not reviewed", False, 2), out
     record = world.record()
     assert record["status"] == "not-reviewed" and [f["outcome"] for f in record["findings"]] == ["fixed"]
+def returning(tmp_path, base, change, later):
+    """A reviewed pull request that came back with `later` changed since."""
+    world = World(tmp_path, base=base, change=change)
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    world.project.commit(later)
+    return world
+
+
+def test_text_that_took_the_place_of_a_binary_is_read_when_it_changes_again(tmp_path):
+    # axis: which patch says a file is binary; the whole pull request's one, for a look that got the later change as text
+    world = returning(tmp_path, {"data.txt": "a\0b\n"}, {"data.txt": "one\n"}, {"data.txt": "two\n"})
+    for job in ("look-A-1", "look-A-1-again", "look-B-1", "look-B-1-again"):
+        world.engine.answers[job] = look(notRead=["data.txt"])
+    out = world.run()
+    assert (out["read"], out["ending"]) == ("changed", "not reviewed") and "unread:data.txt" in out["why"][0], out
+
+

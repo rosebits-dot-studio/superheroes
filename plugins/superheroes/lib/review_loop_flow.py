@@ -229,10 +229,13 @@ def _tests_of(s, start, files):
     return [f for f in files if f in s["testFiles"]] if start == "A" and s["cal"]["testRules"] else []
 
 
-def _unread(s, answer, start, files, lines, final=False):
-    """What one look's answer says it left of `files`, whose lines to read are `lines`: the one place its `notRead` is read."""
-    # axis: a binary file nobody can read holds nothing; a file whose mode or name alone changed has to be read
-    files = [path for path in files if path not in s["now"]["binary"] + s["sinceBinary"]]
+def _unread(s, answer, start, files, delta, final=False):
+    """What one look's answer says it left of `files`: the one place its `notRead` is read."""
+    # axis: a look at what changed since the last review leaves unread what that change touched, not only the PR's lines
+    lines, binary = (s["sinceLines"], s["sinceBinary"]) if delta else (s["now"]["touched"], s["now"]["binary"])
+    # axis: a binary file holds nothing to read only where the look's own patch shows no text of it; a file whose mode
+    # or name alone changed has to be read
+    files = [path for path in files if path not in binary or lines.get(path)]
     return answers.unread(answer["payload"], files, _tests_of(s, start, files), lines, final)
 
 
@@ -241,8 +244,6 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     more reading of what a look left unread. Takes what they raised; returns {key: answer}, None while going."""
     s, note, names = r.s, r.s["args"]["focus"], _names(r)
     since = names["since"] if delta else None
-    # axis: a look at what changed since the last review leaves unread what that change touched, not only the PR's lines
-    lines = s["sinceLines"] if delta else s["now"]["touched"]
 
     def job(key, start, part):
         prompt = prompts.look(start, names, test_rules=s["cal"]["testRules"], delta=since, part=part, note=note)
@@ -264,7 +265,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
         more.append(across("look-groups", groups))
     for key, (start, files) in parts.items():
         if got[key]["ok"]:
-            lost = _unread(s, got[key], start, files, lines)["files"]
+            lost = _unread(s, got[key], start, files, delta)["files"]
             if lost:
                 missed[key] = lost
                 more.append(job(key + "-again", start, {"k": 1, "n": 1, "files": lost}))
@@ -276,7 +277,7 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
     if grouped:
         key, every = "look-groups", [path for files in groups for path in files]
         parts[key] = (None, every)
-        lost = _unread(s, got[key], None, every, lines)["files"] if got[key]["ok"] else []
+        lost = _unread(s, got[key], None, every, delta)["files"] if got[key]["ok"] else []
         if lost:
             missed[key] = lost
             cut = [[path for path in files if path in lost] for files in groups]
@@ -284,11 +285,11 @@ def _looks(r, starts, groups, delta, alongside=(), last=True):
             if rest is None:
                 return None
             got.update(rest)
-    _take_looks(s, parts, missed, got, lines)
+    _take_looks(s, parts, missed, got, delta)
     return got
 
 
-def _take_looks(s, parts, missed, got, lines):
+def _take_looks(s, parts, missed, got, delta):
     """Keep what the looks raised and what stayed unread."""
     for key in [key for key in got if key.startswith("look-")]:
         answer = got[key]
@@ -313,10 +314,10 @@ def _take_looks(s, parts, missed, got, lines):
     for key, (start, files) in parts.items():
         if not got[key]["ok"]:
             continue
-        last = _unread(s, got[key], start, files, lines)
+        last = _unread(s, got[key], start, files, delta)
         left, other, again = missed.get(key, []), last["other"], got.get(key + "-again")
         if again and again["ok"]:
-            last = _unread(s, again, start, left, lines, final=True)
+            last = _unread(s, again, start, left, delta, final=True)
             left, other = last["files"], other + last["other"]
         _lines(s, "untold", last["untold"])
         if start:  # the last look over the groups reads for how they fit, so it reads no file for the others
@@ -339,7 +340,7 @@ def _take_finished(s):
                 commit = json.load(fh)["commit"]
             if commit == s["head"]:
                 got[key] = _ran(s, key, answer, commit)
-    _take_looks(s, {}, {}, got, {})
+    _take_looks(s, {}, {}, got, False)
 
 
 def _proof(args):

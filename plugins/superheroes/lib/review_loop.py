@@ -84,16 +84,19 @@ def _again(session, why):
     return args and _fresh(session, args, why)
 
 
-def _foreign(session, *given):
+def _foreign(session, state, *given):
     """A file in the folder that no earlier review left there and that is not one the caller `given`, or None."""
-    names = set(os.listdir(session)) - {rls.LOCK_NAME, *(os.path.basename(path) for path in given if path)}
-    ours = rls.STATE_NAME in names or _saved_args(session) is not None
-    return None if ours else min(names, default=None)
+    given = {os.path.realpath(os.path.join(session, name)) for name in (rls.LOCK_NAME, *given) if name}
+    names = [name for name in os.listdir(session) if os.path.realpath(os.path.join(session, name)) not in given]
+    # axis: only a state or saved arguments that can be read show that a review made the folder
+    return None if state is not None or _saved_args(session) is not None else min(names, default=None)
 
 
 def _open(args, session):
     """`start`: (None, the new state), or (the refusal, the state that is already there)."""
-    result = args.result_file and os.path.abspath(args.result_file)
+    # axis: one spelling of the result's path, whatever link its folder was reached through
+    folder, name = os.path.split(os.path.abspath(args.result_file or ""))
+    result = args.result_file and os.path.join(os.path.realpath(folder), name)
     if result and not flow.is_result_file(result):
         return _refused("result-file-not-ours", "%s holds something that is not a review result." % result), {}
     why, state, out = None, None, None
@@ -102,7 +105,7 @@ def _open(args, session):
     except rls.Damaged as exc:
         why = str(exc)
     # axis: every file of the review has a fixed name, so a folder in use for something else is refused before a write
-    foreign = _foreign(session, flow.ANSWERS, flow.RULINGS, result, args.proof)
+    foreign = _foreign(session, state, flow.ANSWERS, flow.RULINGS, result)
     if foreign:
         out = _refused("folder-in-use", "%s holds %s and no review; give a new or an empty folder." % (session, foreign))
     elif not args.maker:

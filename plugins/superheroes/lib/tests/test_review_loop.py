@@ -807,7 +807,9 @@ def test_a_refused_start_leaves_an_ended_reviews_result(tmp_path, named):
     ended = read(result)
     put(str(tmp_path), "other.json", ended)
     again = ["--repo-root", world.root, *(["--maker", "anthropic"] if named else [])]
-    for path in (result, other):
+    os.symlink(tmp_path, tmp_path / "alias")
+    # the same file under another name for its folder is the ended review's result too
+    for path in (result, other, str(tmp_path / "alias" / "result.json")):
         assert world.call("start", *again, "--result-file", path)["action"] == "refused"
     assert json.loads(ended)["action"] == "exit_clean" and read(result) == ended
     assert json.loads(read(other))["action"] == "halt"

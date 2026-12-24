@@ -3,6 +3,9 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
+import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,10 +15,13 @@ import loop_state
 import review_findings_schema
 import review_loop_answers as answers
 import review_loop_flow as flow
+import review_loop_inputs as inputs
 import review_loop_looks as looks
 import review_loop_record as rl
 import review_loop_shapes as shapes
+import review_loop_state as rls
 import review_record as rr
+import sanitized_view
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
 from test_review_loop import SEARCHED, check_that_says, next_session, ruling, with_finding
@@ -437,3 +443,32 @@ def test_a_folder_in_use_for_something_else_is_left_as_it_is(tmp_path, name):
     assert (out["action"], out["reason"]) == ("refused", "folder-in-use"), out
     with open(os.path.join(world.session, name), encoding="utf-8") as fh:
         assert fh.read() == '{"mine": 1}'
+
+
+def test_a_damaged_file_of_the_reviews_name_does_not_make_the_folder_its_own(tmp_path):
+    # axis: whose folder it is; a state file nobody can read taken as proof, and the files beside it overwritten
+    world = World(tmp_path)
+    put(world.session, rls.STATE_NAME, "{}")
+    put(world.session, "meta.json", "mine\n")
+    assert world.start()["reason"] == "folder-in-use"
+    with open(os.path.join(world.session, "meta.json"), encoding="utf-8") as fh:
+        assert fh.read() == "mine\n"
+
+
+def test_a_result_file_elsewhere_excuses_no_file_of_its_name_in_the_folder(tmp_path):
+    # axis: which file the caller named; one of the same name in the session folder overwritten
+    world = World(tmp_path / "w")
+    put(world.session, "meta.json", "mine\n")
+    assert world.start("--result-file", str(tmp_path / "meta.json"))["reason"] == "folder-in-use"
+
+
+def test_a_copy_proof_kept_in_the_folder_is_never_written_over(tmp_path):
+    # axis: a caller's own file under a name the review writes; excused as given, then replaced
+    world = World(tmp_path / "w")
+    put(world.session, "pr.json", "mine\n")
+    for proof in (os.path.join(world.session, "pr.json"), str(tmp_path / "pr.json")):
+        assert world.start("--proof", proof)["reason"] == "folder-in-use"
+    with open(os.path.join(world.session, "pr.json"), encoding="utf-8") as fh:
+        assert fh.read() == "mine\n"
+
+
