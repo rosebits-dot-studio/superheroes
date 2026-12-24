@@ -2750,6 +2750,8 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
         "refused": a["refused"], **({"commandRefusals": a["commandRefusals"]} if a["commandRefusals"] else {}),
         # axis: a part shows in the record exactly when the account carries it — see bite-proof record c1l1_wo_a_record_seam
         **{k: a[k] for k in _ROUND_PARTS if k in a},
+        # the base an ended review was read against, so the next one can tell whether that reading covers its change
+        **({"reviewBase": a["reviewBase"]} if "ending" in a and a.get("reviewBase") else {}),
         # axis: the session's own reviewer cost rides the record whenever the account carries it — see bite-proof record i2307_session_cost
         **({"sessionCost": _shown_session_cost(a["sessionCost"])} if "sessionCost" in a else {}),
         # axis: a codex seat the watchdog ended is named in the record whenever the account lists an end — see bite-proof record i2375_c_watchdog_ends

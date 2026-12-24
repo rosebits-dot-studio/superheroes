@@ -6,7 +6,8 @@ import pytest
 
 import review_loop_answers as answers
 import review_loop_flow as flow
-from review_loop_fakes import World, look
+from review_loop_fakes import World, entry, finding, listed, look
+from test_review_loop import next_session, ruling, with_finding
 from test_review_loop_inputs import git
 
 RULES = {"CLAUDE.md": "Tests that cannot fail are Review-Enforced.\n"}
@@ -78,3 +79,72 @@ def test_a_result_with_another_shape_is_never_replaced(tmp_path, more):
     path.write_text(text)
     flow.write_result_file(str(path), "exit_clean", 1, "reviewed")
     assert path.read_text() == text
+
+
+def test_a_file_a_later_fix_took_out_again_holds_nothing(tmp_path):
+    # axis: a skipped file of the returning patch that a fix undid; still holding the review as unread
+    world = World(tmp_path)
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    world.project.commit({"extra.py": "x = 1\n", "users.py": "a = 7\n"})
+    world.engine.answers["look-A-1"] = look(finding(), notRead=["extra.py"])
+    world.engine.answers["look-A-1-again"] = look(notRead=["extra.py"])
+    out = world.run()
+    assert (out["action"], "look-A-1-again" in world.engine.keys()) == ("fix", True), out
+    git(world.root, "rm", "--quiet", "extra.py")
+    out = world.fix(out, commits=[world.commit("a = 8\n")])
+    assert (out["ending"], out["testsPassed"]) == ("reviewed", True), out
+
+
+def test_a_base_that_only_moved_on_keeps_the_earlier_reading(tmp_path):
+    # axis: which base the earlier review was read against; a base with newer commits taken for another one
+    world = World(tmp_path)
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    git(world.root, "checkout", "--quiet", "main")
+    world.commit("b = 1\n", "elsewhere.py")
+    world.project.push("main")
+    git(world.root, "checkout", "--quiet", "feature")
+    out = world.run()
+    assert (out["read"], out["ending"], world.engine.keys()) == ("none", "reviewed", []), out
+
+
+def test_a_retarget_that_adds_to_a_changed_pull_request_reads_all_of_it(tmp_path):
+    # axis: a new head after a retarget; only what is new since the last review read, not what the base exposed
+    world = World(tmp_path)
+    git(world.root, "branch", "release", world.head())
+    world.project.push("release")
+    world.project.pr.update(baseRefName="release", headRefOid=world.commit("flag = True\n", "flag.py"))
+    pull = world.seams["pull_request"]
+    world.seams["pull_request"] = lambda ctx: dict(pull(ctx), baseRefName=world.project.pr["baseRefName"])
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    world.project.pr["baseRefName"] = "main"
+    world.commit("flag = False\n", "flag.py")
+    assert world.run()["read"] == "full"
+
+
+def test_a_second_answer_never_reopens_what_the_first_one_dropped(tmp_path):
+    # axis: the retry of the findings check; a finding the first answer dropped with proof raised again by it
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding("first"), finding("second", severity="Minor"))
+    rows = []
+
+    def first(prompt):
+        rows.extend(listed(prompt, "The findings:\n"))
+        return {"findings": [], "dropped": [{"id": rows[0]["id"], "why": "users.py:1 checks it", "security": "no"}]}
+
+    world.engine.answers["check-1"] = first
+    world.engine.answers["check-1-again"] = lambda prompt: {
+        "findings": [entry(rows[1], **{"from": [row["id"] for row in rows]})], "dropped": []}
+    assert world.run()["ending"] == "reviewed"
+    assert [f["outcome"] for f in world.record()["findings"]] == ["shown-wrong", "craft"]
+
+
+def test_a_ruling_on_the_last_finding_with_no_commit_made_ends_the_review(tmp_path):
+    # axis: a ruling that settles the last finding before any fix; the builder still asked for answers
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    assert world.drive(world.call("next"))["ending"] == "reviewed"
+    assert "fixes-1" not in world.engine.keys()

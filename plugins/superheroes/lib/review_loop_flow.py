@@ -459,7 +459,12 @@ def _check(r):
             if rest is None:
                 return {"action": "again"}
             if rest[second]["ok"]:
-                payload = {name: payload[name] + rest[second]["payload"][name] for name in payload}
+                # axis: the second answer counts for what the first one left out, and changes nothing it settled
+                more = rest[second]["payload"]
+                payload = {"findings": payload["findings"] + [
+                    dict(x, **{"from": [i for i in x["from"] if i in missing]})
+                    for x in more["findings"] if not x["from"] or set(x["from"]) & set(missing)],
+                    "dropped": payload["dropped"] + [x for x in more["dropped"] if x["id"] in missing]}
             else:
                 _failed(s, second, rest[second]["why"])
     else:
@@ -637,7 +642,10 @@ def _check_answers(r, ids, raw):
 def _fix(r):
     """The builder's turn: ask for it, or take its answers."""
     s = r.s
-    if _take_rulings(r) & {f["id"] for f in _those(s, "open", "held")}:
+    ruled = _take_rulings(r) & {f["id"] for f in _those(s, "open", "held")}
+    left = answers.sort_problems(_those(s, "open", "held"), s["rulings"])["fix"]
+    # axis: when rulings settle all that was left, commits already made for it are still taken and checked first
+    if (ruled and left) or (not left and r.head() == s["fixFrom"]):
         s["step"] = "rule"
         return None
     ids = [f["id"] for f in _those(s, "open")]
@@ -741,7 +749,10 @@ def _tests(r):
     after = "done" if s["read"] == "none" else "record"
     copies = set(s["provenAtPlan"]) & set(s["now"]["files"]) if s["head"] != s["planHead"] else set()
     _lines(s, "unreadFiles", sorted(copies - set(s["filesRead"])))
-    s["unreadFiles"] = [path for path in s["unreadFiles"] if path in s["now"]["files"]]
+    # axis: a file put back as the base has it is no part of the change, but what a returning look got of it is
+    s["unreadFiles"] = [path for path in s["unreadFiles"] if path in s["now"]["files"] or (
+        path in s["sinceLines"] and r.git("diff", "--name-only", s["reviewed"] or "", s["head"], "--",
+                                          ":(literal)" + path) != "")]
     if not s["notRun"]:
         # axis: a changed file no look read ends the review as not reviewed, unless the owner let that file go
         let = [entry["reviewer"] for entry in s["goAheads"]]

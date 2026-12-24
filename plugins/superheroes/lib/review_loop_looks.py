@@ -165,6 +165,12 @@ def coming_back(ctx, record, stored_risk, proof=None, ci_state=None):
         return _answer("full", returning_review.WHY_NOT_COVERED,
                        "no reviewer of the earlier record covers its final commit", last_reviewed=sha)
     repo_root, base, head = ctx["repoRoot"], ctx["baseRef"], ctx["head"]
+    if record.get("reviewBase"):
+        # axis: what the earlier review read is the change from its own base; another base can add to that change
+        git = returning_review.production_git(repo_root)
+        then, now = (git(["merge-base", tip, sha]) for tip in (record["reviewBase"], base))
+        if then[0] != 0 or then != now:
+            return _answer("full", "other-base", "the earlier review was read against another base", last_reviewed=sha)
     entries = proof["copies"] if proof else []
     covered = head_coverage.check(repo_root, base, record, head, entries)
     ending = record.get("ending")
