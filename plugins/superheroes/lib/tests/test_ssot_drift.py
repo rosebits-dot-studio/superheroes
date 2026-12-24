@@ -19,7 +19,7 @@ are gone with them; no lib/*.js copy-holders remain):
 - Base-guard refusal reasons                           (home: review_base_guard.py)
 - Omission floor + PR-body marker semantics (§10.7)   (home: CONVENTIONS.md §10.7;
   copy-holders: review-discipline.md, skills/workhorse/reference/handback.md § The owner half,
-  review-code step 7, pr_body_regions.py; the charter's PR-body skeleton under § Handing back holds
+  pr_body_regions.py; the charter's PR-body skeleton under § Handing back holds
   the slot marker, the advisor reminder and the close link)
 - Session modes                                       (home: review_base_guard.py)
 - Wave-watch verbs and exit contract                     (home: wave_watch.py)
@@ -1011,21 +1011,10 @@ def _review_discipline_ship_phase_honesty():
     return m.group(0)
 
 
-def _review_code_step_7():
-    text = _read("skills/review-code/SKILL.md")
-    m = re.search(
-        r"7\. \*\*PR-body honesty check.*?(?=\n8\. |\nDetermine the verdict)",
-        text,
-        re.DOTALL,
-    )
-    assert m, "review-code SKILL.md step 7 not found"
-    return m.group(0)
-
-
 # CONVENTIONS §10.7 carries two distinct marker families, and only one of them propagates.
 #
 # The OMISSION FLOOR family is a PR-body contract every copy-holder restates, so §11 drift
-# applies to it: review-discipline.md, handback.md and review-code step 7 must each carry it.
+# applies to it: review-discipline.md and handback.md must each carry it.
 _FLOOR_MARKERS = frozenset({
     "<!-- superheroes:build-record -->",
     "<!-- superheroes:degradations -->",
@@ -1035,9 +1024,8 @@ _FLOOR_MARKERS = frozenset({
 # that keys on them is the advisor's own backstop. (Authorship is no longer uniform — #794 moved
 # advisor-vet to builder-emitted, stamped into the empty slot with a reminder comment beneath it,
 # while the other two stay advisor-authored at vet.) It is deliberately NOT propagated to the
-# copy-holders — a build's pre-handback review-code runs in BRANCH mode, before any PR body or vet
-# exists, so requiring these of review-code step 7 would manufacture a finding nothing can satisfy
-# (CONVENTIONS §13: no machinery without a consumer).
+# copy-holders — the floor's copy-holders are read before any vet exists, so requiring these of them
+# would manufacture a finding nothing can satisfy (CONVENTIONS §13: no machinery without a consumer).
 _VET_RECEIPT_MARKERS = frozenset({
     "<!-- superheroes:vet-receipt -->",
     "<!-- superheroes:pending-proposals -->",
@@ -1087,11 +1075,6 @@ _OMISSION_FLOOR_ENUMERATION_PINS = {
         "(1) every **deferred** DoD row; (2) every **blocking or important** review finding that was\n"
         "**not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation**\n"
         "(sorted in skills/workhorse/reference/handback.md § Disclosed degradations)."
-    ),
-    "skills/review-code/SKILL.md step 7": (
-        "enumerate (1) each deferred DoD row, (2) each blocking or important dispositions-table "
-        "finding not fixed (by severity, not disposition label), and (3) each costly disclosed degradation "
-        "under `<!-- superheroes:degradations -->` (bullets, or **None** when empty)"
     ),
 }
 
@@ -1272,7 +1255,6 @@ def test_omission_floor_matches_conventions_10_7():
         ("rubric/review-discipline.md (Ship-phase honesty)", _review_discipline_ship_phase_honesty(), None),
         # handback.md states the floor's rows in § The owner half and its markers further down.
         (_HANDBACK_OWNER_HALF_LABEL, _handback_owner_half(), _read(_HANDBACK_DOC)),
-        ("skills/review-code/SKILL.md step 7", _review_code_step_7(), None),
     )
     for label, text, marker_text in copies:
         _assert_omission_floor_matches_home(text, label, home, marker_text)

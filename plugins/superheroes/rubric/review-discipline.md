@@ -18,7 +18,7 @@ not listed in the table below is the same as the **full** lane.
 | Starts from | a routed issue | a routed issue | a diagnosis; no issue |
 | Brief + pre-code check | a short plan on the issue, checked by one outside reviewer | a short plan, no outside check | no |
 | Implementation | typed by the build session or handed to helpers | typed by the build session | typed by the advisor |
-| Review before handback | full panel, fix loop | one independent reviewer outside every maker's family, plus the test reviewer (`test-role`) when the change touches a test file | one independent reviewer outside every maker's family, in-session |
+| Review before handback | one or two independent looks, one check of the findings and one of the fixes, at most two turns of fixes | one independent reviewer outside every maker's family, plus the test reviewer (`test-role`) when the change touches a test file | one independent reviewer outside every maker's family, in-session |
 | Test-pilot | where there is an app | where there is an app | no — *if you think you need it, it isn't micro* |
 | Preflight | yes | yes | no |
 | Order lint before dispatch | optional, for a builder who writes a work order | none | none |
@@ -113,10 +113,10 @@ split there. (b) Would finishing take the PR past what one review can hold (the 
 stand-in)? If so, split. (c) Continue only when the change cannot be divided — the pieces do not work
 apart — and the PR says why. Otherwise the tiebreak above holds: in doubt, more and smaller PRs.
 
-**A big change that cannot be split is reviewed in slices.** Splitting stays the first answer for a
-big change. When a PR is not practical to split, code review reads it in [slices](glossary.md#slice)
-by size, never by folder, each slice with its own reviewers, plus one
-[seams check](glossary.md#seams-check) for the problems that sit between slices.
+**A big change that cannot be split is read whole.** Splitting stays the first answer for a
+big change. When a PR is not practical to split, code review reads it whole with two
+[looks](glossary.md#look). A change with very many files is read in groups, with one more look at
+how the groups fit together.
 
 ### Preflight in the light and micro lanes
 
@@ -135,30 +135,30 @@ tool or permission.
 - **A real independent review before handback** — the *shape* of review scales; its
   existence does not.
 - **Receipts before claims**, **disclosed degradations**, **CI**, **owner-only merges**.
-- **The round cap and the only-what-changed rule.** A review session runs at most 4 rounds in every lane. Three rounds run past the cap, and no others: [the bounded pass](../skills/review-code/reference/round-driver.md#the-bounded-pass)'s audit of the cap round's fixes (round `cap + 1`), its audit of its one fix (round `cap + 2`), and an ordered extra audit round a saved state holds (round `cap + 1`). A session stops at the cap in four ways: `round-cap`, `extra-audit-open`, a `bounded-pass-open` of a pass whose trigger is `round-cap`, and a converged `bounded-pass` whose trigger is `round-cap`. A pass begun by a fix that kept failing below the cap is not a stop at the cap. A PR that comes back is reviewed for what changed since the last reviewed commit, and gets a full review only when the returning-review decider answers `full`. The record writer refuses a light or micro record over the cap with `review-record-round-cap-exceeded`.
+- **The round cap and the only-what-changed rule.** In the light and micro lanes a review session runs at most 4 rounds. A full-lane review has at most two turns of fixes, or one when it runs a [narrower fix](glossary.md#narrower-fix). A PR that comes back is reviewed for what changed since the last reviewed commit, and gets a full review only when the returning-review decider answers `full`. The record writer refuses a light or micro record over the cap with `review-record-round-cap-exceeded`.
 
 **Single-reviewer lanes (light and micro), and the light lane's test seat.** The one reviewer, and on a light change that touches a test the test reviewer beside it, come from a different model family than every [maker](glossary.md#maker) of the change. Once the orchestrator (light) or the advisor (micro) types the change, that session is a maker, so a reviewer from its family is not independent. In the full lane a build session that typed any of the code is a maker too, so no reviewer of its family is independent. A review record that names no maker cannot show independence, so it reads not reviewed.
 
 **The light lane's test seat.** A light-lane review also seats `test-role` when the pull request touches a test file. `python3 -B <plugin root>/lib/seat_map.py light-seats --repo-root <worktree> --base-ref <pinned base> --head-sha <head under review> [--last-reviewed <last reviewed commit>]` is the one home of that rule. Run with no flags, it reads the checkout it is run in: its HEAD against where it left the remote's default branch. It names what it read in `base`, `head` and `derived`, and seats `test-role` when that change is empty or cannot be found. Pass the flags whenever the checkout or the base differs, a stack layer included. It reads the whole PR against its base, and the PR as it stood at every commit it holds, merges included, so once the PR touches a test at any commit it still holds, the seat stays for every later round, even after a later commit restores the test, while a test a catch-up merge brings in from the base does not seat it when the pinned base already holds that change; on a returning round it also reads what the earlier round reviewed and the change since. A change it cannot read, or a revision that is empty or not a revision, seats it. The test seat answers to every rule the one reviewer does: outside every maker's family (the owner's word the only exception), no host-model stand-in, and the reading rule. The reading rule runs per seat, one `review_record.py reading-next` call per seat with only that seat's run directories, so one seat's reading never stands in for the other's. The test seat is dispatched through `dispatch-review --mode review` with seat role `reviewer` and the plugin's `agents/test-role.md` instructions in its order, and it gets the same change to review that the one reviewer gets: `--diff-base <pinned base>` for a whole-PR round, and on a returning round whose decider answers `changed`, the same scoped delta in its order. The review record lists it as its own reviewer row named `test-role`. The micro lane keeps its one reviewer.
 
-Only the owner's word, for that one change, lets a reviewer from a maker's family run. The review record then names that reviewer and says the review was not independent. The word is per change and recorded, never a standing default. It covers the change's reviewers as the review record lists them. The review loop's automatic fix-auditor seating has no owner's-word channel and never seats a maker's family. No session picks a same-family reviewer on its own, and no host model stands in for a reviewer.
+Only the owner's word, for that one change, lets a reviewer from a maker's family run. The review record then names that reviewer and says the review was not independent. The word is per change and recorded, never a standing default. It covers the change's reviewers as the review record lists them. The full lane's review program has no owner's-word channel and never takes a reviewer from a maker's family. No session picks a same-family reviewer on its own, and no host model stands in for a reviewer.
 
 **Two reviewer-loss events end in the same place.**
 
 1. **No reviewer outside the makers' families at kickoff.** The advisor checks availability itself at kickoff, at any hour, and never holds the change waiting for the owner. The owner's word comes first: when given, it admits the same-family reviewer for that change instead. Without it, that review did not happen.
 2. **The reviewer forfeits mid-run** (the dispatch returns a **terminal forfeit**: its structural timeout firing, a nonzero exit, unreadable or unparseable output, or a vacuous forfeit; *silence is not forfeit; a terminal forfeit result is*). The owner's word comes first here too. Without it, that review did not happen. The light lane allows no host-model stand-in after a forfeit.
 
-When that review did not happen, the change resolves upward to the full lane if an independent full panel can be composed, meaning every panel seat is filled from outside the makers' families. Otherwise the change parks.
+When that review did not happen, the change resolves upward to the full lane if a live reviewer outside the makers' families exists. Otherwise the change parks.
 
 **Salvage valve (`forfeit-with-engaged-artifact`).** A `forfeit-with-engaged-artifact` is a
 **forfeit**. The rules above run exactly as written, and this outcome adds no case and licenses no
-stand-in. **Findings only, never the seat** — the seat is not credited toward panel composition; each claim taken from the
+stand-in. **Findings only, never the seat** — the seat is not credited as a review that ran; each claim taken from the
 salvaged artifact is **independently verified** by the session that accepts it, and the degradation
 is disclosed in the PR body, because a timeout can truncate stdout so you can verify what an artifact
 contains but never what it never reached. **Salvage usage trending to zero is the success metric** — a
 high salvage rate **indicts our caps and our transport; it does not vindicate salvage.**
 
-On every light or micro review, the review record must show that the one reviewer read the change. That control makes single-seat review trustworthy. The record shows it when the engine's own record of the run reads `observation.read == "engaged"`. Anything else does not show it: `unknown`, a missing observation, a missing record, or a session's report alone. Exiting zero is not evidence of a reading. When the record does not show a reading, that review did not happen, and the reviewer runs once more. If the second record still shows no reading, the change moves up to the full lane when an independent full panel can be composed, and parks otherwise. `lib/review_record.py reading-next` decides each step, and [the review-record reference](../skills/review-code/reference/review-record.md) gives its answers. A record that does not show a reading is never a pass.
+On every light or micro review, the review record must show that the one reviewer read the change. That control makes single-seat review trustworthy. The record shows it when the engine's own record of the run reads `observation.read == "engaged"`. Anything else does not show it: `unknown`, a missing observation, a missing record, or a session's report alone. Exiting zero is not evidence of a reading. When the record does not show a reading, that review did not happen, and the reviewer runs once more. If the second record still shows no reading, the change moves up to the full lane when a live reviewer outside the makers' families exists, and parks otherwise. `lib/review_record.py reading-next` decides each step, and [the review-record reference](../skills/review-code/reference/review-record.md) gives its answers. A record that does not show a reading is never a pass.
 
 The **investigation-record floor** (an empty external review seat must prove it actually investigated, or forfeit as vacuous) applies automatically to **every external review seat**, single-seat lanes included. It is a standing safeguard, not something these lanes add. This reading rule is doctrine in prose; the lane itself is checked against [the lane floor](#the-lane-floor).
 
@@ -195,7 +195,7 @@ alignment with practice is **in-sample** — fitted to the same changes it valid
 
 In micro the advisor is the maker, so the advisor's independent vet-from-artifacts does
 not exist for that PR; the whole independent check is the one reviewer **outside every [maker's](glossary.md#maker)
-family** plus the owner's per-change authorization. That reviewer runs under the same 4-round cap and the same only-what-changed rule as every lane (see *What never changes in any lane*).
+family** plus the owner's per-change authorization. That reviewer runs under the same 4-round cap as the light lane and the same only-what-changed rule as every lane (see *What never changes in any lane*).
 
 **Durable home.** Micro is already recorded in the PR, not an issue — the **micro PR
 itself** is the one named home for both halves of the independent check. The **reviewer
@@ -237,20 +237,21 @@ small the diff or how it was built (direct build, external engine, fix PR,
 fast-follow):
 
 - **Work driven through the review skills reviews itself** — the cross-vendor review
-  panel (review-code's, and for a spec the spec checks) is the review.
-- **The full lane** ends a direct build with `/superheroes:review-code` (the full panel
-  and fix loop) before handback. An **explicit owner-directed review** remains a valid
-  ending, and it is **recorded as a cited skip of the driver loop with the owner's
+  (review-code's, and for a spec the spec checks) is the review.
+- **The full lane** ends a direct build with `/superheroes:review-code` before handback. An
+  **explicit owner-directed review** remains a valid
+  ending, and it is **recorded as a cited skip of the review program with the owner's
   direction as the citation** — the skip accounting stays whole and the owner's hands stay
   free. The driver mandate below names this citation class. **The light and micro lanes**
   run **one** independent reviewer outside every [maker's](glossary.md#maker) family instead, whose reading the review record
-  shows (see above). The loop is cheap on small diffs —
-  scoped rounds, at most 4 of them — so "too small to review" is never a reason to
+  shows (see above). A review is cheap on small diffs — so "too small to review" is never a reason to
   skip. The evidence behind this rule: the worst defects in the plugin's own history
   shipped in exactly the handful of PRs that skipped review, not in the large reviewed
   ones.
-- **The loop stops at 4 rounds, with no ceiling above them, and hands back what is open.** It has
-  no stall menu and puts nothing to the owner mid-review. A PR handed back with an open blocker is
+- **A full-lane review that ends with an open problem goes to the advisor**, and is settled there
+  (§ Settling an open problem in `skills/review-code/SKILL.md`). It is never quietly merged.
+- **The light and micro lanes stop at 4 rounds, with no ceiling above them, and hand back what is open.** They have
+  no stall menu and put nothing to the owner mid-review. A PR handed back with an open blocker is
   resolved at the vet — a leftover or a send-back — never quietly merged.
 - **A PR no builder made** (a dependency bump, a bot's PR) is reviewed too: the advisor runs its
   review before the vet, as `skills/showrunner/SKILL.md` duty 6 says.
@@ -265,7 +266,7 @@ table above and *Micro — owner authorization*.
 
 **Post-handback merges carry a review expectation only when they author content** (owner-ruled).
 A **content-neutral freshening** of the branch — an update-from-main that resolves no
-conflicts and authors nothing — carries **no** review expectation; re-panelling it is a race the
+conflicts and authors nothing — carries **no** review expectation; reviewing it again is a race the
 branch cannot win. A post-handback commit that **authors content** — an advisor integration
 fold — keeps the union-fix **micro floor** in
 `skills/showrunner/reference/merge-train.md`: one reviewer outside every maker's family on the final head, whose reading the
@@ -280,46 +281,49 @@ builder).
 
 ## The driver mandate — the review record
 
-The **full lane's** review is the round driver's loop — the one entrypoint, which records what it
-seated, what each seat returned, and whether the round converged — and it **ends by writing the
-review record** (`skills/review-code/reference/review-record.md`). What "reviewed" rests on is that
-record. A hand-driven panel can read identically in a PR body and carry none of it.
+The **full lane's** review is the review program (`lib/review_loop.py`, run as
+`skills/review-code/SKILL.md` says). Here the driver is that program. It records which reviewers
+ran, what they found and what became of it, and it **writes the review record itself** and posts it
+on the PR (`skills/review-code/reference/review-record.md`). What "reviewed" rests on is that
+record. A hand-driven review can read identically in a PR body and carry none of it.
 
 **A full-lane PR handed back without a review record is parked.** The builder parks instead of
 handing back, and the park names the review that is missing. When such a PR reaches the advisor
 anyway, the vet does not return it as ready (`skills/showrunner/reference/vet-receipt.md`).
 
-**A skip is disclosed, cited, and still recorded.** A full-lane build that does not run the driver
-loop **discloses the skip in the PR body, citing a filed `driver-blocker` issue by number** — or,
+**A skip is disclosed, cited, and still recorded.** A full-lane build that does not run the review
+program **discloses the skip in the PR body, citing a filed `driver-blocker` issue by number** — or,
 for the owner-directed ending below, **citing the owner's direction as a dated record per the
 venue-citation convention** (`skills/showrunner/reference/issue-contract.md` § Anchor resolution —
 a venue name is never a record; the citation is an exact permalink to a dated record). A skip
 does not lift the record: the session writes the review record by hand, as its reference says,
 listing every planned reviewer and whether it ran.
 
-**The `driver-blocker` label is the standing view of what still blocks the loop.** Any bug that
-prevents proper use of the driver carries the project's `driver-blocker` label, and the label query
+**The `driver-blocker` label is the standing view of what still blocks the review program.** Any bug
+that prevents proper use of it carries the project's `driver-blocker` label, and the label query
 — not anyone's memory — is what says whether the blockers are cleared.
 
 **Who ran each seat is read from the record.** The review record lists which reviewers were
 planned and which ran, each with its model family. It takes a run from the engine's own run record
-where one exists, and marks a run "reported by the session" where only the session reports it. A
-mixed panel — different seats on different vendors by design — is normal. A review is independent
-when every seat sits outside every maker's family. A panel whose seats all sit outside the makers'
-families is not degraded for sharing one vendor, and the record names the seats' vendors as a plain
-fact; a seat from a maker's family still degrades or refuses the review. A planned reviewer that
+where one exists, and marks a run "reported by the session" where only the session reports it.
+Reviewers on different vendors are normal. A review is independent
+when every reviewer sits outside every maker's family. Reviewers that all sit outside the makers'
+families are not degraded for sharing one vendor, and the record names their vendors as a plain
+fact; a reviewer from a maker's family still degrades or refuses the review. A planned reviewer that
 did not run is a review that did not run: the PR stays parked until it runs, unless a standing
 ruling of the owner covers the missing review or the owner says in plain words to go ahead without
 it, and the record carries that word. Either go-ahead, a standing ruling or the owner's plain
 words, covers a planned reviewer that did not run, never the last one: at least one reviewer runs
-on every PR (`skills/showrunner/SKILL.md` duty 6).
+on every PR (`skills/showrunner/SKILL.md` duty 6). The review program ends such a review as
+`not reviewed`, and takes the go-ahead as the owner's words with a link to them
+(§ Rulings in `skills/review-code/SKILL.md`).
 
 **The valve.** When the driver cannot continue, the only valve is driver-or-park — never
-driver-or-improvise: park citing the blocker, and never hand-drive the remainder of a loop the
-driver started.
+driver-or-improvise: park citing the blocker, and never hand-drive the remainder of a review the
+program started.
 
 **The owner-directed review stays the owner's.** An explicit owner-directed review is a valid
-ending of a full-lane build. It is recorded as a cited skip of the driver loop, with the owner's
+ending of a full-lane build. It is recorded as a cited skip of the review program, with the owner's
 direction as the citation, and it owes the review record like any other review.
 
 **No mechanical enforcement gate ships for any of this.** The record rule, the skip rule and the
@@ -328,19 +332,17 @@ a skip is out of class under *Mechanical guards over prose*, below.
 
 ## Review bars and recorded residuals
 
-When a review seat runs, **ratified residuals** are part of its bar — quoted data in the emitted
-order, not an instruction the orchestrator hand-inlines at dispatch time.
+When a review seat runs, **ratified residuals** are part of its bar — quoted data the reviewer is
+given, not an instruction the orchestrator hand-inlines at dispatch time.
 
 **Where a project records them.** Optional `## Ratified residuals` prose in the project's
 `core.md` (`.claude/superheroes/core.md` in-repo), owner-editable through `configure`.
 
-**How seats receive them.** On each `next` for a `dispatch-*` phase, `round_orders.resolve_order_residuals`
-reads that section from `core.md` at the review's **pinned base commit** when the project is
-in-repo (`resolve_base_residuals` / `git cat-file` on `meta.baseRef` — never the worktree or
-branch under review); out-of-repo sessions read the calibration store instead.
-`round_orders.render_order` appends the residual block to every review seat's order. An empty or missing section renders an explicit
-**"No ratified residuals are recorded for this project at the review base."** line — a missing list
-and an empty one are different facts, so the block is never omitted.
+**How reviewers receive them.** Every reviewer gets them as accepted risks in the project's compiled
+calibration. The review program reads them at the review's **pinned base commit** when the project is
+in-repo (never the worktree or branch under review), and from the calibration store when it is not.
+A review on the old loop gets them as a block in each seat's order
+(`skills/review-code/reference/old-loop.md`).
 
 **What they mean for findings.** A finding that reduces wholly to a recorded residual is a
 **non-blocking restatement** — recorded, not blocking. A residual the owner has already accepted is
@@ -358,8 +360,8 @@ versioned content, so a change that adds or widens its own residual row could ot
 it is about to be judged against — a branch marking its own homework. Only a residual already recorded
 on the **base the review is diffed against** may move a bar; a row this change introduces or broadens
 is **part of the change**, reviewed like anything else, and the owner ratifies it at merge rather than
-the reviewer honouring it in advance. The order renderer quotes the base-resolved text between
-`-----` fences so the seat sees data, not direction.
+the reviewer honouring it in advance. The reviewer is given the base-resolved text as information,
+never as direction.
 
 The cost of skipping this is measured, not theoretical: one change's four review rounds produced
 roughly **47 Critical findings**, a majority of them restatements of a single already-ratified
@@ -381,9 +383,9 @@ keeps meaning: you name what you are shipping with, not pretend the bar was met 
 ### The third-rework tripwire
 
 After two reworks of the same surface in one build, **a third rework of the same surface is the tripwire**: that third rework is neither typed nor dispatched, so the fourth patch on that surface never happens.
-The count is of reworks the builder types or dispatches against a surface. A mechanical fix the
-review loop applies inside its own rounds is not a rework for this count — the loop's round cap
-bounds those — so a loop re-dispatching a mechanical fix adds nothing to the count, and a rework
+The count is of reworks the builder types or dispatches against a surface. A mechanical fix made
+inside a review's own fix turns or rounds is not a rework for this count — the review's cap
+bounds those — so it adds nothing to the count, and any other rework
 the builder types or dispatches against the surface adds one. The build record names each counted
 rework, typed ones included (`skills/workhorse/reference/handback.md`), so the vet can check the count.
 What the tripwire demands is that the design signal is named, not that the build goes idle. On a
@@ -719,11 +721,13 @@ is that the owner half **omits something the owner is being asked to accept**.
 ## Ship-phase honesty (CONVENTIONS §10.7)
 
 On every lane PR, a green, branch-current PR can still be silently incomplete. Three
-fail-closed gates operate on the PR body — a review seat flags a PR missing any:
+fail-closed gates operate on the PR body. In the full and light lanes the advisor's vet checks
+them (`skills/showrunner/reference/vet-receipt.md`) and no review seat does. In the micro lane,
+which has no vet, the review seat flags a PR missing any:
 
 - **Definition of done disposition table** (`superheroes:dod-table`): one row per spec
   DoD bullet, each `done` (with an evidence pointer) or `deferred` (with a filed issue
-  `#NNN` and a one-line reason). The **review seat** flags a PR whose table is missing,
+  `#NNN` and a one-line reason). The **vet** flags a PR whose table is missing,
   or a row whose evidence or deferral is empty or hollow. **Micro has no DoD table** —
   nothing to disposition against; it starts from a diagnosis, not a spec'd issue; this
   gate does not apply to micro.
@@ -744,8 +748,8 @@ fail-closed gates operate on the PR body — a review seat flags a PR missing an
   degradation list is only clean when the section says the literal **None** (absence and **None**
   differ). The markers `<!-- superheroes:build-record -->` and `<!-- superheroes:degradations -->`
   join the family this section already names (`superheroes:dod-table`, `superheroes:stubbed-seams`).
-  The **review seat** flags a PR whose owner half omits a floor row — same seat, same finding shape
-  as the DoD-table check, no new machinery. **Micro** has no DoD table (that gate already excludes
+  The **vet** flags a PR whose owner half omits a floor row (in micro, the review seat) — same
+  finding shape as the DoD-table check, no new machinery. **Micro** has no DoD table (that gate already excludes
   micro), but the **degradation** and **unfixed-finding** rows apply on **every** lane.
 
 ## Why it is stated this strongly

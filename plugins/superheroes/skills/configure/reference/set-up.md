@@ -99,13 +99,6 @@ refuses to start.
 
 <!-- /decision-point: id=configure-setup-verify-command -->
 
-Set-up does not write `breakItInterpreter`. When a verify command is set and names no Python
-launcher (for example `pytest -q`, `make test` or `tox`), state in the set-up output that break-it
-Python tests will not run until that key is set. Name `scripts/pinned-python` when that file is present. Point to
-view-and-tune's "Name the Python launcher for break-it tests"
-(`skills/configure/reference/view-and-tune.md` § 2). Set-up detects and discloses this only; it
-never prompts for the value.
-
 ## 3.5 — Who it's for, and Risk and trust — one sitting
 
 This step is asked, not detected. The advisor leads this sitting with the owner, in product terms:
@@ -391,7 +384,7 @@ Follow-up: `/superheroes:configure`.
 2. **Per-role preference.** Record the provisional defaults (or owner picks from this turn)
    into `core.md`'s machine block
    `enginePreferences: {reviewer, implementation, briefCheck, pilot}` via `core_md` (schemaVersion 2).
-   Optionally, `enginePreferences.seatPins` holds a per-review-panel-seat pin map (vendor required; model and effort optional per seat).
+   Optionally, `enginePreferences.seatPins` pins the light lane's two review seats (`code-reviewer`, `test-role`; vendor required, model and effort optional).
    An absent block reads as `claude` for every role **except `briefCheck`, which falls open to
    `codex`** (the cross-vendor default — a brief-check on the host model is a disclosed degradation).
    When Codex is selected and no concrete model pin exists, explain the effective codex defaults.

@@ -29,8 +29,8 @@ declaration when present and the declared **Vet checks** block with any malforme
 calibration flagged), the **Sandbox access** block (`all off (offline)` when nothing is set, with any
 malformed or unreadable value flagged), the **Size count exclusions** block (the declared path globs,
 `(none — …)` when nothing is declared, with any malformed or unreadable value flagged), the
-**Break-it interpreter** block (the saved launcher, or `not set` with the `scripts/pinned-python`
-suggestion when that file is present, or a malformed value flagged), the
+**Break-it interpreter** block (shown only when the project holds a value or it could not be read,
+with a malformed value flagged), the
 **Dispatch calibration** (the
 effective engine + model for every v2 dispatch role) and its Codex model-pin detail, each hero's
 layer, the pinned patterns, and the **Model tiers** block — "here is everything superheroes knows
@@ -383,7 +383,7 @@ action that owns it, leaving the rest of the calibration untouched:
   printf '%s\n' 'codex' | python3 -B "$ROOT_DIR/lib/core_md.py" write-spec-reviewer --cwd .
   ```
 
-  The seat names an engine only, never a model, and is separate from the review-panel seats. What
+  The seat names an engine only, never a model, and is separate from the code review's seats. What
   the spec checks do while it is unset is the `## Spec reviewer seat` block of the rendered view
   (`lib/configure_view.py` owns that wording) — point the owner at that block rather than
   restating it. Read the result, don't assume success: `write-spec-reviewer` returns `{action,
@@ -628,56 +628,28 @@ action that owns it, leaving the rest of the calibration untouched:
   comes back `globs` null with reason `size-exclude-unreadable` and a `detail`, and a malformed
   saved value comes back `size-exclude-malformed`.
 
-- **Name the Python launcher for break-it tests** → write **only** the `breakItInterpreter` key in
-  `core.md`'s JSON block, leaving every other key untouched. The value is a string: a launcher
-  command prefix, split into words like a shell would split them but never run through a shell,
-  such as `scripts/pinned-python` or `uv run python`. It must split into at least one word, and the
-  first word must not start with `-`. A project sets it when its verify command names no Python
-  launcher, such as `pytest -q`, `uv run pytest`, `make test`, `tox` or `poetry run pytest`.
-  Without the key, review-code reads the launcher from the verify command's text, finds none, and
-  its Python break-it tests do not run; a review whose fixer fixes a break-it finding then parks
-  with certification withheld. With the key, a break-it test whose program is `python` or `python3`
-  runs as `<launcher> <args>`, and one whose program is `pytest` or `py.test` runs as
-  `<launcher> -m pytest <args>`. Any other program runs as written, and the verify command is not
-  consulted. The launcher must pass a readiness probe (it runs a one-line Python program), or the
-  test is recorded not-run (`interpreter-unavailable`), never a failed test. A saved value that is
-  not valid records Python and pytest break-it tests not-run (`interpreter-key-invalid`); it never
-  falls back to the verify command. Show the current value from the view's **Break-it interpreter**
-  block first. Stdin carries the launcher text, with surrounding whitespace stripped; empty stdin is
-  refused (use `--clear` to remove the key):
-
-  ```bash
-  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
-  printf '%s\n' 'scripts/pinned-python' | \
-    python3 -B "$ROOT_DIR/lib/core_md.py" write-break-it-interpreter --cwd .
-  ```
-
-  To clear:
-
-  ```bash
-  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
-  python3 -B "$ROOT_DIR/lib/core_md.py" write-break-it-interpreter --cwd . --clear
-  ```
-
-  To read the saved value:
+- **A leftover break-it interpreter** (`breakItInterpreter` in `core.md`). A full-lane review does
+  not read it. A review on the old loop does, and so does the cloud setup text's dependency fill
+  (`set-up.md` § 6), which runs it in place of the verify command's Python launcher. Don't set one
+  for a review. Read it, and remove it when neither of those needs it:
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
   python3 -B "$ROOT_DIR/lib/core_md.py" break-it-interpreter --cwd .
   ```
 
+  ```bash
+  ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
+  python3 -B "$ROOT_DIR/lib/core_md.py" write-break-it-interpreter --cwd . --clear
+  ```
+
   **Read the result, don't assume success.** `write-break-it-interpreter` returns `{action,
-  reason?}`. Only `written` or `noop` means the launcher was saved — surface any other `action`
-  (`deferred`, `behind`, or a refusal) to the owner with its `reason`. Refusal reasons are
-  `break-it-interpreter-input-empty` (use `--clear` to remove the key),
-  `break-it-interpreter-malformed`, `core-md-absent`, `core-md-unparseable`, and
-  `break-it-interpreter-round-trip-refused`. The command exits 0 either way, so check `action`, not
-  exit status. A review already running keeps the value it started with, because the driver takes it
-  when the session is minted; an edit applies to the next review. The read verb never raises. It
-  returns `{declared, value, argv, reason, detail, behind, suggestion}`: `reason` is null,
-  `core-md-absent`, `break-it-interpreter-malformed` (a saved value that is not valid), or
-  `break-it-interpreter-unreadable` (with a `detail`), and `suggestion` is `scripts/pinned-python`
-  when that file exists and is executable at the repo root, else null.
+  reason?}`. Only `written` or `noop` means the key is gone — surface any other `action`
+  (`deferred`, `behind`, or a refusal such as `core-md-absent`, `core-md-unparseable` or
+  `break-it-interpreter-round-trip-refused`) to the owner with its `reason`. The command exits 0
+  either way, so check `action`, not exit status. A review on the old loop that is under way keeps
+  the value it started with. The read verb never raises: its `reason` is null, `core-md-absent`,
+  `break-it-interpreter-malformed` or `break-it-interpreter-unreadable` (with a `detail`).
 
 - **Pin a concrete Codex model for one role** → keep the provider-neutral `## Model tiers` block
   unchanged and write the pin under `core.md`'s `enginePreferences.codexModels`. Valid role keys are
@@ -712,8 +684,8 @@ action that owns it, leaving the rest of the calibration untouched:
   ```
 
   A Codex pin applies only while that role's engine is `codex`; switching the role to Claude or
-  Cursor ignores it. For `reviewer` and `reviewer-deep`, the pin now reaches the review panel's
-  codex seat — it no longer only changes the calibration readout; when the pinned cell is not live
+  Cursor ignores it. For `reviewer` and `reviewer-deep`, the pin also reaches a code review's
+  codex reviewers; when the pinned cell is not live
   the seat falls back to the default cell with a `role-pin-not-live` degradation, and a pin the
   tier's allowlist does not admit falls back with `role-pin-not-honorable` carrying the refusal's
   reason. Per-run preflight model
@@ -725,9 +697,9 @@ action that owns it, leaving the rest of the calibration untouched:
   `brief-check`, and `pilot` (role **kinds**, not dispatch role names — `build`, never
   `implementation`). This map governs **configure display** and non-pin Codex effort resolution only
   — it does **not** set the effort a **pinned** model runs at (that comes from the model's own
-  registry rung). Dispatch effort for unpinned roles comes from the registry or a per-seat pin
-  (`enginePreferences.seatPins`), resolved through `dispatch_guard` / `seat_map`; use the per-role
-  engine and model-tier tune actions above for those knobs.
+  registry rung). Dispatch effort for unpinned roles comes from the registry, or on a light-lane or
+  old-loop seat from its pin (`enginePreferences.seatPins`), resolved through `dispatch_guard` /
+  `seat_map`; use the per-role engine and model-tier tune actions above for those knobs.
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
@@ -775,30 +747,34 @@ action that owns it, leaving the rest of the calibration untouched:
   model strings warn but do not fail, so newly available model names can be deliberately configured
   before the plugin ships a new allowlist.
 
-- **Pin a review-panel seat to a vendor/model** → write the pin under `core.md`'s
-  `enginePreferences.seatPins`. Valid seat keys are `architecture-reviewer`, `code-reviewer`,
-  `security-reviewer`, `test-role`, and `premortem-reviewer` (a pin written under
-  the old `test-reviewer` key is read as the test role's pin); each pin is
+- **Pin a light-lane reviewer to a vendor/model** → write the pin under `core.md`'s
+  `enginePreferences.seatPins`, for the light lane's two seats only: `code-reviewer` and
+  `test-role` (a pin written under the old `test-reviewer` key is read as the test role's pin). A
+  full-lane review reads no pin; its models are items 24 and 25. Each pin is
   `{vendor, model?, effort?}` — a present `model` or `effort` must be a non-empty string or the whole
   pin is rejected into `invalidSeatPins` (an absent optional field is fine; a vendor-only pin uses the
-  seat's default model). It feeds the review-code panel's `seat_map compose --pins`; a pin the
+  seat's default model). A pin the
   account/registry **cannot honor** (unknown seat, offline vendor, disallowed model, or a
   strong-seat independence break) **stays loud** — the shipped seat-map machinery
   emits a `pin` / `pin-not-honorable` / `pin-breaks-constraint` degradation into the
-  review receipt and the seat falls back to rotation. A saved pin under a seat key no roster
-  has (such as `grounding-seat`) is named in `configure view` under
-  *Seat pins for seats no roster has*, in the review-crew doctor's note, and as a `pin for unknown
-  seat` degradation on the seat map; the panel never seats it, and nothing removes it for you, so
-  remove it. The loader does structural validation only; a
+  review receipt and the seat falls back to rotation. The loader does structural validation only; a
   structurally-broken entry is surfaced as `invalidSeatPins` in `configure view`. Show the current
   engine preferences and effective seat map context first, merge only the requested seat into the
   existing `seatPins` object, and preserve every sibling key.
 
   ```bash
   ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
-  printf '%s\n' '{"security-reviewer": {"vendor": "claude"}}' | \
+  printf '%s\n' '{"code-reviewer": {"vendor": "claude"}}' | \
     python3 -B "$ROOT_DIR/lib/core_md.py" write-engine-pins --key seatPins --cwd .
   ```
+
+  **A leftover pin.** A pin on any other seat (`architecture-reviewer`, `security-reviewer`,
+  `premortem-reviewer`) is read only by a review on the old loop; don't set one. The view names each
+  stored pin as a `⚠ leftover review setting` with the command that removes it, and says to keep a
+  light-lane seat's pin if the project uses the light lane. A saved pin under a seat key no roster
+  has (such as `grounding-seat`) is named under *Seat pins for seats no roster has*, in the
+  review-crew doctor's note, and as a `pin for unknown seat` degradation on the seat map; nothing
+  removes it for you, so remove it.
 
   Clearing is per-entry: pass `null` for each seat you want removed; when the last entry is
   removed the whole `seatPins` key is dropped from the block. An empty object (`{}`) clears
@@ -823,7 +799,7 @@ action that owns it, leaving the rest of the calibration untouched:
   {
     "enginePreferences": {
       "seatPins": {
-        "security-reviewer": {"vendor": "claude"},
+        "test-role": {"vendor": "claude"},
         "code-reviewer": {"vendor": "codex", "model": "gpt-5.6-sol"}
       }
     }
