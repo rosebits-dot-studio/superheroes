@@ -51,12 +51,12 @@ Each command's last line is JSON. Do what its `action` says, until `done`:
 | --- | --- |
 | `again` | Call `next`. |
 | `fix` | Fix the problems in `prompt` (§ Fixing), then call `next`. |
-| `run-tests` | Run the `command` it gives, which is the `tests` verb, as printed; then call `next`. A long run may go in the harness's background, and you wait for it inside the turn. |
+| `run-tests` | Run the `command` it gives, which is the `tests` verb, as printed, and do what its own answer says: call `next` only on `again`; `moved` and `refused` have their rows below. A long run may go in the harness's background, and you wait for it inside the turn. |
 | `push` | Push the branch (from a branch with another name: `git push origin HEAD:<the pull request's branch>`), then call `next`. CI runs the tests. |
 | `done` | Read `ending`, `why`, `tests`, `testsPassed` and `recordUrl` (§ How a review ends). |
 | `moved` | HEAD is not the commit under review. Go back to it and call `next`, or `start` in a new folder. |
 | `record-refused` | Fix what `reason` and `detail` name (`${CLAUDE_PLUGIN_ROOT}/skills/review-code/reference/review-record.md` § When it refuses), then call `next`. |
-| `refused` | Read `reason` and `detail`, fix what they name and call `next` (`not-this-branch`: check out the pull request's branch; `no-pull-request`: open a draft). On `state-damaged`, or when your arguments were wrong, `start` in a new folder. |
+| `refused` | Read `reason` and `detail`, fix what they name and call `next` (`not-this-branch`: check out the pull request's branch; `no-pull-request`: open a draft). On `state-damaged` or `tests-command-changed`, or when your arguments were wrong, `start` in a new folder. |
 
 To stop a review for good, run the same line with `abandon` for `next`, without `--max-wait`, adding `--why` and your reason: the findings so far are posted as `not reviewed`.
 

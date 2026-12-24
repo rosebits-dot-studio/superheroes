@@ -99,8 +99,11 @@ shape is wrong and the thinking wins.
    probe that found nothing is still a probe — record it, including the ones whose premise turned out
    to be yours rather than the code's.
    **The PR's self-claims are checked against the diff, unconditionally.** On every full or light
-   vet, read the PR body's claims against the diff and the artifacts by hand — the DoD table's `done`
-   rows, the degradations it states, and every receipt or test run it claims. This read of the
+   vet, read the PR body's claims against the diff and the artifacts by hand. Start from the
+   Definition of Done in the issue, or in the spec it names, and match each bullet to a row of the
+   body's `superheroes:dod-table` table: `done` with evidence that shows it, or `deferred` with a filed
+   issue and a reason. A missing table, or a bullet with no row, is a vet finding. Then read the
+   degradations it states, and every receipt or test run it claims. This read of the
    description is the only one in any lane. The receipt says what was read and names any claim the
    artifacts do not support.
 3. **Calls accepted, with reasons.** Every builder judgment call you are letting stand, each with
@@ -109,7 +112,8 @@ shape is wrong and the thinking wins.
    `## What we're accepting` (the omission floor, CONVENTIONS `§10.7`), which the vet makes. Match
    the section against three lists, by severity and never by disposition label: each deferred
    Definition-of-Done row; each Critical, Important or security finding that was not fixed; and each
-   costly disclosed degradation (an unlabelled one reads costly). A missing line is a vet finding.
+   costly disclosed degradation (an unlabelled one reads costly). A Definition-of-Done bullet with no row
+   counts as deferred. A missing line is a vet finding.
    The receipt says what was matched. Then the **principle check**, asked **unconditionally**: is
    there a consequence of merging that this PR's owner half never states? When the answer is not
    `None`, that consequence goes into the **owner half** too, not only here. There is **no
@@ -500,7 +504,8 @@ A sample for a fixture PR with two hits:
 ## The claims check
 
 The vet checks what the PR description claims against the change and its runs. Read the PR body for
-three kinds of claim: each claim that tests ran or passed, each row of its definition-of-done table,
+three kinds of claim: each claim that tests ran or passed, each row of its definition-of-done table
+(and each bullet of the issue's or spec's Definition of Done that has none),
 and each claim that the verify command passed. List every one in the receipt under
 `**Claims checked.**`, one line each:
 
