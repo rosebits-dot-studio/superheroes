@@ -238,15 +238,26 @@ def _driver_calls(path, relative):
     if relative == "lib/round_driver.py":
         names.update((name, name) for name in _MAKERS)
 
+    def maker(called):
+        """The state maker this expression names, or None."""
+        if isinstance(called, ast.Name):
+            return names.get(called.id) if names.get(called.id) in _MAKERS else None
+        held = isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) and called.value.id in modules
+        return called.attr if held and called.attr in _MAKERS else None
+
+    # A name a state maker is assigned to is that maker; again until a pass finds no further name.
+    known = -1
+    while known != len(names):
+        known = len(names)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and maker(node.value):
+                names.update((t.id, maker(node.value)) for t in node.targets if isinstance(t, ast.Name))
+
     def walk(node, function):
         for child in ast.iter_child_nodes(node):
             inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else function
-            if isinstance(child, ast.Call):
-                called = child.func
-                if (isinstance(called, ast.Name) and names.get(called.id) in _MAKERS) or (
-                        isinstance(called, ast.Attribute) and called.attr in _MAKERS
-                        and isinstance(called.value, ast.Name) and called.value.id in modules):
-                    yield inner
+            if isinstance(child, ast.Call) and maker(child.func):
+                yield inner
             yield from walk(child, inner)
 
     return walk(tree, "<module>")

@@ -116,11 +116,15 @@ def test_the_calibration_carries_the_leftovers(tmp_path):
 
 
 def test_the_programs_output_names_them_and_the_review_runs(tmp_path):
-    # axis: `leftoverSettings` is in what the program prints, and nothing is stopped
+    # axis: `leftoverSettings`, removal commands and all, is in what the program prints at the start and when it goes on,
+    # and nothing is stopped
     world = World(tmp_path, base={CORE: with_settings(core(config=dict(CALM)), pins={"security-reviewer": {}})})
     out = world.start()
     assert out["action"] != "refused"
     assert names(out["leftoverSettings"]) == [("seatPins", "security-reviewer"), ("breakItInterpreter", None)]
+    assert out["leftoverSettings"] == leftover.found(world.root)
+    assert all("core_md.py" in item["remove"] for item in out["leftoverSettings"])
+    assert world.call("next")["leftoverSettings"] == out["leftoverSettings"]
     state = rls.load(world.session)
     del state["cal"]["leftover"]
     rls.save(world.session, state)
