@@ -9,8 +9,8 @@ import re
 
 from loop_plan_common import BLOCKING
 from review_findings_schema import OUTCOMES
-from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OPEN_PROBLEMS, OUT_OF_SCOPE,
-                                RULING_KINDS, WAITING)
+from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, LEAVE_FOR_OWNER, OPEN_PROBLEMS,
+                                OUT_OF_SCOPE, RULING_KINDS, WAITING)
 
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
 _FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(\d+)(?:-\d+)?")
@@ -148,6 +148,10 @@ def sort_problems(problems, rulings=()):
         if kind == OUT_OF_SCOPE:
             row["ruling"] = dict(ruling)
             bucket = "ruled"
+        elif kind == LEAVE_FOR_OWNER:
+            # axis: a problem the advisor leaves for the owner is held, in the advisor's words, and never fixed
+            row.update(ruling=dict(ruling), why="%s (%s)" % (ruling["note"], ruling["link"]))
+            bucket = "held"
         elif "inherited" in row:
             bucket = "inherited"
         elif row.get("choice") and kind != GUIDANCE:

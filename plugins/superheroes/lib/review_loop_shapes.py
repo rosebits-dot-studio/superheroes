@@ -13,7 +13,7 @@ WAITING = "waiting for the owner"
 ENDED_NOT_REVIEWED = "not reviewed"
 ENDINGS = (ENDED_REVIEWED, OPEN_PROBLEMS, WAITING, ENDED_NOT_REVIEWED)
 SECURITY_WORDS = ("yes", "test or comment only", "no")
-RULING_KINDS = OUT_OF_SCOPE, GUIDANCE = ("out-of-scope", "guidance")
+RULING_KINDS = OUT_OF_SCOPE, GUIDANCE, LEAVE_FOR_OWNER = ("out-of-scope", "guidance", "leave-for-owner")
 
 KINDS = ("look", "findings-check", "fixes-check", "search")
 

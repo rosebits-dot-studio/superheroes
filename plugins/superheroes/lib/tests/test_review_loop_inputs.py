@@ -94,9 +94,13 @@ class Project:
             if self.raw is not None:
                 return 0, self.raw, ""
             if argv[1:3] == ["pr", "list"]:
-                return 0, json.dumps(self.listed), ""
+                # axis: a lookup that asks for no branch, or another one; as `gh`, `--head` keeps only that branch's
+                head = argv[argv.index("--head") + 1] if "--head" in argv else self.pr["headRefName"]
+                return 0, json.dumps(self.listed if head == self.pr["headRefName"] else []), ""
             if argv[1:3] == ["pr", "view"]:
-                return 0, json.dumps(self.pr), ""
+                # axis: a field the program reads but does not ask for; as `gh`, only the asked fields come back
+                asked = argv[argv.index("--json") + 1].split(",")
+                return 0, json.dumps({k: v for k, v in self.pr.items() if k in asked}), ""
             issue = self.issues.get(int(argv[3]))
             return (0, json.dumps(issue), "") if issue else (1, "", "not found")
         if argv[1] == "fetch":
@@ -105,8 +109,8 @@ class Project:
             argv = [self.bare if a == "origin" else a for a in argv]
         return inputs.run(argv, cwd)
 
-    def start(self):
-        return inputs.start(self.root, self.session, run=self.run)
+    def start(self, pr=None):
+        return inputs.start(self.root, self.session, pr=pr, run=self.run)
 
     def calibration(self):
         return inputs.calibration(self.start(), self.session, run=self.run)
@@ -169,7 +173,9 @@ def test_guard_refuses_another_branch(tmp_path):
     # axis: a branch that is neither named nor tracking the pull request's head is refused
     project = Project(tmp_path)
     project.pr["headRefName"] = "someone-else"
-    assert project.refusal().reason == "not-this-branch"
+    # axis: without a number, only a pull request from this branch is found
+    assert project.refusal().reason == "no-pull-request"
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
 
 
 def test_guard_refuses_an_adopted_branch_with_an_old_head(tmp_path):
@@ -178,10 +184,10 @@ def test_guard_refuses_an_adopted_branch_with_an_old_head(tmp_path):
     git(project.root, "branch", "--quiet", "-m", "adopted")
     git(project.root, "config", "branch.adopted.remote", "origin")
     git(project.root, "config", "branch.adopted.merge", "refs/heads/feature")
-    ctx = project.start()
+    ctx = project.start(pr=7)
     assert (ctx["branch"], ctx["prBranch"]) == ("adopted", "feature")
     project.pr["headRefOid"] = "1" * 40
-    assert project.refusal().reason == "not-this-branch"
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
 
 
 def test_base_is_the_remote_commit_not_a_stale_local_branch(tmp_path):

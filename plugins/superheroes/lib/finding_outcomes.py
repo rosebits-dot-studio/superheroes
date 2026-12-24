@@ -38,6 +38,9 @@ LINKED_KINDS = (OWNER_RULING, SCOPE_RULING, ADVISOR_BOUND)
 DECISION_KINDS = ("canon", "residual", "sheet-answer", OWNER_RULING, SCOPE_RULING, ADVISOR_BOUND)
 # By value, not imported from vet_slot: a test asserts the two are equal.
 VET_RECEIPT_MARKER = "<!-- superheroes:vet-receipt -->"
+# A vet receipt's line that says what to do with a finding left at the cap, matched against one whole line, stripped.
+CAP_CHOICE_MARKER = re.compile(r"<!-- superheroes:cap-choice choice=(?P<choice>\S+) vet=(?P<vet>\S+) "
+                               r"record=(?P<record>\S+) key=(?P<key>.+?) -->")
 # Each is matched against one whole line, stripped; the scope key runs to the closing " -->" like the cap-choice marker's.
 _SCOPE_MARKER = re.compile(r"<!-- superheroes:scope-ruling key=(.+) -->")
 _BOUND_MARKER = re.compile(r"<!-- superheroes:advisor-bound rounds=([1-9][0-9]*) -->")
