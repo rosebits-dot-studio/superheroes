@@ -10,6 +10,8 @@ import subprocess
 
 import calibration_pin
 import core_md
+import gh_pages
+import review_loop_inputs as inputs
 
 _PR_QUERY = (
     "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){"
@@ -266,7 +268,36 @@ def _counts(run, ctx, cal, head, pr):
 
 
 def _read_pull_request(ctx):
-    """The pull request's five values from one GraphQL read, or None when `gh` answers an error."""
+    """The pull request's five values, or None when `gh` answers an error."""
+    return inputs.by_session(_read_graphql, _read_rest)(ctx)
+
+
+def _read_rest(ctx):
+    """The five values over REST, or None when the pull request or any page of its events cannot be read."""
+    import round_driver
+    ci = round_driver._VerifyCi()
+
+    def fetch(endpoint):
+        done = ci._run(["gh", "api", endpoint], ctx["repoRoot"])
+        return done.stdout if done.returncode == 0 else None
+
+    number = int(ctx["pr"])
+    answer = fetch("repos/%s/pulls/%d" % (ctx["repo"], number))
+    events = gh_pages.read(fetch, "repos/%s/issues/%d/events" % (ctx["repo"], number))
+    # axis: a base change on a page that was not read would let an earlier base's run count, so no part answers
+    if answer is None or events is None:
+        return None
+    pull = json.loads(answer)
+    state = inputs.rest_state(pull)
+    if state is None:
+        return None
+    changes = [event["created_at"] for event in events if event.get("event") == "base_ref_changed"]
+    return {"state": state, "mergeable": inputs.rest_mergeable(pull), "headRefOid": pull["head"]["sha"],
+            "baseRefName": pull["base"]["ref"], "baseChangedAt": max(changes, default=None)}
+
+
+def _read_graphql(ctx):
+    """The five values from one GraphQL read, or None when `gh` answers an error."""
     import round_driver
     owner, _, name = ctx["repo"].partition("/")
     done = round_driver._VerifyCi()._run(

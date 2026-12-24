@@ -144,7 +144,10 @@ def call(argv=None, seams=None):
     # axis: whatever refused a `start`, the result file it was given holds no pass afterwards
     if args.verb == "start" and out["action"] == "refused":
         flow.write_result_file(args.result_file, "halt", 0, out["detail"])
-    return dict(out, step=state.get("step"), session=session)
+    out = dict(out, step=state.get("step"), session=session)
+    # axis: a leftover setting of the earlier review is named in whatever the program prints
+    leftover = (state.get("cal") or {}).get("leftover")
+    return dict(out, leftoverSettings=leftover) if leftover else out
 
 
 def main(argv=None, seams=None):

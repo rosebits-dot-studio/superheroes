@@ -132,11 +132,6 @@ def _section(screen):
     return screen[start:].split("\n\n", 1)[0]
 
 
-_NOT_SET_LINE = ("(not set — Python break-it tests take their launcher from the verify command, "
-                 "and do not run when it names none)")
-_TUNE_LINE = 'set it: /superheroes:configure → "Name the Python launcher for break-it tests"'
-
-
 # --- literal pins -----------------------------------------------------------------------------
 
 def test_literal_pins():
@@ -306,43 +301,33 @@ def test_c3_suggestion_is_present_on_the_failure_returns(tmp_path):
     assert read["suggestion"] == _SUGGESTION
 
 
-def test_c3_view_offers_the_suggestion_when_unset(tmp_path):
-    # axis: C3 the view shows the not-set line, the suggestion and the tune action (core branch)
-    repo, store = _setup_repo(tmp_path)
-    _make_launcher(repo)
-    assert _section(CV.render(repo, root=store)).splitlines() == [
-        "### Break-it interpreter", _NOT_SET_LINE, "suggested: scripts/pinned-python", _TUNE_LINE]
-
-
-def test_c3_view_without_a_launcher_file_has_no_suggestion(tmp_path):
-    # axis: C3 no executable file, no suggested line
-    repo, store = _setup_repo(tmp_path)
-    assert _section(CV.render(repo, root=store)).splitlines() == [
-        "### Break-it interpreter", _NOT_SET_LINE, _TUNE_LINE]
-
-
-def test_c3_view_no_core_branch_shows_the_block(tmp_path):
-    # axis: C3 the no-core branch renders the block too
-    repo, store = _setup_core_absent(tmp_path)
-    _make_launcher(repo)
-    assert _section(CV.render(repo, root=store)).splitlines() == [
-        "### Break-it interpreter", _NOT_SET_LINE, "suggested: scripts/pinned-python", _TUNE_LINE]
+@pytest.mark.parametrize("setup, launcher", [
+    (_setup_repo, True), (_setup_repo, False), (_setup_core_absent, True)],
+    ids=["launcher-file", "no-launcher-file", "no-core"])
+def test_c3_view_leaves_the_block_out_when_unset(tmp_path, setup, launcher):
+    # axis: C3 an unset value has no heading, in either branch, and leaves no doubled blank line
+    repo, store = setup(tmp_path)
+    if launcher:
+        _make_launcher(repo)
+    screen = CV.render(repo, root=store)
+    assert "### Break-it interpreter" not in screen
+    assert "\n\n\n" not in screen
 
 
 def test_c3_view_shows_the_set_value(tmp_path):
-    # axis: C3 a stored valid launcher shows as set: <value>
+    # axis: C3 a stored valid launcher shows as set: <value>, with the command that removes it
     repo, store = _setup_repo(tmp_path, extra_block={_KEY: "uv run python"})
-    assert _section(CV.render(repo, root=store)).splitlines() == [
-        "### Break-it interpreter", "set: uv run python", _TUNE_LINE]
+    lines = _section(CV.render(repo, root=store)).splitlines()
+    assert lines[:-1] == ["### Break-it interpreter", "set: uv run python"]
+    assert _KEY in lines[-1] and lines[-1].endswith("--clear")
 
 
 def test_c3_view_flags_a_malformed_value(tmp_path):
     # axis: C3 / edge 1 — a stored 5 shows the warning line with the JSON of the value
     repo, store = _setup_repo(tmp_path, extra_block={_KEY: 5})
-    assert _section(CV.render(repo, root=store)).splitlines() == [
-        "### Break-it interpreter",
-        "⚠ malformed: 5 — Python break-it tests will not run until it is fixed or cleared",
-        _TUNE_LINE]
+    lines = _section(CV.render(repo, root=store)).splitlines()
+    assert lines[:-1] == ["### Break-it interpreter", "⚠ malformed: 5"]
+    assert _KEY in lines[-1] and lines[-1].endswith("--clear")
 
 
 def test_c3_view_read_failure_names_the_reason(tmp_path, monkeypatch):
@@ -355,8 +340,7 @@ def test_c3_view_read_failure_names_the_reason(tmp_path, monkeypatch):
     monkeypatch.setattr(CV.core_md, "read_break_it_interpreter", boom)
     assert _section(CV.render(repo, root=store)).splitlines() == [
         "### Break-it interpreter",
-        "⚠ break-it interpreter unreadable: break-it-interpreter-read-failed",
-        _TUNE_LINE]
+        "⚠ break-it interpreter unreadable: break-it-interpreter-read-failed"]
 
 
 def test_c3_view_collect_carries_the_read(tmp_path):
