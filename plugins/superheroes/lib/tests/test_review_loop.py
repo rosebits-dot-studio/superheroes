@@ -63,7 +63,7 @@ def test_a_whole_review_ends_reviewed(tmp_path):
     # axis: the `reviewed` ending; a fixed and settled problem, or a clean review, not reading it
     world = with_finding(tmp_path)
     out = world.run()
-    assert (out["action"], out["step"], out["startedAgain"]) == ("fix", "fix", None), out
+    assert (out["action"], out["step"]) == ("fix", "fix"), out
     out = world.fix(out)
     assert (out["action"], out["ending"], out["read"], out["why"]) == ("done", "reviewed", "full", []), out
     assert out["testsPassed"] and out["tests"].startswith("Tests: passed") and out["recordUrl"]
@@ -649,8 +649,8 @@ def test_a_call_killed_after_any_step_goes_on_from_that_step(tmp_path, monkeypat
     assert kills > 15 and world.records() == 1 and out["testsPassed"]
 
 
-def test_a_changed_state_file_starts_again_and_keeps_nothing(tmp_path):
-    # axis: a state changed by hand; it is believed, or anything of it survives the new start
+def test_a_changed_state_file_is_damaged_and_only_a_new_folder_reviews_again(tmp_path):
+    # axis: a state changed by hand; it is believed, or a review starts over in the folder that holds it
     world = with_finding(tmp_path)
     out = world.run()
     world.answer(out, done="not a problem")
@@ -658,28 +658,43 @@ def test_a_changed_state_file_starts_again_and_keeps_nothing(tmp_path):
     text = read(path).replace('"step":"fix"', '"step":"done"')
     assert text != read(path)
     put(world.session, rls.STATE_NAME, text)
-    got = world.drive(world.call("next"))
-    assert got["startedAgain"] and got["action"] == "fix" and got["turn"] == 1, got
-    assert world.engine.keys() == ["look-A-1", "check-1"] * 2
-    assert not os.path.exists(os.path.join(world.session, "answers.json"))
-    os.remove(os.path.join(world.session, "start.json"))
-    put(world.session, rls.STATE_NAME, "{}")
-    refused = world.call("next")
-    assert (refused["action"], refused["reason"]) == ("refused", "state-damaged"), refused
+    for got in (world.call("next"), world.start()):
+        assert (got["action"], got.get("reason")) == ("refused", "state-damaged"), got
+    assert world.engine.keys() == ["look-A-1", "check-1"] and read(path) == text
+    next_session(world)
+    world.engine.answers["look-A-1"] = look(finding())
+    again = world.run()
+    assert (again["action"], again.get("turn")) == ("fix", 1), again
+    assert world.engine.keys() == ["look-A-1", "check-1"]
 
 
-def test_a_changed_answer_file_starts_again(tmp_path):
-    # axis: a saved reviewer answer changed by hand is never used
+def test_a_changed_answer_file_stops_the_review_with_a_halt(tmp_path):
+    # axis: a saved reviewer answer changed by hand; used, asked again, or a pass left beside the stopped review
     world = with_finding(tmp_path)
-    got = world.run()
-    assert got["action"] == "fix" and got["startedAgain"] is None, got
+    result = str(tmp_path / "result.json")
+    assert world.run("--result-file", result)["action"] == "fix"
     put(world.session, "answer-look-A-1.json", "{}")
     state = state_of(world)
     state.update(step="look")
     rls.save(world.session, state)
-    again = world.drive(world.call("next"))
-    assert again["startedAgain"] and again["action"] == "fix", again
-    assert world.engine.keys() == ["look-A-1", "check-1"] * 2
+    put(str(tmp_path), "result.json", json.dumps({"action": "exit_clean", "round": 1, "reason": "old"}))
+    got = world.call("next")
+    assert (got["action"], got.get("reason")) == ("refused", "state-damaged"), got
+    assert json.loads(read(result)) == {"action": "halt", "round": 0, "reason": got["detail"]}
+    assert world.engine.keys() == ["look-A-1", "check-1"]
+
+
+@pytest.mark.parametrize("state", ["{}", "{", None], ids=["changed", "not-json", "none"])
+def test_no_call_goes_on_without_a_state_it_can_read(tmp_path, state):
+    # axis: next, tests or abandon over a damaged or a missing state going on, or writing something in the folder
+    world = World(tmp_path)
+    os.makedirs(world.session)
+    if state:
+        put(world.session, rls.STATE_NAME, state)
+    for verb, extra in (("next", []), ("tests", []), ("abandon", ["--why", "stopping"])):
+        got = world.call(verb, *extra)
+        assert (got["action"], got.get("reason")) == ("refused", "state-damaged"), (verb, got)
+    assert os.listdir(world.session) == ([rls.STATE_NAME] if state else []) and not world.engine.calls
 
 
 def stopped(tmp_path):
@@ -820,8 +835,8 @@ def test_the_result_file_is_clean_only_for_a_passed_review_and_never_overwrites(
 
 
 @pytest.mark.parametrize("named", [True, False])
-def test_a_refused_start_leaves_an_ended_reviews_result(tmp_path, named):
-    # axis: a second `start` on an ended review; its clean result replaced by a halt, or another file left clean
+def test_a_refused_start_halts_every_path_it_is_given(tmp_path, named):
+    # axis: a second `start` on an ended review; a pass left at a path it was given, or `next` not writing it again
     result, other = str(tmp_path / "result.json"), str(tmp_path / "other.json")
     world = World(tmp_path / "w")
     assert world.run("--result-file", result)["ending"] == "reviewed"
@@ -829,11 +844,40 @@ def test_a_refused_start_leaves_an_ended_reviews_result(tmp_path, named):
     put(str(tmp_path), "other.json", ended)
     again = ["--repo-root", world.root, *(["--maker", "anthropic"] if named else [])]
     os.symlink(tmp_path, tmp_path / "alias")
-    # the same file under another name for its folder is the ended review's result too
+    assert json.loads(ended)["action"] == "exit_clean"
     for path in (result, other, str(tmp_path / "alias" / "result.json")):
         assert world.call("start", *again, "--result-file", path)["action"] == "refused"
-    assert json.loads(ended)["action"] == "exit_clean" and read(result) == ended
-    assert json.loads(read(other))["action"] == "halt"
+        assert json.loads(read(path))["action"] == "halt", path
+        assert world.call("next")["action"] == "done" and read(result) == ended
+
+
+def test_a_busy_start_leaves_halt(tmp_path):
+    # axis: a start that found another call at work; an earlier pass left for the caller to read as this one's
+    result = str(tmp_path / "result.json")
+    put(str(tmp_path), "result.json", json.dumps({"action": "exit_clean", "round": 1, "reason": "old"}))
+    world = World(tmp_path / "w")
+    os.makedirs(world.session)
+    with rls.locked(world.session):
+        out = world.start("--result-file", result)
+        nowhere = world.start("--result-file", str(tmp_path / "gone" / "result.json"))
+    assert (out["reason"], nowhere["reason"]) == ("busy", "busy") and not (tmp_path / "gone").exists()
+    assert json.loads(read(result)) == {"action": "halt", "round": 0, "reason": out["detail"]}
+
+
+@pytest.mark.parametrize("through", ["itself", "link", "below"])
+def test_a_result_file_in_the_session_folder_is_refused(tmp_path, through):
+    # axis: a result kept among the review's own files, by its path, through a link or deeper down
+    world = World(tmp_path)
+    os.makedirs(os.path.join(world.session, "below") if through == "below" else world.session)
+    os.symlink(world.session, tmp_path / "alias")
+    folder = {"itself": world.session, "link": str(tmp_path / "alias"),
+              "below": os.path.join(world.session, "below")}[through]
+    result = os.path.join(folder, "result.json")
+    out = world.start("--result-file", result)
+    assert (out["action"], out.get("reason")) == ("refused", "result-in-folder"), out
+    assert "result file outside" in out["detail"] and not world.engine.calls
+    assert json.loads(read(result))["action"] == "halt"
+    assert world.start()["reason"] == "folder-in-use"
 
 
 def test_a_record_posted_by_a_call_that_died_is_not_posted_twice(tmp_path):
@@ -1140,22 +1184,19 @@ def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):
     fault = faulted(world, out, makers=every)
     assert "abandon the review if nobody else can write these fixes" in fault, fault
     assert (state_of(world)["turns"], state_of(world)["args"]["maker"]) == (0, ["anthropic"])
-    assert json.loads(read(os.path.join(world.session, "start.json")))["maker"] == ["anthropic"]
     assert "fixes-1" not in world.engine.keys()
 
 
-def test_a_review_that_starts_again_knows_the_helper(tmp_path):
-    # axis: the makers after damage; a review that starts again seating the family of a helper
-    world = with_finding(tmp_path)
+def test_a_body_issue_nobody_can_read_is_said_and_holds_nothing(tmp_path):
+    # axis: an issue only the body links and nobody can read; left out of the record, or holding the review
+    world = World(tmp_path)
+    world.project.pr["body"] = "Closes #12"
     out = world.run()
-    helper = family(world.engine.call("check-1"))
-    world.answer(out, makers=["anthropic", helper])
-    world.call("next")
-    put(world.session, rls.STATE_NAME, "{}")
-    world.engine.calls = []
-    assert world.call("next")["startedAgain"]
-    assert state_of(world)["args"]["maker"] == ["anthropic", helper]
-    assert helper not in [family(call) for call in world.engine.calls]
+    line = "Issue #12, named in the pull request's body, could not be read."
+    assert (out["action"], out.get("ending")) == ("done", "reviewed"), out
+    record = world.record()
+    assert (record["status"], record["ending"]["unread"], record["ending"]["codeRead"]) == ("reviewed", [line], True)
+    assert read(os.path.join(world.session, "asked.md")).strip() == line
 
 
 def reviewers(world):
@@ -1231,27 +1272,15 @@ def test_abandoning_leaves_a_saved_finding_as_it_was(tmp_path):
     assert [f["became"] for f in state_of(world)["findings"]] == ["open"]
 
 
-def test_abandoning_over_a_changed_answer_starts_again(tmp_path):
+def test_abandoning_over_a_changed_answer_posts_nothing(tmp_path):
     # axis: a saved answer changed on disk is never posted, at an abandoning either
     world = with_finding(tmp_path)
     running(world, "look-B-1")
     assert world.start("--max-wait", "0", replay="yes")["step"] == "look"
     put(world.session, "answer-look-A-1.json", "{}")
     out = world.call("abandon", "--why", "stopping")
-    assert (out["action"], out.get("reason")) == ("refused", "nothing-to-abandon") and out["startedAgain"], out
+    assert (out["action"], out.get("reason")) == ("refused", "state-damaged"), out
     assert world.records() == 0
-
-
-def test_a_new_start_moves_the_old_rulings_away(tmp_path):
-    # axis: rulings after a new start; an old ruling applied to a new finding of the same id
-    world = with_finding(tmp_path)
-    world.run()
-    ruling(world, "LA1-1")
-    put(world.session, rls.STATE_NAME, "{}")
-    out = world.drive(world.call("next"))
-    assert out["action"] == "fix", out
-    assert not os.path.exists(os.path.join(world.session, "rulings.json"))
-    assert [name for name in os.listdir(world.session) if name.startswith("rulings-before-")]
 
 
 def check_that_says(why):

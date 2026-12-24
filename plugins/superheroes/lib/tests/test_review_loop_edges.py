@@ -5,7 +5,6 @@ import json
 import os
 import re
 import subprocess
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -26,7 +25,7 @@ import sanitized_view
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
 from test_review_loop import SEARCHED, check_that_says, next_session, ruling, with_finding
-from test_review_loop_inputs import Project, git, in_repo, put
+from test_review_loop_inputs import Project, git, github_links, in_repo, put
 from test_review_loop_record import DOC, LINK, Fake, data, found, post, readers, record
 from test_review_loop_test_line import FakeCi
 
@@ -187,10 +186,11 @@ def test_a_line_zero_proves_nothing_in_the_check_of_the_fixes_either(tmp_path, z
     assert (out["action"], out.get("turn")) == ("fix", 2), out
 
 
-def test_a_closing_line_after_a_closed_fence_links_its_issue(tmp_path):
-    # axis: the text after a code example; its closing line lost with the example
+def test_a_fence_beside_a_real_closing_line_links_no_example(tmp_path):
+    # axis: an example's issue, in a closed or an open fence, taken as a link
     project = in_repo(tmp_path)
     project.pr["body"] = "```\nCloses #98\n```\n\nCloses #12.\n\n~~~\nCloses #97\n"
+    project.pr["closingIssuesReferences"] = github_links(12)
     assert project.start()["issues"] == [12]
 
 
@@ -355,10 +355,11 @@ def test_a_failed_write_leaves_neither_its_own_file_nor_an_earlier_pass(tmp_path
     ("```text\n~~~\nCloses #98\n```\nCloses #12.\n", [12]),
     ("````\n```\nCloses #98\n````\n```\nCloses #97\n```\nCloses #12.\n", [12]),
     ("```\nCloses #98\n", [])])
-def test_only_what_stands_outside_every_fence_links_an_issue(tmp_path, body, linked):
-    # axis: where a code example ends; an example's issue fetched, or a real closing line after it lost
+def test_a_fenced_example_never_links_its_issue(tmp_path, body, linked):
+    # axis: an example's issue, behind fences of either mark or length, taken as a link
     project = in_repo(tmp_path)
     project.pr["body"] = body
+    project.pr["closingIssuesReferences"] = github_links(*linked)
     assert project.start()["issues"] == linked
 
 
@@ -410,10 +411,11 @@ def test_a_retarget_while_waiting_for_the_ci_run_stops_the_review(tmp_path):
     ("a note\n<!-- \n```\n-->\n\nCloses #12.\n\n```\nCloses #98\n```\n", [12]),
     ("<pre>\n\n```\n</pre>\n\nCloses #12.\n", [12]),
     ("some <b>words</b>\n```\n<div>\n```\n\nCloses #12.\n", [12])])
-def test_no_block_opens_or_closes_another_kind_of_block(tmp_path, body, linked):
-    # axis: where a fence, a comment and an HTML block end; an example's issue fetched, or a real one lost
+def test_no_mix_of_blocks_makes_an_examples_issue_a_link(tmp_path, body, linked):
+    # axis: an example's issue, among fences, comments and HTML blocks, taken as a link
     project = in_repo(tmp_path)
     project.pr["body"] = body
+    project.pr["closingIssuesReferences"] = github_links(*linked)
     assert project.start()["issues"] == linked
 
 
@@ -480,56 +482,35 @@ def test_a_folder_in_use_for_something_else_is_left_as_it_is(tmp_path, name):
 
 
 def test_a_damaged_file_of_the_reviews_name_does_not_make_the_folder_its_own(tmp_path):
-    # axis: whose folder it is; a state file nobody can read taken as proof, and the files beside it overwritten
+    # axis: a state file nobody can read; a review started over it, and the files beside it overwritten
     world = World(tmp_path)
     put(world.session, rls.STATE_NAME, "{}")
     put(world.session, "meta.json", "mine\n")
-    assert world.start()["reason"] == "folder-in-use"
+    assert world.start()["reason"] == "state-damaged"
     with open(os.path.join(world.session, "meta.json"), encoding="utf-8") as fh:
         assert fh.read() == "mine\n"
 
 
-def test_a_result_file_elsewhere_excuses_no_file_of_its_name_in_the_folder(tmp_path):
-    # axis: which file the caller named; one of the same name in the session folder overwritten
-    world = World(tmp_path / "w")
-    put(world.session, "meta.json", "mine\n")
-    assert world.start("--result-file", str(tmp_path / "meta.json"))["reason"] == "folder-in-use"
+@pytest.mark.parametrize("name", ["rulings.json", "answers.json"])
+def test_a_folder_holding_only_a_file_the_builder_writes_is_refused(tmp_path, name):
+    # axis: a ruling or an answer left in a folder; a new review taking it for its own
+    world = World(tmp_path)
+    put(world.session, name, "[]")
+    out = world.start()
+    assert (out["action"], out.get("reason")) == ("refused", "folder-in-use") and name in out["detail"], out
+    assert os.listdir(world.session) == [name] and not world.engine.calls
+    with open(os.path.join(world.session, name), encoding="utf-8") as fh:
+        assert fh.read() == "[]"
 
 
 def test_a_copy_proof_kept_in_the_folder_is_never_written_over(tmp_path):
     # axis: a caller's own file under a name the review writes; excused as given, then replaced
     world = World(tmp_path / "w")
     put(world.session, "pr.json", "mine\n")
-    for proof, why in ((os.path.join(world.session, "pr.json"), "proof-in-folder"),
-                       (str(tmp_path / "pr.json"), "folder-in-use")):
-        assert world.start("--proof", proof)["reason"] == why
+    for proof in (os.path.join(world.session, "pr.json"), str(tmp_path / "pr.json")):
+        assert world.start("--proof", proof)["reason"] == "folder-in-use"
     with open(os.path.join(world.session, "pr.json"), encoding="utf-8") as fh:
         assert fh.read() == "mine\n"
-
-
-def test_a_pipe_named_like_the_saved_start_is_refused(tmp_path):
-    # axis: a saved file that is no file; the call waiting for ever on it with the folder locked
-    world = World(tmp_path)
-    os.makedirs(world.session, exist_ok=True)
-    os.mkfifo(os.path.join(world.session, flow.START))
-    got = []
-    call = threading.Thread(target=lambda: got.append(world.start()["reason"]), daemon=True)
-    call.start()
-    call.join(60)
-    assert got == ["folder-in-use"]
-
-
-@pytest.mark.parametrize("body, linked", [
-    ("Closes #12.\n\n<kbd>Ctrl</kbd> opens settings.\n```\n\nCloses #98\n\n```\n", [12]),
-    ("<b>Note</b>\n```\n\nCloses #98\n\n```\n\nCloses #12.\n", [12]),
-    ("<pre>Example</pre>\n```\n\nCloses #98\n```\n\nCloses #12.\n", [12]),
-    ("Closes #12.\n\nOverview\n<div>\n```\n</div>\n\n```\nCloses #98\n\n```\n", [12]),
-    ("Closes #12.\n\n<kbd>\n```\n</kbd>\n\n```\nCloses #98\n\n```\n", [12])])
-def test_a_tag_opens_a_block_only_where_github_says_so(tmp_path, body, linked):
-    # axis: which tag starts an HTML block and where it ends; an example's issue fetched, or a real one lost
-    project = in_repo(tmp_path)
-    project.pr["body"] = body
-    assert project.start()["issues"] == linked
 
 
 def test_no_other_character_ends_a_line_of_an_issue(tmp_path):

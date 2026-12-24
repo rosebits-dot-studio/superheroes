@@ -2090,13 +2090,19 @@ def _ending_lines(ending):
 def _ending_now(e, findings, before):
     """The `ending` block as the findings stand once the writer has rechecked them: a finding a recheck gave back to
     the owner is on the `held` list, one it settled is on no list, and the ending word is worked out again from the
-    lists by the review program's own order of endings. `before` is the account's findings, as they stood."""
+    lists by the review program's own order of endings. `before` is the account's findings, as they stood. Returned
+    with it, row by row, whether that finding is held for the owner."""
     now = {(f["id"], f.get("outcome")) for f in findings}
     opened = [x for x in e["open"] if (x["id"], None) in now]
     held = [x for x in e["held"] if (x["id"], _LEFT_FOR_OWNER) in now]
+    asked, marks = {x["id"] for x in e["held"]}, []
     for f, was in zip(findings, before):
+        waits = f.get("outcome") == _LEFT_FOR_OWNER
+        back = waits and was.get("outcome") != _LEFT_FOR_OWNER
+        # axis: the mark goes by row, so a second finding with the id of one given back gets none
+        marks.append(back or (waits and was.get("id") in asked))
         # axis: only a finding a recheck gave back joins the list; one that waited before keeps the place it had
-        if f.get("outcome") == _LEFT_FOR_OWNER != was.get("outcome"):
+        if back:
             held.append(dict({k: str(f.get(k) or "") for k in ("file", "situation", "effect", "proof", "fix")},
                              id=f["id"], severity=f.get("severity") or "unknown", title=f.get("title") or f["id"],
                              line=f.get("line"),
@@ -2104,7 +2110,7 @@ def _ending_now(e, findings, before):
                              # axis: the failed recheck alone, so a long reason never pushes it off the list
                              tried=f.get("tried"), why=shown_reason(dict(f, reason=None)) or f.get("reason")))
     word = review_loop_answers.ending(e["notRun"], held, [dict(x, unanswered=True) for x in opened])
-    return dict(e, ending=word, open=opened, held=held)
+    return dict(e, ending=word, open=opened, held=held), marks
 
 
 def _lane_lines(rec):
@@ -2731,13 +2737,16 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
     pinned_risk = a.get("pinnedRiskAreas")
     # axis: every finding is stamped with the writer's own reading of its file's risk; an account's inRiskArea is overwritten, never trusted — see bite-proof record i2493_wo1_record (E-stamp)
     # axis: a session's record reads each finding's risk from the risk areas the session pinned at its start, never the live core.md — see bite-proof record wo7_2502_finding_risk_pin
+    marks = [False] * len(findings)
     if "ending" in a:
-        a = dict(a, ending=_ending_now(a["ending"], findings, a["findings"]))
-    held_ids = {x["id"] for x in a["ending"]["held"]} if "ending" in a else set()
-    findings = [dict(f, sheetPart=rfs.OUTCOME_SHEET_PART.get(f.get("outcome")),
+        block, marks = _ending_now(a["ending"], findings, a["findings"])
+        a = dict(a, ending=block)
+    # axis: the held mark is the writer's alone; one an account brings in is dropped
+    findings = [dict({k: v for k, v in f.items() if k != HELD_FIELD},
+                     sheetPart=rfs.OUTCOME_SHEET_PART.get(f.get("outcome")),
                      inRiskArea=(rd["finding_risk"](a.get("repoRoot"), f.get("file"), pinned_risk) if isinstance(pinned_risk, dict)
                                  else rd["finding_risk"](a.get("repoRoot"), f.get("file"))),
-                     **({HELD_FIELD: True} if f["id"] in held_ids else {})) for f in findings]
+                     **({HELD_FIELD: True} if mark else {})) for f, mark in zip(findings, marks)]
     walls = [v["observation"].get("wallSeconds") for v in reviewers if v["ran"] == "engine-record"
              and isinstance(v.get("observation"), dict)]
     toks = [v["observation"].get("tokens") for v in reviewers if v["ran"] == "engine-record"

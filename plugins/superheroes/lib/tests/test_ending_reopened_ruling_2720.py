@@ -43,6 +43,33 @@ def test_a_recheck_that_changes_nothing_leaves_the_block_as_it_was(tmp_path):
     assert build(account)["ending"] == account["ending"]
 
 
+def small(ident, **over):
+    """A small finding left for the owner, which the record lists for the merge verdict."""
+    return dict({"id": ident, "title": "a leftover", "file": "users.py", "line": 3, "severity": "Minor",
+                 "outcome": "left-for-owner", "reason": "small"}, **over)
+
+
+def test_a_held_mark_an_account_brings_in_is_dropped(tmp_path):
+    # axis: the mark is the writer's own; one that came in kept, so that a small finding waits for the owner
+    account = rl.account(data(tmp_path, ending="reviewed"))
+    account["findings"].append(small("La-9", heldForOwner=True))
+    for with_block in (True, False):
+        if not with_block:
+            account.pop("ending")
+        rec = build(account)
+        assert ["heldForOwner" in f for f in rec["findings"]] == [False], with_block
+        assert rec["listedForMerge"] == ["La-9"], with_block
+
+
+def test_the_held_mark_goes_by_row_and_never_by_id(tmp_path):
+    # axis: two findings under one id; the mark of the one given back put on another left for the owner too
+    held = found("La-3", "held", tried=None, why=None)
+    account = rl.account(data(tmp_path, ruled(), held, ending="waiting for the owner"))
+    account["findings"].append(small("La-1"))
+    rec = build(account, doc=GONE)
+    assert [f.get("heldForOwner", False) for f in rec["findings"]] == [True, True, False]
+
+
 def test_the_program_says_the_ending_its_record_says(tmp_path):
     # axis: the program's own answer; `reviewed` said beside a record that waits for the owner
     world = with_finding(tmp_path, finding(severity="Important"))
@@ -52,7 +79,7 @@ def test_the_program_says_the_ending_its_record_says(tmp_path):
     world.comment = dict(world.comment, body="The ruling was withdrawn.")
     next_session(world)
     world.commit("value = 1\n", "other.py")
-    result = os.path.join(world.session, "result.json")
+    result = str(tmp_path / "result.json")
     out = world.run("--result-file", result)
     block = world.record()["ending"]
     assert (out["action"], out["ending"], block["ending"]) == ("done", "waiting for the owner", "waiting for the owner")

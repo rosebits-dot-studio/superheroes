@@ -121,6 +121,12 @@ def in_repo(tmp, base=None, change=None):
     return Project(tmp, base=dict({CORE: core(), LAYER: LAYER_TEXT}, **(base or {})), change=change)
 
 
+def github_links(*numbers):
+    """GitHub's closing links to these issues of the project's own repository."""
+    where = {"name": "name", "owner": {"login": "owner"}}
+    return [{"number": number, "repository": where} for number in numbers]
+
+
 def test_no_pull_request_is_refused_and_says_draft(tmp_path):
     # axis: a branch with no open pull request is refused with the open-a-draft sentence
     project = Project(tmp_path)
@@ -282,7 +288,7 @@ def test_issue_text_is_given_and_the_pull_request_text_is_not(tmp_path):
         project.issues[number] = {"title": "Issue", "body": "Intro\n\nWhat: thing %d\n\nDoD:\n- done %d\n"
                                   % (number, number)}
     ctx = project.start()
-    assert ctx["issues"] == [12, 13, 14]
+    assert ctx["issues"] == [12, 13, 99, 14]
     asked = read(inputs.issue_text(ctx, project.session, run=project.run))
     assert "What: thing 12" in asked and "- done 14" in asked and "Intro" not in asked
     inputs.calibration(ctx, project.session, run=project.run)
@@ -290,6 +296,9 @@ def test_issue_text_is_given_and_the_pull_request_text_is_not(tmp_path):
         text = read(os.path.join(project.session, name))
         assert "BODY-SENTINEL" not in text, name
         assert ("TITLE-SENTINEL" in text) == (name == "pr.json"), name
+    del project.issues[12]
+    skipped = read(inputs.issue_text(ctx, project.session, run=project.run))
+    assert "Issue #12, named in the pull request's body, could not be read.\n" in skipped and "thing 13" in skipped
     del project.issues[14]
     refused = project.refusal(lambda: inputs.issue_text(ctx, project.session, run=project.run))
     assert refused.reason == "issue-unreadable"

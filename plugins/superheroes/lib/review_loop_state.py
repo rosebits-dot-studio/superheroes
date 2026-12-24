@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The new review program's saved state and its engine runs (#2720).
 
-A review's state is exactly what the program last saved, or the review starts again; a reviewer's
+A review's state is exactly what the program last saved, or the review goes no further; a reviewer's
 answer is used only when its own run finished on the commit and with the prompt it was asked with.
 
 Stdlib only.

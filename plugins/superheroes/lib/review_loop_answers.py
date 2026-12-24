@@ -20,6 +20,9 @@ _UNCHANGED = re.compile(r"\bunchanged\b", re.I)
 _MORE = re.compile(r"\b(?:changed|changes|new|newly|added|adds|edited|modified|rewritten|rewrite|moved|removed|deleted"
                    r"|but|except|plus|with|also)\b", re.I)
 _NOTHING = ("none", "nothing", "n/a")
+# A word of an entry, and what makes it name a path: a `/`, or an ending of a dot and letters or digits, a letter first.
+_WORD = re.compile(r"[\w./-]+")
+_PATH_LIKE = re.compile(r"/|\.[^\W\d_][^\W_]*$")
 _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
@@ -70,8 +73,10 @@ def unread(payload, files, test_files=(), touched=None):
         named, said = [path for path in files if len(_around(entry, path)) > 1], entry
         for path in named:
             said = " ".join(_around(said, path))
+        # axis: what an entry says of a second file, changed or not, may not be what it says of this one
+        second = len(named) > 1 or any(_PATH_LIKE.search(word.rstrip("._-")) for word in _WORD.findall(said))
         # axis: line numbers never decide it; only words that say no more than unchanged parts were left clear a file
-        if _MORE.search(said) or not _UNCHANGED.search(said):
+        if second or _MORE.search(said) or not _UNCHANGED.search(said):
             missed.update(named)
         if not named and entry.strip() and entry.strip().lower() not in _NOTHING:
             other.add(entry)
