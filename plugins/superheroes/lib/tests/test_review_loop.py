@@ -333,9 +333,13 @@ def test_no_look_gets_the_issue_and_no_job_gets_the_pull_requests_words(tmp_path
     assert "asked.md" not in world.engine.call("fixes-1")["extra_files"]
 
 
-def test_a_projects_own_file_of_a_made_files_name_stops_no_reviewer(tmp_path):
+def test_a_projects_own_file_of_a_made_files_name_stops_no_reviewer(tmp_path, monkeypatch):
     # axis: the names of the files made for a reviewer; one the project tracks used, in any letter case, or a prompt naming another
     world = with_finding(tmp_path)
+    # the copy made here sweeps the folder it is made in, so it never gets the machine's own
+    views = tmp_path / "views"
+    views.mkdir()
+    monkeypatch.setattr(sanitized_view.tempfile, "gettempdir", lambda: str(views))
     for name in ("Calibration.md", "asked.md", "review-asked.md", "changed-since-review.patch"):
         world.commit("theirs\n", name)
     left_open(world, world.run())
@@ -351,8 +355,11 @@ def test_a_projects_own_file_of_a_made_files_name_stops_no_reviewer(tmp_path):
         assert all(name in call["prompt"] for name in made), call["key"]
         if made:
             view = sanitized_view.build_sanitized_view(world.root, extra_files=call["extra_files"])
-            assert read(os.path.join(view["path"], "asked.md")) == "theirs\n"
-            sanitized_view.destroy_sanitized_view(view["path"])
+            try:
+                assert os.path.dirname(view["path"]) == os.path.realpath(views)
+                assert read(os.path.join(view["path"], "asked.md")) == "theirs\n"
+            finally:
+                sanitized_view.destroy_sanitized_view(view["path"])
     assert used == {"review-calibration.md", "review-review-asked.md", "review-changed-since-review.patch"}
 
 

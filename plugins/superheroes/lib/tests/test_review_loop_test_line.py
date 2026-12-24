@@ -106,7 +106,7 @@ def test_a_moved_head_is_not_a_pass(repo):
 def test_a_refused_start_runs_nothing(repo, tmp_path):
     marker = tmp_path / "ran"
     (repo[0] / "stray.txt").write_text("x\n")
-    line, want = local(repo, "touch %s" % marker)
+    line, want = local(repo, "touch %s" % shlex.quote(str(marker)))
     assert (line["result"], line["tries"], want, marker.exists()) == ("unknown", [], None, False)
     (repo[0] / "stray.txt").rename(tmp_path / "stray.txt")
     for command in (None, "", "none"):
@@ -116,8 +116,9 @@ def test_a_refused_start_runs_nothing(repo, tmp_path):
 
 # axis: one retry and then the line ends, for the local command and for CI
 def test_one_retry_then_it_stops(repo, tmp_path):
-    count = tmp_path / "count"
-    command = "echo run >> %s; false" % count
+    (tmp_path / "a folder").mkdir()
+    count = tmp_path / "a folder" / "count"
+    command = "echo run >> %s; false" % shlex.quote(str(count))
     line, want = local(repo, command)
     assert (line["result"], want) == (None, "run")
     line, want = local(repo, command, line)
@@ -183,7 +184,7 @@ def test_a_pull_request_pointed_at_another_base_stops(repo, tmp_path):
         line, want = wait_ci(FakeCi([release]), line, pr=other, max_wait=600)
         assert (line["result"], line["why"], want) == ("stopped", why, None)
     marker = tmp_path / "ran"
-    line, want = local(repo, "touch %s" % marker, seams={"pull_request": lambda ctx: other})
+    line, want = local(repo, "touch %s" % shlex.quote(str(marker)), seams={"pull_request": lambda ctx: other})
     assert (line["result"], line["why"], want, marker.exists()) == ("stopped", why, None, False)
 
     def unread(ctx):
