@@ -146,15 +146,32 @@ def verdict(ident, ok, severity=None, why="users.py:1 holds"):
     ([verdict("A", False, "Minor", "small"), verdict("A", False, "Critical", "worse"), verdict("B", True)],
      "Critical", "worse"),
 ])
-def test_a_merged_finding_needs_its_own_answer(rows, severity, why):
-    # axis: one verdict for several findings; a part nobody answered for, or one found not fixed, read as settled
-    # or as small as the part that was answered
-    problem = {"id": "A", "severity": "Important", "mergedReports": [{"id": "B", "severity": "Important"}]}
+@pytest.mark.parametrize("first", ["Minor", "Nit"])
+def test_a_merged_finding_needs_its_own_answer(rows, severity, why, first):
+    # axis: one verdict for several findings; a part nobody answered for, or one found not fixed, read as settled,
+    # as small as the part that was answered, or as what it was first reported at, a word this review may not rank
+    problem = {"id": "A", "severity": "Important", "mergedReports": [{"id": "B", "severity": first}]}
     payload = {"settled": rows, "findings": [], "unasked": []}
     out = answers.check_fixes([problem], payload, 1)
     assert out["settled"] == [] and [(x["severity"], x["why"]) for x in out["open"]] == [(severity, why)]
     payload["settled"] = [verdict("A", True), verdict("B", True)]
     assert len(answers.check_fixes([problem], payload, 1)["settled"]) == 1
+
+
+def test_a_second_check_that_skips_a_merged_finding_leaves_the_group_as_the_first_judged_it(tmp_path):
+    # axis: two turns; a finding first reported Minor and since judged Important read as Minor when nobody answers for it
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding(), finding("the other place", line=2, severity="Minor"))
+    world.engine.answers["check-1"] = lambda prompt: {
+        "findings": [entry(listed(prompt, "The findings:\n")[0], **{"from": ["LA1-1", "LA1-2"]})], "dropped": []}
+    skipped = {"settled": [verdict("LA1-1", True)], "findings": [], "unasked": []}
+    judged = dict(skipped, settled=[verdict("LA1-1", True), verdict("LA1-2", False, "Important")])
+    world.engine.answers.update({"fixes-1": judged, "fixes-2": skipped, "fixes-2-again": skipped})
+    second = world.fix(world.run())
+    assert (second["action"], second["turn"]) == ("fix", 2), second
+    assert world.fix(second)["ending"] == "reviewed, with these open problems"
+    row = next(x for x in rls.load(world.session)["findings"] if x["id"] == "LA1-1")
+    assert (row["became"], row["severity"], row["why"]) == ("open", "Important", "the check gave no answer")
 
 
 @pytest.mark.parametrize("whys, how, outcome", [

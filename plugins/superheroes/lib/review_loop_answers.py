@@ -192,16 +192,16 @@ def pair(problems, answers):
             for p in problems for one in (p, *p.get("mergedReports", ()))]
 
 
-def _own_answer(one, rows):
-    """What the check's rows for this one finding say of it; with none to use, it is open at its own severity."""
+def _own_answer(one, severity, rows):
+    """What the check's rows for this one finding say of it; with none to use, it is open at the group's `severity`."""
     own = [row for row in rows if row["id"] == one["id"]]
-    failed = [{"severity": row["severityNow"] or one["severity"], "tried": row["tried"], "why": row["why"]}
+    failed = [{"severity": row["severityNow"] or severity, "tried": row["tried"], "why": row["why"]}
               for row in own if row["settled"] is False]
     if failed:
         return min(failed, key=lambda row: _SEVERITIES.index(row["severity"]))
     if own and all(row["settled"] is True and row["why"].strip() for row in own):
         return {"settledWhy": "; ".join(row["why"] for row in own), "wouldFail": own[0]["wouldFail"]}
-    return {"severity": one["severity"], "why": "the check gave no answer"}
+    return {"severity": severity, "why": "the check gave no answer"}
 
 
 def check_fixes(problems, payload, turn):
@@ -209,7 +209,7 @@ def check_fixes(problems, payload, turn):
     settled, still = [], []
     for problem in problems:
         # axis: a finding merged into the problem is judged by its own answer, so none is settled by another's
-        own = [_own_answer(one, payload["settled"]) for one in (problem, *problem.get("mergedReports", ()))]
+        own = [_own_answer(one, problem["severity"], payload["settled"]) for one in (problem, *problem.get("mergedReports", ()))]
         left = [one for one in own if "settledWhy" not in one]
         if left:
             # axis: of several findings not settled, the worst one gives the problem its severity
