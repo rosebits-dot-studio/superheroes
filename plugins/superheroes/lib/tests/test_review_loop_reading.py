@@ -20,11 +20,9 @@ def told(name, catches="a wrong answer"):
 
 def test_a_change_of_mode_alone_that_every_look_skipped_is_not_read(tmp_path):
     # axis: a file whose mode alone changed; taken as read by a look that says it skipped it
-    world = World(tmp_path)
-    os.chmod(os.path.join(world.root, "users.py"), 0o755)
+    world = World(tmp_path, base={"people.py": "p = 1\n"})
+    os.chmod(os.path.join(world.root, "people.py"), 0o755)
     git(world.root, "commit", "--quiet", "-a", "-m", "mode")
-    git(world.root, "mv", "users.py", "people.py")
-    git(world.root, "commit", "--quiet", "-m", "name")
     for job in ("look-A-1", "look-A-1-again"):
         world.engine.answers[job] = look(notRead=["people.py"])
     out = world.run()
