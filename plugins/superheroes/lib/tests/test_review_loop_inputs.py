@@ -190,6 +190,39 @@ def test_guard_refuses_an_adopted_branch_with_an_old_head(tmp_path):
     assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
 
 
+@pytest.mark.parametrize("changes", [
+    pytest.param([("config", "branch.adopted.remote", "fork")], id="another-remote"),
+    pytest.param([("config", "branch.adopted.remote", ".")], id="this-repository"),
+    pytest.param([("config", "branch.adopted.merge", "refs/heads/other")], id="another-branch"),
+    pytest.param([("config", "--unset", "branch.adopted.remote"),
+                  ("config", "--unset", "branch.adopted.merge")], id="no-tracking"),
+    pytest.param([("checkout", "--quiet", "--detach"),
+                  ("config", "branch.HEAD.remote", "origin"),
+                  ("config", "branch.HEAD.merge", "refs/heads/feature")], id="detached"),
+    pytest.param([("tag", "adopted"),
+                  ("symbolic-ref", "HEAD", "refs/tags/adopted")], id="tag"),
+])
+def test_guard_refuses_a_checkout_that_only_looks_like_the_branch(tmp_path, changes):
+    # axis: one change to an accepted adopted checkout, at the same commit, is enough to refuse it
+    project = Project(tmp_path)
+    git(project.root, "branch", "--quiet", "-m", "adopted")
+    git(project.root, "config", "branch.adopted.remote", "origin")
+    git(project.root, "config", "branch.adopted.merge", "refs/heads/feature")
+    assert project.start(pr=7)["branch"] == "adopted"
+    for change in changes:
+        git(project.root, *change)
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
+
+
+def test_a_pull_request_with_no_branch_or_head_is_refused(tmp_path):
+    # axis: an empty branch name or head in GitHub's answer is refused, even on the pull request's own branch
+    project = Project(tmp_path)
+    for field in ("headRefName", "headRefOid"):
+        kept, project.pr[field] = project.pr[field], ""
+        assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch", field
+        project.pr[field] = kept
+
+
 def test_base_is_the_remote_commit_not_a_stale_local_branch(tmp_path):
     # axis: the pinned base is the fetched remote commit, never the local branch of that name
     project = Project(tmp_path)
