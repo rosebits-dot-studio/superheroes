@@ -88,7 +88,7 @@ A ruling is a decision made on the record; you record it and make none yourself.
 | `reviewed` | With `testsPassed`, go to handback. |
 | `reviewed, with these open problems` | A finding that must be fixed (Critical, Important, security, or one no check answered) is open: the pull request stays a draft. Tell the advisor in a comment on the PR that names the record's link and the findings' keys (each `findingKey` in the record), and in a message (in the cloud, a builder note: `${CLAUDE_PLUGIN_ROOT}/skills/workhorse/reference/cloud.md`). Then § Settling an open problem. A smaller open finding holds nothing back. |
 | `waiting for the owner` | Read the record's `ending.open` first. A finding there that must be fixed, or a held Critical, holds the pull request back: handle it as an open problem. With neither, go to handback and the owner's sheet. |
-| `not reviewed` | `why` says what did not run. Fix that and `start` again in a new folder, or report it. The owner may let it go on (§ Rulings). |
+| `not reviewed` | `why` says what did not run. Fix that and `start` again in a new folder, or report it. The owner may let it go on without a named run or file (§ Rulings), but an abandoned review, or one whose pull request changed its base branch, starts again. |
 
 Failed tests are fixed before handback: the program has already run them again, and `tests-<n>.log` in the session folder holds the output (on CI, the run's log does). Commit the fix and give it a returning review. A reviewer account that is signed out or refused is a `not reviewed` case: say which account needs signing in; in a cloud session, follow `cloud.md` § Review.
 

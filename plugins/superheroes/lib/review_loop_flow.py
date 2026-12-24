@@ -898,6 +898,11 @@ def _account_rows(s):
     return rows
 
 
+def _old_base(s):
+    """The line for a base that could not be fetched, which may be an old one, or none."""
+    return [inputs.BASE_NOT_FETCHED] if s["ctx"].get("baseDegraded") else []
+
+
 def _record_data(s, session, relisted):
     ctx, cal = s["ctx"], s["cal"]
     word, not_run, _, _ = _ending(s)
@@ -905,6 +910,7 @@ def _record_data(s, session, relisted):
            if x["reviewer"].startswith(UNREAD)]
     let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]]
     let += ctx.get("skipped", ())  # a review saved before this field has none
+    let += _old_base(s)
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
@@ -1033,6 +1039,8 @@ def _done(r):
     why += ["%s (%s) %s; tried: %s; why: %s" % (f["id"], f["severity"], f["title"], f.get("tried") or "nothing",
                                                f.get("why") or "not fixed") for f in opened]
     why += s["ruleFaults"] + s["goFaults"]
+    # axis: a review that reuses the earlier record posts none, so its answer is the one place that can say it
+    why += _old_base(s) if s["read"] == "none" else []
     clean = word == answers.ENDED_REVIEWED and s["testsPassed"]
     if clean and not review_record.cleared(s.get("recordStatus")):
         why.append("the record's status is %s" % (s.get("recordStatus") or "missing"))

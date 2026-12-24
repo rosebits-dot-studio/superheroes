@@ -1207,6 +1207,8 @@ def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):
 
 
 NO_ISSUE = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
+OLD_BASE = ("The newest copy of the base branch could not be fetched, so this review used the last copy fetched here, "
+            "for the change and for the project's rules.")
 
 
 @pytest.mark.parametrize("offline", [True, False])
@@ -1216,9 +1218,19 @@ def test_a_base_that_could_not_be_fetched_is_said_and_holds_nothing(tmp_path, of
     world.project.offline = offline
     out = world.run()
     assert (out["action"], out.get("ending")) == ("done", "reviewed"), out
-    line = ("The newest copy of the base branch could not be fetched, so the change and the project's rules were read "
-            "against the last copy fetched here.")
-    assert world.record()["ending"]["unread"] == [NO_ISSUE] + [line] * offline
+    assert world.record()["ending"]["unread"] == [NO_ISSUE] + [OLD_BASE] * offline
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_a_review_that_reuses_a_record_says_the_base_was_not_fetched(tmp_path, offline):
+    # axis: a failed fetch when nothing new is read, so no record is posted; said nowhere, or said of a fresh base
+    world = World(tmp_path / "project")
+    world.run()
+    next_session(world)
+    world.project.offline = offline
+    out = world.run()
+    assert (out["read"], out["ending"], out["testsPassed"], world.records()) == ("none", "reviewed", True, 1), out
+    assert out["why"] == [OLD_BASE] * offline
 
 
 def test_a_body_issue_nobody_can_read_is_said_and_holds_nothing(tmp_path):
