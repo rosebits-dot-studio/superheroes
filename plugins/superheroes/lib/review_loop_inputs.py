@@ -30,6 +30,7 @@ PR_FIELDS = "number,title,headRefName,headRefOid,baseRefName,url,state,mergeable
 TOPIC_LINE = "A label such as `security`, `test` or `architecture` names a topic for every reader, not a reader."
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _LABEL = re.compile(r"^(?:\*\*)?([A-Z][^\s:*]*(?: [^\s:*]+){0,4})(?:\*\*)?:(?=\s|\*\*|$)")
+_TAG = re.compile(r" {0,3}</?[A-Za-z][\w-]*(?=[\s/>]|$)")
 _POINTER = re.compile(r"`([^`\n]+)`|\]\(\s*<?([^)\s>]+)|(?<![\w`])@([^\s)\]`]+)")
 _TEST_RULE = re.compile(r"review[- ]enforced|enforced (by|in|at) (code )?review", re.IGNORECASE)
 
@@ -105,16 +106,34 @@ def _pin_base(root, run, base):
     return sha, fetch
 
 
+def _plain_lines(body):
+    """The lines of `body`, blank inside every code fence, comment and HTML block. One walk reads all three, so what
+    stands inside one never opens or closes another."""
+    out, ends = [], None
+    for raw in md_fence.split_lines(body or ""):
+        line = raw.rstrip("\r\n")
+        if ends:
+            out.append("")
+            ends = None if ends(line) else ends
+            continue
+        fence = md_fence._try_opener(line)
+        if fence:
+            def ends(text, fence=fence): return md_fence._is_closer(text, *fence)
+        elif line.rfind("<!--") > line.rfind("-->"):
+            def ends(text): return "-->" in text
+        elif md_fence._try_html_opener(line) and not md_fence._line_has_html_close(line):
+            ends = md_fence._line_has_html_close
+        elif _TAG.match(line) and not (out and out[-1].strip()):
+            def ends(text): return not text.strip()
+        out.append("" if ends else line)
+    return out
+
+
 def _issues(body, raw_view, repo):
     """Issue numbers: the body's closing lines, then GitHub's own closing links in this repository."""
     found = []
-    # axis: a closing line inside a code fence or a comment is an example, not a link
-    lines = (body or "").splitlines()
-    scan = md_fence.scan(lines)
-    closed = (scan.unterminated_opener_line or len(lines) + 1) - 1
-    # axis: a fence that was closed hides only itself, so a closing line after it still counts
-    open_text = "\n".join("" if scan.inert[i] and i < closed else line for i, line in enumerate(lines))
-    for line in review_record._markdown_prose(open_text).splitlines():
+    # axis: a closing line inside a code fence or a comment is an example, and one after it still counts
+    for line in review_record._markdown_prose("\n".join(_plain_lines(body))).split("\n"):
         match = stack_check.CLOSING_REF_RE.match(line)
         if match:
             slug = match.group("slug") or match.group("uslug")

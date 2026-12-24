@@ -841,8 +841,8 @@ def _record_data(s, session, relisted):
 
 
 def _recheck_rulings(r):
-    """Hold for the owner each ruled finding whose ruling is not on record any more."""
-    s = r.s
+    """Hold for the owner each ruled finding whose ruling is not on record any more; whether there was one."""
+    s, before = r.s, len(_those(r.s, "held"))
     for finding in _those(s, "ruled"):
         each = [dict(finding["ruling"], id=f["id"]) for f in _merged(s, finding)]
         for x in record.verify_rulings(s["ctx"], each, s["findings"], s["cal"]["residuals"], r.seam("readers"))[1]:
@@ -851,32 +851,51 @@ def _recheck_rulings(r):
         why = _inherited_fault(r, finding, _merged(s, finding))
         if why:
             _keep(s, {"id": finding["id"]}, became="held", why="its ruling is not on record any more: %s" % why)
+    return len(_those(s, "held")) > before
+
+
+def _check_base(r):
+    """Stop the review when its pull request points at another base branch now than the one it was read against."""
+    s = r.s
+    s["otherBase"] = test_line.other_base(s["ctx"], s["line"], r.seam("pull_request"))
+    if s["otherBase"] and s["line"]:
+        s["line"] = dict(s["line"], result="stopped", why=s["otherBase"], otherBase=True)
+        s.update(testsSaid=test_line.text(s["line"]), testsPassed=False)
+
+
+def _name_findings(s):
+    """Give each finding the key the record names it by, so a later record does not list it twice."""
+    for finding in s["findings"]:
+        finding.setdefault("key", review_record._key(record._identity(finding)))
 
 
 def _record(r):
-    """Post the record, unless a call that died already did."""
+    """Post the record, unless a call that died already did and what it says still holds."""
     s, ctx = r.s, r.s["ctx"]
     session = "%s-%d" % (s["generation"], s["pass"])
     posted = r.seam("read_record", review_record.read)(ctx["pr"], ctx["repo"])
     if not posted.get("ok") and posted.get("reason") not in ("review-record-missing", "review-record-unreadable"):
         return {"action": "record-refused", "reason": posted.get("reason"), "detail": posted.get("detail")}
     final = posted.get("finalCommit") if posted.get("ok") else None
-    if final and posted.get("sessionId") == session and final.get("sha") == s["head"]:
-        out = posted
-    else:
-        # axis: a review read against one base never posts a pass, or a reading the next review may build on, for another
-        s["otherBase"] = test_line.other_base(ctx, s["line"], r.seam("pull_request"))
-        if s["otherBase"] and s["line"]:
-            s["line"] = dict(s["line"], result="stopped", why=s["otherBase"])
-            s.update(testsSaid=test_line.text(s["line"]), testsPassed=False)
-        _recheck_rulings(r)
+    mine = bool(final) and posted.get("sessionId") == session and final.get("sha") == s["head"]
+    # axis: a review read against one base never posts a pass, or a reading the next review may build on, for another,
+    # and a record already posted is checked for that, and for its rulings, like one still to post
+    before = s["otherBase"]
+    _check_base(r)
+    changed = _recheck_rulings(r) or s["otherBase"] != before
+    out = posted
+    if changed or not mine:
+        if mine:
+            s["pass"] += 1
+            session = "%s-%d" % (s["generation"], s["pass"])
+            _name_findings(s)
+        rls.save(r.dir, s)
         relisted = record.relist(posted, s["findings"]) if posted.get("ok") else []
         out = record.write(_record_data(s, session, relisted), r.dir,
                            writer=r.seam("write_record", review_record.write))
         if not out["ok"]:
             return {"action": "record-refused", "reason": out["reason"], "detail": out["detail"]}
-    for finding in s["findings"]:
-        finding.setdefault("key", review_record._key(record._identity(finding)))
+    _name_findings(s)
     s.update(recordUrl=out.get("url"), recordStatus=out.get("status"), step="done")
     return None
 

@@ -19,7 +19,7 @@ import review_record as rr
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
 from test_review_loop import Ci, SEARCHED, check_that_says, next_session, ruling, with_finding
-from test_review_loop_inputs import Project, git, in_repo
+from test_review_loop_inputs import Project, git, in_repo, put
 from test_review_loop_record import DOC, LINK, Fake, data, found, post, readers, record
 
 
@@ -408,3 +408,28 @@ def test_a_retarget_while_waiting_for_the_ci_run_stops_the_review(tmp_path):
     out = world.drive(world.call("next"))
     assert (out["ending"], out["testsPassed"]) == ("not reviewed", False), out
     assert "now points at release" in out["tests"] and world.record()["ending"]["codeRead"] is False
+
+
+@pytest.mark.parametrize("body, linked", [
+    ("```text\nexample\u2028```\nCloses #98\n\n```\n", []),
+    ("Closes #12.\r\n\r\n```\r\nCloses #98\r\n```\r\n\r\nCloses #13.\r\n", [12, 13]),
+    ("<!-- a -->\n\nCloses #12.\n", [12]),
+    ("a note <!-- \n```\n-->\n\nCloses #12.\n\n```\nCloses #98\n```\n", [12]),
+    ("<pre>\n\n```\n</pre>\n\nCloses #12.\n", [12]),
+    ("some <b>words</b>\n```\n<div>\n```\n\nCloses #12.\n", [12])])
+def test_no_block_opens_or_closes_another_kind_of_block(tmp_path, body, linked):
+    # axis: where a fence, a comment and an HTML block end; an example's issue fetched, or a real one lost
+    project = in_repo(tmp_path)
+    project.pr["body"] = body
+    assert project.start()["issues"] == linked
+
+
+@pytest.mark.parametrize("name", ["meta.json", "pr.json", "start.json"])
+def test_a_folder_in_use_for_something_else_is_left_as_it_is(tmp_path, name):
+    # axis: a folder with a file of the review's own names; overwritten before the review knows the folder is its own
+    world = World(tmp_path)
+    put(world.session, name, '{"mine": 1}')
+    out = world.start()
+    assert (out["action"], out["reason"]) == ("refused", "folder-in-use"), out
+    with open(os.path.join(world.session, name), encoding="utf-8") as fh:
+        assert fh.read() == '{"mine": 1}'

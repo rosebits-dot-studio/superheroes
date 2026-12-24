@@ -65,8 +65,8 @@ def _fresh(session, args, why):
     return state
 
 
-def _again(session, why):
-    """A new review from the saved arguments of a damaged one, or None when those cannot be read."""
+def _saved_args(session):
+    """The arguments an earlier `start` saved in the folder, or None when they cannot be read."""
     try:
         with open(os.path.join(session, flow.START), encoding="utf-8") as fh:
             args = json.load(fh)
@@ -75,7 +75,20 @@ def _again(session, why):
     if not (isinstance(args, dict) and set(args) == set(_SAVED) and isinstance(args["maker"], list)
             and isinstance(args["repoRoot"], str)):
         return None
-    return _fresh(session, args, why)
+    return args
+
+
+def _again(session, why):
+    """A new review from the saved arguments of a damaged one, or None when those cannot be read."""
+    args = _saved_args(session)
+    return args and _fresh(session, args, why)
+
+
+def _foreign(session, *given):
+    """A file in the folder that no earlier review left there and that is not one the caller `given`, or None."""
+    names = set(os.listdir(session)) - {rls.LOCK_NAME, *(os.path.basename(path) for path in given if path)}
+    ours = rls.STATE_NAME in names or _saved_args(session) is not None
+    return None if ours else min(names, default=None)
 
 
 def _open(args, session):
@@ -88,7 +101,11 @@ def _open(args, session):
         state = rls.load(session)
     except rls.Damaged as exc:
         why = str(exc)
-    if not args.maker:
+    # axis: every file of the review has a fixed name, so a folder in use for something else is refused before a write
+    foreign = _foreign(session, flow.ANSWERS, flow.RULINGS, result, args.proof)
+    if foreign:
+        out = _refused("folder-in-use", "%s holds %s and no review; give a new or an empty folder." % (session, foreign))
+    elif not args.maker:
         out = _refused("makers-unknown", "Name the model family of every maker with --maker.")
     elif state is not None:
         out = _refused("already-started", "This folder holds a review already; go on with `next`.")

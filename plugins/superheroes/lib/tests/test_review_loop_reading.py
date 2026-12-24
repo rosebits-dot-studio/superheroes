@@ -148,3 +148,34 @@ def test_a_ruling_on_the_last_finding_with_no_commit_made_ends_the_review(tmp_pa
     ruling(world, "LA1-1")
     assert world.drive(world.call("next"))["ending"] == "reviewed"
     assert "fixes-1" not in world.engine.keys()
+
+
+def posted_then_killed(world, monkeypatch):
+    """A review whose call died right after its record was posted."""
+    class Killed(BaseException):
+        pass
+
+    write = world.seams["write_record"]
+
+    def dying(*args, **kwargs):
+        write(*args, **kwargs)
+        raise Killed
+
+    world.seams["write_record"] = dying
+    with pytest.raises(Killed):
+        world.drive(world.call("next"))
+    world.seams["write_record"] = write
+    assert world.records() == 1
+
+
+def test_a_posted_pass_is_taken_back_when_the_pull_request_was_retargeted(tmp_path, monkeypatch):
+    # axis: a record a dead call posted; reused as a pass for another base, or followed by one that repeats itself
+    world = with_finding(tmp_path)
+    world.answer(world.run())
+    posted_then_killed(world, monkeypatch)
+    pull = world.seams["pull_request"]
+    world.seams["pull_request"] = lambda ctx: dict(pull(ctx), baseRefName="release")
+    out = world.drive(world.call("next"))
+    assert (out["ending"], out["testsPassed"], world.records()) == ("not reviewed", False, 2), out
+    record = world.record()
+    assert record["status"] == "not-reviewed" and [f["outcome"] for f in record["findings"]] == ["fixed"]
