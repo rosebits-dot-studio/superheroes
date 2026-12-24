@@ -1298,3 +1298,15 @@ def test_the_record_names_every_seat_and_raw_answer(tmp_path):
     assert [x["file"] for x in record["rawOutputs"]] == [
         "answer-look-A-1.json", "answer-check-1.json", "answer-fixes-1.json"]
     assert rr.cleared(record["status"]) and CALM["riskAreas"][0]["name"] not in str(record["ending"])
+
+
+def test_a_pull_request_that_cannot_be_read_stops_no_returning_review(tmp_path):
+    # axis: the look at the base after a saved pass; a read that fails taken for another base
+    world = World(tmp_path / "project")
+    world.run()
+    next_session(world)
+    world.start()
+    world.call("tests")
+    world.seams["pull_request"] = lambda ctx: None
+    out = world.call("next")
+    assert (out["read"], out["ending"], out["testsPassed"]) == ("none", "reviewed", True), out
