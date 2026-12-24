@@ -143,6 +143,8 @@ def verdict(ident, ok, severity=None, why="users.py:1 holds"):
     ([verdict("B", False, "Minor", "small"), verdict("A", True, why=" ")], "Important", "the check gave no answer"),
     ([verdict("A", False, "Minor", "small")], "Important", "the check gave no answer"),
     ([verdict("A", True), verdict("B", False, None, "not fixed")], "Important", "not fixed"),
+    ([verdict("A", False, "Minor", "small"), verdict("A", False, "Critical", "worse"), verdict("B", True)],
+     "Critical", "worse"),
 ])
 def test_a_merged_finding_needs_its_own_answer(rows, severity, why):
     # axis: one verdict for several findings; a part nobody answered for, or one found not fixed, read as settled
