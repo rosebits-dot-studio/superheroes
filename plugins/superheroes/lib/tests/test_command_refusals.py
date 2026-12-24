@@ -478,9 +478,9 @@ def test_census_stop_and_delete_rule_native_preamble(tmp_path, monkeypatch, caps
 
 @pytest.mark.parametrize("relpath", [
     os.path.join("skills", "review-code", "reference", "auto-fix-loop.md"),
-    os.path.join("skills", "review-code", "SKILL.md"),
+    os.path.join("skills", "review-code", "reference", "old-loop.md"),
     os.path.join("skills", "workhorse", "reference", "orders.md"),
-], ids=["auto-fix-loop", "review-code-skill", "orders"])
+], ids=["auto-fix-loop", "review-code-old-loop", "orders"])
 def test_census_stop_and_delete_rule_prose_cites(relpath):
     with open(os.path.join(_PLUGIN_ROOT, relpath), encoding="utf-8") as fh:
         body = " ".join(fh.read().split())

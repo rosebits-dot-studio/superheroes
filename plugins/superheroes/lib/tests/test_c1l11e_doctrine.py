@@ -144,12 +144,13 @@ def test_review_code_docs_hold_no_retired_stack_tokens():
 
 
 def test_review_code_skill_says_the_session_reads_the_pinned_base_and_catches_up_at_handback():
-    # axis: the replacement paragraph names the pinned base, that a move never stops the session, and the returning review
+    # axis: the stacked-PR line names the pinned base, that a move never stops the review, and the returning review
     text = _flat(_text(_REVIEW_SKILL))
-    assert "reads the layer against the base commit pinned at Setup for its whole run" in text
-    assert "a move of the lower layer never stops it" in text
-    assert "The layer catches up at handback" in text
-    assert "reviewed as a returning PR" in text
+    assert "pins the base commit" in text
+    assert "never stops the review" in text
+    assert "catches up at handback" in text
+    assert "returning review" in text
+    assert "rubric/native-stacks.md` § How a stack stays current" in text
 
 
 # --- the builder's catch-up rules (native-stacks.md) ------------------------------------------------

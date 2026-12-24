@@ -1,20 +1,17 @@
-"""Structural guard: every review-crew fix-then-re-review loop wires the deterministic
-continuation gate (`loop_state.py`).
+"""Structural guard: the old review loop wires the deterministic continuation gate.
 
 The loop-skipping defect was an orchestrator exiting a loop early by eye. The fix moves the
-continue/exit/halt decision into `loop_state.py`, which the skills must call. This test fails
-if any looping skill drops that call — so the enforcement can't silently regress out of a
-skill the way an inlined-prose rule could.
+continue/exit/halt decision into code. This test pins that the old loop's one entrypoint,
+`round_driver.py`, still delegates its judgments to that code.
 """
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.normpath(os.path.join(HERE, "..", "..", "skills"))
 
-# The one surviving review-crew fix-then-re-review loop, review-code (#507), collapsed its
-# per-round choreography into the ONE entrypoint `round_driver.py`; its SKILL.md invocation is
-# rewritten in a later order (phase 3), so this test pins the DRIVER'S OWN CONTRACT here (see
-# test_round_driver_is_the_one_entrypoint) rather than the phase-3 SKILL prose. (The plan/tasks
+# The old review loop, review-code (#507), collapsed its per-round choreography into the ONE
+# entrypoint `round_driver.py`; this test pins the DRIVER'S OWN CONTRACT here (see
+# test_round_driver_is_the_one_entrypoint) rather than skill prose. (The plan/tasks
 # legs that called `loop_state.py" --round` directly retired in S1 train 2 (#469); spec review runs no loop —
 # it follows the spec checks.)
 
@@ -43,17 +40,3 @@ def test_round_driver_is_the_one_entrypoint():
 
 def test_loop_state_lib_exists():
     assert os.path.isfile(os.path.join(SKILLS, "..", "lib", "loop_state.py"))
-
-
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_review_skills_reference_shared_loop_contract():
-    for rel in [
-        "skills/review-code/SKILL.md",
-    ]:
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        assert "reference/review-loop.md" in text
-        assert "coverage decisions" in text

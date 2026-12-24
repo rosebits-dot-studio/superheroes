@@ -1,21 +1,20 @@
-"""Structural guard: standalone review-code (#506) runs per-finding verification in its
+"""Structural guard: the old review loop (#506) runs per-finding verification in its
 compile step, delegating verdict rules to `lib/verification.py` (never reimplementing them),
 and always surfaces a dropped blocker.
 
-The spine's panel path already runs verification over its merged findings; the standalone
-prose path used to be mechanical-only (dedupe/citation/diff-scope). These pins fail if the
-wiring silently drops out of the SKILL/reference — the same discipline as `test_loop_gate_wired`
-for the continuation gate.
+These pins fail if the wiring silently drops out of the old loop's pages — the same discipline
+as `test_loop_gate_wired` for the continuation gate.
 """
 import os
 import re
 
-from skill_surface import surface_text
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
-SKILL = os.path.join(ROOT, "skills", "review-code", "SKILL.md")
-REF = os.path.join(ROOT, "skills", "review-code", "reference", "verification-pass.md")
+REFERENCE = os.path.join(ROOT, "skills", "review-code", "reference")
+OLD_LOOP = os.path.join(REFERENCE, "old-loop.md")
+SETUP = os.path.join(REFERENCE, "setup.md")
+SYNTHESIS = os.path.join(REFERENCE, "synthesis-pass.md")
+REF = os.path.join(REFERENCE, "verification-pass.md")
 LIB = os.path.join(ROOT, "lib", "verification.py")
 
 
@@ -30,19 +29,17 @@ def test_verification_pass_reference_and_lib_exist():
 
 
 def test_skill_compile_invokes_verification():
-    text = _read(SKILL)
-    # The compile step wires per-finding verification and points at its full contract.
-    assert (
-        "verification.apply_verdicts" in text
-        or ("verification.py" in text and "apply_verdicts" in text)
-    ), "SKILL.md compile step must invoke verification.apply_verdicts"
-    assert "reference/verification-pass.md" in text, (
-        "SKILL.md must reference the verification-pass contract"
+    # The old loop's page points at the full contract, and the contract wires the verification.
+    assert "(verification-pass.md)" in _read(OLD_LOOP), (
+        "old-loop.md must reference the verification-pass contract"
+    )
+    assert "verification.apply_verdicts" in _read(REF), (
+        "verification-pass.md must invoke verification.apply_verdicts"
     )
 
 
 def test_skill_resolves_the_verifier_tier_not_the_session_model():
-    text = surface_text("review-code")
+    text = _read(SETUP)
     # Model resolved via the verifier tier (--role verifier), not the session model.
     assert re.search(
         r"^[ \t]*VERIFIER_MODEL=[^\n]*--role[ \t]+verifier",
@@ -54,29 +51,28 @@ def test_skill_resolves_the_verifier_tier_not_the_session_model():
 
 
 def test_three_state_verdict_tokens_present_in_skill_and_reference():
-    skill = _read(SKILL)
+    old_loop = _read(OLD_LOOP)
     ref = _read(REF)
     for token in ("CONFIRMED", "PLAUSIBLE", "REFUTED"):
-        assert token in skill, "SKILL.md must name the %s verdict token" % token
+        assert token in old_loop, "old-loop.md must name the %s verdict token" % token
         assert token in ref, "verification-pass.md must name the %s verdict token" % token
 
 
 def test_skill_records_and_surfaces_drops():
-    text = _read(SKILL)
-    # compiled.json carries drops, and the End-of-Loop Summary surfaces blocking-tagged drops.
-    assert '"drops"' in text, "compiled.json must carry the verification drops"
+    # compiled.json carries drops, and the old loop's summary surfaces blocking-tagged drops.
+    assert '"drops"' in _read(SYNTHESIS), "compiled.json must carry the verification drops"
+    text = _read(OLD_LOOP)
     assert "was_blocking_tagged" in text, "a dropped blocker must be surfaced distinctly"
     assert "verification dropped (REFUTED)" in text, (
-        "End-of-Loop Summary must surface REFUTED drops distinctly"
+        "the old loop's summary must surface REFUTED drops distinctly"
     )
 
 
 def test_skill_records_and_surfaces_downgrades():
-    text = _read(SKILL)
-    # compiled.json carries the downgrades, and the End-of-Loop Summary surfaces them for scrutiny
+    # compiled.json carries the downgrades, and the old loop's summary surfaces them for scrutiny
     # (a blocking→non-blocking demotion is a silent-drop equivalent, #186).
-    assert '"downgrades"' in text, "compiled.json must carry the verification downgrades"
-    assert "downgraded from blocking to non-blocking" in text.lower()
+    assert '"downgrades"' in _read(SYNTHESIS), "compiled.json must carry the verification downgrades"
+    assert "downgraded from blocking to non-blocking" in _read(OLD_LOOP).lower()
 
 
 def test_reference_synthesis_narrowed_to_merge_and_rank():
@@ -89,9 +85,9 @@ def test_reference_synthesis_narrowed_to_merge_and_rank():
 
 
 def test_evidence_or_silence_wired_in_skill_and_reference():
-    skill = _read(SKILL)
+    old_loop = _read(OLD_LOOP)
     ref = _read(REF)
-    for label, text in (("SKILL.md", skill), ("verification-pass.md", ref)):
+    for label, text in (("old-loop.md", old_loop), ("verification-pass.md", ref)):
         assert "advisory" in text, "%s must wire the advisory disposition" % label
         assert "CONFIRMED" in text, "%s must name CONFIRMED for evidence-or-silence" % label
     ref_lower = ref.lower()
