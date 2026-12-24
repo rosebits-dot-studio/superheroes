@@ -254,6 +254,45 @@ def test_base_is_the_remote_commit_not_a_stale_local_branch(tmp_path):
     assert project.refusal().reason == "base-unresolved"
 
 
+@pytest.mark.parametrize("over", [{"number": None}, {"number": "7"}, {"url": None}])
+def test_a_pull_request_with_no_number_or_address_is_refused(tmp_path, over):
+    # axis: GitHub's answer without the number or the address; the review started for a pull request it cannot name
+    project = Project(tmp_path)
+    project.others["7"] = dict(project.pr, **over)
+    refused = project.refusal()
+    assert (refused.reason, "number or address" in refused.detail) == ("pull-request-unreadable", True)
+
+
+def test_a_branch_that_changes_nothing_is_refused(tmp_path):
+    # axis: an empty change; a review of nothing that reads as a clean one
+    project = Project(tmp_path)
+    git(project.root, "reset", "--quiet", "--hard", "main")
+    project.pr["headRefOid"] = git(project.root, "rev-parse", "HEAD")
+    assert project.refusal().reason == "empty-change"
+
+
+def test_a_branch_with_no_shared_history_is_refused(tmp_path):
+    # axis: no merge base; the review started with nothing to compare the change with
+    project = Project(tmp_path)
+    git(project.root, "checkout", "--quiet", "--orphan", "alone")
+    git(project.root, "commit", "--quiet", "-m", "alone")
+    git(project.root, "branch", "--quiet", "-M", "feature")
+    project.pr["headRefOid"] = git(project.root, "rev-parse", "HEAD")
+    refused = project.refusal()
+    assert (refused.reason, "share no history" in refused.detail) == ("base-unresolved", True)
+
+
+def test_a_change_that_cannot_be_compared_is_refused(tmp_path):
+    # axis: git failing to compare; the failure read as "there is a change"
+    project = Project(tmp_path)
+
+    def broken(argv, cwd):
+        return (128, "", "fatal: bad object") if argv[:2] == ["git", "diff"] else project.run(argv, cwd)
+
+    refused = project.refusal(lambda: inputs.start(project.root, project.session, run=broken))
+    assert (refused.reason, "could not be compared: fatal: bad object" in refused.detail) == ("base-unresolved", True)
+
+
 def test_a_fork_base_repository_is_refused(tmp_path):
     # axis: the shared base guard really runs, so a base repository other than origin refuses
     project = Project(tmp_path)

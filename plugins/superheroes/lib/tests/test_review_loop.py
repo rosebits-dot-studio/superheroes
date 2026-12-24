@@ -1209,6 +1209,18 @@ def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):
 NO_ISSUE = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
 
 
+@pytest.mark.parametrize("offline", [True, False])
+def test_a_base_that_could_not_be_fetched_is_said_and_holds_nothing(tmp_path, offline):
+    # axis: a failed fetch of the base; nobody told that the review read an older copy, or told so of a fresh one
+    world = World(tmp_path)
+    world.project.offline = offline
+    out = world.run()
+    assert (out["action"], out.get("ending")) == ("done", "reviewed"), out
+    line = ("The newest copy of the base branch could not be fetched, so the change and the project's rules were read "
+            "against the last copy fetched here.")
+    assert world.record()["ending"]["unread"] == [NO_ISSUE] + [line] * offline
+
+
 def test_a_body_issue_nobody_can_read_is_said_and_holds_nothing(tmp_path):
     # axis: an issue only the body links and nobody can read; left out of the record, or holding the review
     world = World(tmp_path)
@@ -1267,6 +1279,15 @@ def test_an_abandoned_review_keeps_what_its_finished_looks_raised(tmp_path, othe
     late = [("look-A-1-again", "not-run")] if other == FAILS else []
     assert reviewers(world) == [("look-A-1", "engine-record"), ("look-B-1", "not-run"), *late]
     assert [x["file"] for x in record["rawOutputs"]] == ["answer-look-A-1.json"]
+
+
+def test_a_small_finding_no_check_was_run_on_is_marked_unanswered(tmp_path):
+    # axis: a Minor finding of a review abandoned before its check; its mark lost, so it reads as settled and small
+    world = with_finding(tmp_path, finding(severity="Minor"))
+    running(world, "look-B-1")
+    assert world.start("--max-wait", "0", replay="yes")["step"] == "look"
+    world.call("abandon", "--why", "stopping")
+    assert [(x["id"], x.get("unanswered")) for x in world.record()["ending"]["open"]] == [("LA1-1", True)]
 
 
 def test_an_abandoned_review_with_no_finished_look_still_ends(tmp_path):

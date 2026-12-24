@@ -277,12 +277,14 @@ def what_and_dod(body):
     return "\n".join(kept).strip() if len(found) == 2 else body
 
 
+BASE_NOT_FETCHED = ("The newest copy of the base branch could not be fetched, so the change and the project's rules were "
+                    "read against the last copy fetched here.")
 NO_ISSUE_READ = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
 
 
 def issue_text(ctx, session_dir, run=run):
     """Write `asked.md`, what the linked issues ask for, and return its path; `ctx["skipped"]` gets a line for each
-    issue left out as unreadable, and one when no issue was read at all."""
+    issue left out as unreadable, one when no issue was read at all, and one when the base could not be fetched."""
     parts, ctx["skipped"] = [], []
     for number in ctx["issues"]:
         try:
@@ -303,6 +305,9 @@ def issue_text(ctx, session_dir, run=run):
         ctx["skipped"].append(NO_ISSUE_READ)
     if ctx.get("linksUnread"):
         ctx["skipped"].append(LINKS_NOT_READ)
+    # axis: a base that could not be fetched may be an old one, and the record says so
+    if ctx.get("baseDegraded"):
+        ctx["skipped"].append(BASE_NOT_FETCHED)
     return _write(session_dir, "asked.md",
                   "\n".join(parts) or "No issue is linked to this pull request.\n")
 

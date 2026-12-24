@@ -212,6 +212,12 @@ def test_a_green_run_of_another_workflow_does_not_count():
     assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against the base branch it has now, appeared", None)
 
 
+# axis: a green run of another commit, listed beside this one's, does not count
+def test_a_green_run_of_another_commit_does_not_count():
+    line, want = wait_ci(FakeCi([ci_run(head_sha="f" * 40)]), max_wait=90, timeout=60)
+    assert (line["result"], want) == ("unknown", None)
+
+
 # axis: a green run of the right workflow from a `push` event does not count
 def test_a_green_push_run_does_not_count():
     line, want = wait_ci(FakeCi([ci_run(event="push")]))
