@@ -485,3 +485,8 @@ def test_a_tag_opens_a_block_only_where_github_says_so(tmp_path, body, linked):
     assert project.start()["issues"] == linked
 
 
+def test_no_other_character_ends_a_line_of_an_issue(tmp_path):
+    # axis: where a line ends; a heading made of the text behind a line separator, cutting a requirement out
+    body = "## What\n\nmake it\u2028## Not a heading\n\nand this\n\n## DoD\n\nit works\n\n## Later\n\nno\n"
+    got = inputs.what_and_dod(body)
+    assert "and this" in got and "it works" in got and "no" not in got.split()

@@ -196,7 +196,7 @@ def start(repo_root, session_dir, pr=None, run=run):
 
 def what_and_dod(body):
     """The What and DoD sections of an issue body; the whole body when either is missing."""
-    lines = body.splitlines()
+    lines = _md_lines(body)
     kept, found = [], set()
     level = None  # None outside a wanted section, 0 in a label-line one, else its heading level
     for line, fenced in zip(lines, md_fence.scan(lines).inert):
@@ -300,7 +300,7 @@ def _rules(ctx, claude, run):
 
 def _sections(text):
     """[(heading, body)] for each `## ` section of a layer file, ignoring fenced lines."""
-    lines = (text or "").splitlines()
+    lines = _md_lines(text)
     out = []
     for line, fenced in zip(lines, md_fence.scan(lines).inert):
         if not fenced and line.startswith("## "):
