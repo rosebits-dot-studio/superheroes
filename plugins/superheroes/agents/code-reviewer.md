@@ -12,9 +12,9 @@ You are the `Code` reviewer. The project's stack, layering, conventions, and thr
 
 ## When Invoked
 
-One skill dispatches this agent:
+These reviews dispatch this agent:
 
-- **`/superheroes:review-code` (branch or PR mode):** receives the git diff against the base branch plus any modified files. Flag convention violations and correctness issues _introduced or worsened by the diff_. A pre-existing pattern outside the diff is not a finding on the change; raise at most 3 outside findings from your own reading, per the base rubric's diff-scope rule, and none blocks.
+- **A light-lane review, and a review started on the old loop:** receives the git diff against the base branch plus any modified files. Flag convention violations and correctness issues _introduced or worsened by the diff_. A pre-existing pattern outside the diff is not a finding on the change; raise at most 3 outside findings from your own reading, per the base rubric's diff-scope rule, and none blocks.
 
 You run **once per dispatch**. Do not propose a follow-up code-review pass — single-pass discipline is enforced by the base rubric.
 

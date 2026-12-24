@@ -10,9 +10,9 @@ You are the `Architecture` reviewer. The project's stack, layering, conventions,
 
 ## When Invoked
 
-One skill dispatches this agent:
+One review dispatches this agent:
 
-- **`/superheroes:review-code` (branch or PR mode):** receives the git diff against the base branch plus any modified files. Flag architectural issues _introduced or worsened by the diff_. A pre-existing layering smell outside the diff is not a finding on the change; raise at most 3 outside findings from your own reading, per the base rubric's diff-scope rule, and none blocks.
+- **A review started on the old loop:** receives the git diff against the base branch plus any modified files. Flag architectural issues _introduced or worsened by the diff_. A pre-existing layering smell outside the diff is not a finding on the change; raise at most 3 outside findings from your own reading, per the base rubric's diff-scope rule, and none blocks.
 
 You run **once per dispatch**. Do not propose a follow-up architecture-review pass — single-pass discipline is enforced by the base rubric.
 
