@@ -790,6 +790,19 @@ def run_tests(state, session_dir, seams=None):
         return {"action": "refused", "reason": "tests-not-asked", "detail": "`next` has not asked for a test run."}
     if r.head() != state["head"]:
         return _moved(state)
+    try:
+        command = inputs.read_core(state["ctx"], r.seam("run", inputs.run))[0]["verifyCommand"]
+    except inputs.Refused as exc:
+        # axis: a command that cannot be read from its source runs nothing, and the saved one is no stand-in
+        return {"action": "refused", "reason": exc.reason,
+                "detail": "%s Start a new review in a new folder." % exc.detail}
+    # axis: a command other than the one the review was planned with runs nothing
+    if command != state["cal"]["verifyCommand"]:
+        return {"action": "refused", "reason": "tests-command-changed",
+                "detail": "The project's test command is not the one this review was planned with. Start a new "
+                          "review in a new folder."}
+    # axis: what runs is what was just read
+    state["cal"] = dict(state["cal"], verifyCommand=command)
     state["wantRun"] = False
     _test_step(r, may_run=True)
     return {"action": "again"}

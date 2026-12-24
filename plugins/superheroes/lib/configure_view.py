@@ -25,6 +25,7 @@ import project_config  # noqa: E402
 import guardian_store  # noqa: E402
 import guardian_sweep  # noqa: E402
 import guardian_vitals  # noqa: E402
+import leftover_review_settings  # noqa: E402
 import mode_reconcile  # noqa: E402
 import mode_registry   # noqa: E402
 import seat_map        # noqa: E402
@@ -647,6 +648,12 @@ def _spec_reviewer_lines(eng):
     return lines
 
 
+def _old_review_setting_line(item):
+    name = "seatPins.%s" % engine_pref.safe_config_echo(item["seat"]) if item["seat"] else item["setting"]
+    line = "⚠ leftover review setting %s; to remove it: %s" % (name, item["remove"])
+    return "%s. %s" % (line, item["note"]) if item["note"] else line
+
+
 def render(cwd, *, root=None):
     """One plain-text screen — 'here is everything superheroes knows about this project'.
     Read-only; the FR-7 drift notice (if any) trails the profile, re-shown on every run."""
@@ -713,6 +720,9 @@ def render(cwd, *, root=None):
         out.append("")
         for line in _break_it_interpreter_view_lines(data.get("breakItInterpreter")):
             out.append(line)
+        old_review = leftover_review_settings.found(cwd, core_md.core_path(cwd, root, persist_backfill=False))
+        # axis: each leftover setting has its line in the view, the interpreter's beside its own and each pin's below
+        out.extend(_old_review_setting_line(item) for item in old_review if not item["seat"])
         prefs = core.get("enginePreferences")
         prefs = prefs if isinstance(prefs, dict) else {}
         out.append("")
@@ -773,6 +783,7 @@ def render(cwd, *, root=None):
                 out.append(line)
         else:
             out.append("  (none; seats rotate over live vendors)")
+        out.extend(_old_review_setting_line(item) for item in old_review if item["seat"])
         rejected_seats = eng.get("invalidSeatPins") if isinstance(eng.get("invalidSeatPins"), dict) else {}
         if rejected_seats:
             out.append("Rejected seat pins (not applied — seat falls back to rotation):")
