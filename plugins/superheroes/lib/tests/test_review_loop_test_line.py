@@ -209,7 +209,7 @@ def test_running_time_is_counted():
 # axis: a green run of a workflow with another name is no run of the named one
 def test_a_green_run_of_another_workflow_does_not_count():
     line, want = wait_ci(FakeCi([ci_run(name="Lint")]), max_wait=90, timeout=60)
-    assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against its present base, appeared", None)
+    assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against the base branch it has now, appeared", None)
 
 
 # axis: a green run of the right workflow from a `push` event does not count
@@ -248,7 +248,7 @@ def test_a_rerun_that_never_starts_is_unknown():
     line, _ = wait_ci(FakeCi([ci_run(conclusion="failure")]))
     line, want = wait_ci(FakeCi([ci_run()]), line, pr=pull_request(baseChangedAt="2026-01-03T00:00:00Z"),
                          max_wait=90, timeout=60)
-    assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against its present base, appeared", None)
+    assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against the base branch it has now, appeared", None)
 
 
 # axis: a pull request that cannot be read, or stays unsettled, ends as no result

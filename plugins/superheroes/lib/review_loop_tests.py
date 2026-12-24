@@ -224,7 +224,7 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if entries is None:
                 return _end(line, "unknown", "the pull request or its runs could not be read")
             return _end(line, "unknown", "the re-run did not start" if entries
-                        else "no run of %s that the pull request started, against its present base, appeared"
+                        else "no run of %s that the pull request started, against the base branch it has now, appeared"
                         % cal["ciWorkflow"])
         if now - start >= max_wait:
             return line, "wait"
@@ -254,7 +254,7 @@ def _kept_runs(ctx, cal, head, pr, ci):
 
 
 def _counts(run, ctx, cal, head, pr):
-    """True for a `pull_request` run of the named workflow on `head` against the base as it is now."""
+    """True for a `pull_request` run of the named workflow on `head` against the base branch the pull request has now."""
     if not isinstance(run, dict):
         return False
     if run.get("name") != cal["ciWorkflow"] or run.get("head_sha") != head:

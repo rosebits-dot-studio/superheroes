@@ -279,7 +279,7 @@ action that owns it, leaving the rest of the calibration untouched:
   `false` on stdin. Off by default. On: the review loop's verify gate does not run the project's
   verify command locally; the loop pushes the head it needs checked and waits for the declared CI
   workflow (`ciWorkflow`, item 16) to conclude success on that exact commit. A full-lane review counts
-  only a run the pull request started, against the base it has now, so the workflow must run on
+  only a run the pull request started, against the base branch it has now, so the workflow must run on
   `pull_request`; a run started by a push alone never counts. A CI failure is a gate
   failure; missing, pending past the bound or unreadable CI never passes. Each round waits for CI,
   and CI is the loop's only full test run. Needs item 16 declared. With item 16 declared, a project
