@@ -48,6 +48,7 @@ leftovers or craftDeterminations entry (and is refused one), and its acceptance 
 not in prs or is the finding's own or a lower one, the build refuses, naming the finding and the layer. Whether the named commit sits in
 that layer is not read here: the vet checks it.
 
+A record whose `ending` block leaves something unsettled (review_loop_answers.unsettled) is refused, one problem per line.
 A record file holds what `review_record.py read --pr N` prints, or the bare record. Every fact is copied
 from the records or the advisor's input, and each finding lands where its outcome names: fixed in "caught",
 craft in "craft", ruling in "alreadyDecided", shown-wrong in "history", left-for-owner as a card (one with a craft
@@ -227,6 +228,7 @@ import canon  # noqa: E402
 import definition_doc  # noqa: E402
 import md_fence  # noqa: E402
 import review_findings_schema as rfs  # noqa: E402
+import review_loop_answers  # noqa: E402
 import review_record  # noqa: E402
 import sheet_prose  # noqa: E402
 
@@ -754,6 +756,8 @@ def _record(raw, n, problems):
             and all(isinstance(m, dict) and _text(m.get("name")) and (m.get("goAhead") is None or _go_ahead(m["goAhead"]))
                     for m in rec["missingReviews"])):
         problems.append(f"{where}: its ci, lane, rounds, reviewers or missing reviews are malformed")
+    # axis: no sheet is built from a record whose review is not settled
+    problems.extend(f"{where}: {line}" for line in review_loop_answers.unsettled(rec))
     # An earlier record may carry this key: it is validated so the record still reads, and it is never shown.
     if "seatsNotRun" in rec and not (isinstance(rec["seatsNotRun"], list) and all(
             isinstance(s, dict) and _text(s.get("name")) and _text(s.get("why")) for s in rec["seatsNotRun"])):

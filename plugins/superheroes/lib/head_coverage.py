@@ -93,6 +93,8 @@ CLI:
                          [--base-at-review SHA]... [--union-proof FILE]
   head_coverage.py outcome --answer A --ci C [--judged-clear] [--sheet none|live|held] [--sheet-commit SHA]
                            [--head SHA] [--carry-answer A] [--carry-judged-clear]
+The ``check`` command also reads the record's ``ending`` block: when ``review_loop_answers.unsettled`` finds something,
+it prints ``needs-review`` with a ``review-not-settled`` line first in ``why``, whatever ``check()`` answers.
 prints the result as one JSON object. Exit 0 for every answer, 2 on a usage error (an unreadable record, proof or
 union-proof file, a union-proof file holding null, a bad value)."""
 import argparse
@@ -110,6 +112,7 @@ if _LIB_DIR not in sys.path:
 
 import countable_lines  # noqa: E402
 import returning_review  # noqa: E402
+import review_loop_answers  # noqa: E402
 import review_record  # noqa: E402
 
 PROVEN = "proven"
@@ -132,9 +135,11 @@ WHY_BASE_AT_REVIEW_IGNORED = "base-at-review-ignored"
 WHY_PROVEN_UNION = "proven-union"
 WHY_UNION_IGNORED = "union-probe-ignored"
 WHY_CONFLICT_FIX = "conflict-fix"
+WHY_REVIEW_NOT_SETTLED = "review-not-settled"
 WHY_TOKENS = (WHY_RECORD_UNUSABLE, WHY_SAME_COMMIT, WHY_INPUT_INVALID, WHY_DIFF_UNREADABLE, WHY_OWN_CHANGE_UNCHANGED,
               WHY_PROVEN_COPIES, WHY_PROSE_OR_COMMENTS, WHY_OTHER_AUTHOR, WHY_BEHAVIOUR_CHANGE, WHY_CHECK_FAILED,
-              WHY_BASE_AT_REVIEW, WHY_BASE_AT_REVIEW_IGNORED, WHY_PROVEN_UNION, WHY_UNION_IGNORED, WHY_CONFLICT_FIX)
+              WHY_BASE_AT_REVIEW, WHY_BASE_AT_REVIEW_IGNORED, WHY_PROVEN_UNION, WHY_UNION_IGNORED, WHY_CONFLICT_FIX,
+              WHY_REVIEW_NOT_SETTLED)
 
 UNION_SCHEMA = "union-probe/1"
 UNION_REASONS = ("malformed", "no-receipt", "other-base", "probe-unreadable", "tree-unconfirmed", "other-commit",
@@ -1068,6 +1073,11 @@ def _check_cli(args):
             return _usage_error("--union-proof file holds no proof (null): %s" % args.union_proof)
     result = check(args.repo_root, args.base, record, args.head, proof, builder_author=args.builder_author,
                    base_at_review=args.base_at_review or [], union_proof=union_proof)
+    lines = review_loop_answers.unsettled(record)
+    # axis: a record whose review is not settled never prints a covering answer
+    if lines:
+        result["answer"] = NEEDS_REVIEW
+        result["why"].insert(0, _line(WHY_REVIEW_NOT_SETTLED, "; ".join(lines)))
     sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return 0
 

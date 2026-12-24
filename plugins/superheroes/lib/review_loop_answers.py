@@ -240,3 +240,32 @@ def ending(not_run, held, still_open):
     if any(must_fix(problem) for problem in still_open):
         return OPEN_PROBLEMS
     return ENDED_REVIEWED
+
+
+def unsettled(record):
+    """What a review record's `ending` block leaves unsettled, as plain lines: none when it is settled or the record has
+    no block. Never raises."""
+    from review_loop_shapes import ENDINGS
+    if not isinstance(record, dict) or "ending" not in record:
+        return []
+    block = record["ending"]
+    # axis: a block whose word or item lists cannot be read is never settled
+    if not (isinstance(block, dict) and block.get("ending") in ENDINGS and all(
+            isinstance(block.get(key), list) and all(isinstance(item, dict) for item in block[key])
+            for key in ("open", "held"))):
+        return ["the review's ending cannot be read"]
+    lines, not_run = [], block.get("notRun")
+    # axis: a change nobody reviewed, or an abandoned review, is never settled
+    if block["ending"] == ENDED_NOT_REVIEWED or record.get("abandoned"):
+        why = ": %s" % not_run[0] if isinstance(not_run, list) and not_run else ""
+        lines.append("not reviewed, or the review was abandoned" + why)
+    # axis: an open must-fix problem is never settled, whatever the ending word; one with no severity counts as must-fix
+    lines += ["open and must be fixed: %s · %s · %s" % (item.get("id"), item.get("severity"), item.get("title"))
+              for item in block["open"] if item.get("severity") is None or must_fix(item)]
+    # axis: a Critical held for the owner is never settled
+    lines += ["held for the owner: %s · %s · %s" % (item.get("id"), item.get("severity"), item.get("title"))
+              for item in block["held"] if item.get("severity") == "Critical"]
+    # axis: open problems the items do not mark, such as one no check answered, are never settled
+    if block["ending"] == OPEN_PROBLEMS and not lines:
+        lines.append("the review ended with open problems")
+    return lines

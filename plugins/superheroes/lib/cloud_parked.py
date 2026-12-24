@@ -289,7 +289,8 @@ def _pull(repo, pr, env, run):
 def _let_through(repo, pr, env, run, head):
     """True when the owner already let it through: its latest review record covers the PR's current `head`,
     covers no missing review or names them, and itself says it is no longer parked (its writer owns that decision). A record
-    for an earlier head is no go-ahead. None when the record could not be read for a reason other than there being none."""
+    for an earlier head is no go-ahead, and neither is one whose review is not settled
+    (`review_loop_answers.unsettled`). None when the record could not be read for a reason other than there being none."""
     got = _sib("review_record").read(pr, repo=repo, readers={"list_comments": lambda p, r: _comments(r, p, env, run)})
     if not got.get("ok"):
         return False if got.get("reason") in _NO_RECORD else None
@@ -298,7 +299,8 @@ def _let_through(repo, pr, env, run, head):
         return None
     commit = got.get("finalCommit")
     covers = isinstance(head, str) and isinstance(commit, dict) and commit.get("sha") == head
-    return not parked and covers
+    # axis: a review that is not settled lets nothing through
+    return not parked and covers and not _sib("review_loop_answers").unsettled(got)
 
 
 def _first_line_mentions(body):
