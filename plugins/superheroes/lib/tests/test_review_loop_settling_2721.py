@@ -137,6 +137,8 @@ def test_a_word_taken_back_before_the_record_leaves_nothing_with_the_owner(tmp_p
     assert out["ending"] == want[1], out
     assert "LA1-1" in str(ending[want[0]]), ending
     assert "decidedBy" not in rows(world.record())["LA1-1"]
+    # axis: a ruling left on the finding is found gone again by the next look at it, and the record is posted twice
+    assert rls.load(world.session)["findings"][0]["ruling"] is None
 
 
 # one fix
