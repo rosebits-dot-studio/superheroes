@@ -1,4 +1,5 @@
 <!-- auto-fix-loop-version: 1 -->
+**For a review started on the old loop** ([old-loop.md](old-loop.md), which holds what such a review still needs from a `SKILL.md` section named here). Passages other callers use today: the `dispatch-review` runner and hand-rolled dispatch rules, and § Dispatching searchers.
 ## Contents
 
 1. [Specialist Dispatch Prompt Template](#specialist-dispatch-prompt-template)

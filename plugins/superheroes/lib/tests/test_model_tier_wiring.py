@@ -1,18 +1,15 @@
-"""FR-7 (half a): every review-crew skill that dispatches specialists is wired to the
-model-tier knob with overrides, and the skills that dispatch specialists are exactly the
-wired set. The workhorse half of FR-7 lives in plugins/superheroes/lib/tests/ (separate
+"""FR-7 (half a): the page that dispatches specialists is wired to the model-tier knob
+with overrides — the old loop's setup page — and no skill page dispatches specialists
+itself. The workhorse half of FR-7 lives in plugins/superheroes/lib/tests/ (separate
 process)."""
 import os
 
-import pytest
-
-from skill_surface import surface_text
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.normpath(os.path.join(HERE, "..", "..", "skills"))
+OLD_LOOP_SETUP = os.path.join(SKILLS, "review-code", "reference", "setup.md")
 
-# The in-scope registry: review-crew skills that dispatch specialists and must be wired.
-WIRED = ("review-code",)
+# Skill pages that dispatch specialists themselves: none. A full-lane review's program seats its reviewers.
+WIRED = ()
 
 # A skill that dispatches specialists carries this section heading.
 DISPATCH_MARKER = "Dispatch Specialists"
@@ -21,23 +18,17 @@ RESOLVE_MARKERS = ("model_tier_resolve.py", "model_tier_overrides.py", "--overri
 APPLY_MARKER = "model: $DEEP_MODEL"
 
 
-def _read(skill):
-    return surface_text(skill)
-
-
-@pytest.mark.parametrize("skill", WIRED)
-def test_wired_skill_resolves_and_applies(skill):
-    t = _read(skill)
+def test_wired_page_resolves_and_applies():
+    with open(OLD_LOOP_SETUP, encoding="utf-8") as fh:
+        t = fh.read()
     for marker in RESOLVE_MARKERS:
-        assert marker in t, f"{skill}: missing resolve marker {marker!r}"
-    assert APPLY_MARKER in t, f"{skill}: missing apply marker {APPLY_MARKER!r}"
+        assert marker in t, f"setup.md: missing resolve marker {marker!r}"
+    assert APPLY_MARKER in t, f"setup.md: missing apply marker {APPLY_MARKER!r}"
 
 
 def test_dispatchers_are_exactly_the_wired_set():
-    """The skills carrying the dispatch marker must be EXACTLY the wired set. Set-equality
-    (not just 'no extras') so the guard also fails if the heuristic ever stops matching a
-    wired skill — otherwise it could pass vacuously and miss the unwired point it exists
-    to catch."""
+    """The skills carrying the dispatch marker must be EXACTLY the wired set, so a skill page
+    that starts dispatching specialists fails until it is wired."""
     dispatchers = set()
     for name in sorted(os.listdir(SKILLS)):
         skill_md = os.path.join(SKILLS, name, "SKILL.md")

@@ -99,13 +99,6 @@ refuses to start.
 
 <!-- /decision-point: id=configure-setup-verify-command -->
 
-Set-up does not write `breakItInterpreter`. When a verify command is set and names no Python
-launcher (for example `pytest -q`, `make test` or `tox`), state in the set-up output that break-it
-Python tests will not run until that key is set. Name `scripts/pinned-python` when that file is present. Point to
-view-and-tune's "Name the Python launcher for break-it tests"
-(`skills/configure/reference/view-and-tune.md` § 2). Set-up detects and discloses this only; it
-never prompts for the value.
-
 ## 3.5 — Who it's for, and Risk and trust — one sitting
 
 This step is asked, not detected. The advisor leads this sitting with the owner, in product terms:
@@ -391,12 +384,12 @@ Follow-up: `/superheroes:configure`.
 2. **Per-role preference.** Record the provisional defaults (or owner picks from this turn)
    into `core.md`'s machine block
    `enginePreferences: {reviewer, implementation, briefCheck, pilot}` via `core_md` (schemaVersion 2).
-   Optionally, `enginePreferences.seatPins` holds a per-review-panel-seat pin map (vendor required; model and effort optional per seat).
+   Optionally, `enginePreferences.seatPins` pins a reviewer seat (vendor required, model and effort optional); a pin is applied only where a reviewer panel that holds the seat is picked with `seat_map.py compose`: the light lane's usual step, `light-seats`, and a full-lane review read none.
    An absent block reads as `claude` for every role **except `briefCheck`, which falls open to
    `codex`** (the cross-vendor default — a brief-check on the host model is a disclosed degradation).
    When Codex is selected and no concrete model pin exists, explain the effective codex defaults.
    Codex tier map: each Claude tier that has a codex peer runs the codex model that `model_registry.codex_peer_for_claude_tier` names (`lib/model_registry.py` is its one source; the configure readout shows the effective model per role), and `fable` has none.
-   A Codex pin may name `gpt-6.2-sol` (the default), the pin-only `gpt-5.6-sol`, `gpt-6-sol` or `gpt-6.1-sol` (any role with a codex cell, at that role's own effort), or `gpt-6.2-astra` (the codex ladder's top rung) or the pin-only `gpt-6-astra` on `reviewer-deep` only at effort `high`; a pin to the retired `gpt-5.6-terra` is refused (`model-retired`; `model_registry.retired_model_reason` names the text).
+   A Codex pin may name `gpt-6.2-sol` (the default), the pin-only `gpt-5.6-sol`, `gpt-6-sol` or `gpt-6.1-sol` (any role with a codex cell, at that role's own effort), or `gpt-6.2-astra` (the codex ladder's top rung) or the pin-only `gpt-6-astra` on `reviewer-deep` only at effort `high`, or the pin-only `gpt-6.3-astra` on `reviewer-deep` or `reviewer` at effort `high`; a pin to the retired `gpt-5.6-terra` is refused (`model-retired`; `model_registry.retired_model_reason` names the text).
    `max` effort is owner opt-in only (never a default).
 
 3. **Show the build authorization — never apply it.** If an external **implementation** engine

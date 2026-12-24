@@ -2,7 +2,7 @@
 """PreToolUse(Bash) approver — the plugin approves its own review-loop and build helper scripts (#2140).
 
 Reads the PreToolUse payload from stdin. When the Bash command is, as a whole, one plain call
-`python3 [-B] <plugin root>/lib/<name>.py [args…]` with `<name>` on `APPROVED_SCRIPTS` (eight of THIS
+`python3 [-B] <plugin root>/lib/<name>.py [args…]` with `<name>` on `APPROVED_SCRIPTS` (nine of THIS
 plugin's own scripts), and the worktree guard's classifier does not deny it, it emits
 `permissionDecision: "allow"`. For every other input it stays silent.
 
@@ -14,10 +14,20 @@ other program, any compound or variable form (`;`, `&&`, `|`, a redirect, `$ROOT
 backtick), the `round_driver.py` verbs `run-verify` and `rule`, and a `round_driver.py` call that
 carries `--verify-command`, `--break-it-interpreter` or `--records-path` (or an argparse
 abbreviation of any), because the first two hand a command line to a later run and the third names
-a file the driver later replaces with the records export. A listed script may write only its own
+a file the driver later replaces with the records export, and any `review_loop.py` call whose first
+argument is not `start`, `next`, `abandon` or `tests`, or that carries a bare `--`.
+
+`review_loop.py tests` runs the project's own test command, so it is approved only as the one call
+`next` asks for: its arguments are `--session-dir` and the folder, and nothing else, and the review
+saved in that folder is as the program saved it and has asked for a test run. No argument of the call
+is ever the command: the program reads it again from the project's own saved calibration, and runs
+nothing when it is not the one the review was planned with. A listed script may write only its own
 fixed file names under a session or store directory its caller names; a script that writes to a path
-its caller names verbatim stays off the list. For the round driver, the session's saved state must
-also match the stamp the driver wrote beside it, so a hand-edited `loop-state.json` gets no decision.
+its caller names verbatim stays off the list. The one exception: `review_loop.py` writes
+`--result-file` only when that path does not exist or already holds an earlier result of this kind,
+so it can replace no other file (the program enforces it). For the round driver, the session's saved
+state must also match the stamp the driver wrote beside it, so a hand-edited `loop-state.json` gets
+no decision.
 
 Contract (fail-closed — "closed" here means no decision, never allow):
 
@@ -43,7 +53,9 @@ from session_contract import MIRROR_FILE, STATE_FILE  # noqa: E402
 APPROVED_SCRIPTS = frozenset((
     "round_driver.py", "break_it.py", "review_store.py", "mode_reconcile.py",
     "calibration_resolve.py", "size_count.py", "order_lint.py", "dispatch_guard.py",
+    "review_loop.py",
 ))
+REVIEW_LOOP_VERBS = ("start", "next", "abandon", "tests")  # `tests` must also pass `_tests_asked`
 ROUND_DRIVER_VERBS = frozenset((
     "next", "submit", "record-result", "record-missing", "advance",
     "attest", "checkpoint",
@@ -127,6 +139,40 @@ def _session_state_is_drivers(rest, cwd):
         return False
 
 
+def _tests_asked(rest, cwd):
+    """True when `rest` (the tokens after `tests`) is exactly `--session-dir VALUE` or `--session-dir=VALUE` and the
+    review saved in that folder has asked for a test run. Never raises: any error is False."""
+    try:
+        # axis: the folder is the only argument, so the call can say nothing else to the program
+        if len(rest) == 2 and rest[0] == "--session-dir":
+            session_dir = rest[1]
+        elif len(rest) == 1 and rest[0].startswith("--session-dir="):
+            session_dir = rest[0][len("--session-dir="):]
+        else:
+            return False
+        if not session_dir:
+            return False
+        if not os.path.isabs(session_dir):
+            if not isinstance(cwd, str) or not os.path.isabs(cwd):
+                return False
+            # the program opens the normalized path, so the folder checked is the folder used
+            session_dir = os.path.normpath(os.path.join(cwd, session_dir))
+        else:
+            session_dir = os.path.normpath(session_dir)
+        import review_loop_state
+        # axis: `load` answers only a state whose sum and schema are the program's own
+        state = review_loop_state.load(session_dir)
+        if state is None:
+            return False
+        # axis: only a review at its test step
+        if state.get("step") != "tests":
+            return False
+        # axis: only a review that has asked for a run
+        return state.get("wantRun") is True
+    except Exception:
+        return False
+
+
 def _match(payload, roots):
     # 1. a Bash call with a string command
     # axis: only a Bash tool call with a string command can be approved
@@ -183,7 +229,7 @@ def _match(payload, roots):
     if name not in APPROVED_SCRIPTS:
         return None
 
-    # 7. the round driver: one of the eight verbs, and no flag that hands it a command line or a caller-named export path
+    # 7. the round driver: one of the seven verbs, and no flag that hands it a command line or a caller-named export path
     if name == "round_driver.py":
         # axis: the first token after the driver is an allowed verb (`run-verify`, `rule`, `--help`, an option, nothing refuse)
         if not rest or rest[0] not in ROUND_DRIVER_VERBS:
@@ -199,6 +245,14 @@ def _match(payload, roots):
                     return None
         # axis: a driver call whose session state does not match the driver's own mirror stamp gets no decision
         if not _session_state_is_drivers(rest[1:], payload.get("cwd")):
+            return None
+
+    # 7, for the review program: one of its four verbs and no `--`; `tests` only as `next` asked for it
+    if name == "review_loop.py":
+        # axis: the first argument is an allowed verb (`--help`, an option, nothing refuse) and no argument is `--`
+        if not rest or rest[0] not in REVIEW_LOOP_VERBS or "--" in rest:
+            return None
+        if rest[0] == "tests" and not _tests_asked(rest[1:], payload.get("cwd")):
             return None
 
     # 8. the worktree guard's classifier has the last word

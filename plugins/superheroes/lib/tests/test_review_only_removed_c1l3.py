@@ -1,10 +1,7 @@
 """Detector for review-code's removed read-only path.
 
-Code review runs only as its one review-and-fix loop. This file proves, by running the shipped
-text rather than reading it:
+This file proves:
 
-- the removed-flags block in SKILL.md answers `--review-only` and `--post` plainly, exits 1, and
-  nothing after it runs; ordinary arguments pass through silently;
 - the verify refusal in reference/setup.md halts when the resolver reports a refusal or the
   command is empty, and passes only a configured command with no refusal;
 - the read-only path's text and contract file are gone from skills/review-code/.
@@ -34,7 +31,6 @@ SKILL_MD = os.path.join(REVIEW_CODE, "SKILL.md")
 SETUP_MD = os.path.join(REVIEW_CODE, "reference", "setup.md")
 HEADLESS_MD = os.path.join(REVIEW_CODE, "reference", "headless-presentation.md")
 
-NOTICE_ANCHOR = "**Two flags were removed"
 # The refusal message is read from its authoritative home, never re-typed here.
 NO_VERIFY_MESSAGE = review_code_config.VERIFY_REFUSAL_MESSAGE
 
@@ -44,33 +40,6 @@ needs_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is required
 def _read_lines(path):
     with open(path, encoding="utf-8") as fh:
         return fh.read().split("\n")
-
-
-def _removal_notice_span():
-    """(start, end, block): the notice paragraph's line index, the closing fence's index, and the
-    first bash fence after the paragraph (the removed-flags block)."""
-    lines = _read_lines(SKILL_MD)
-    start = next((i for i, line in enumerate(lines) if line.startswith(NOTICE_ANCHOR)), None)
-    assert start is not None, "SKILL.md: removed-flags paragraph %r not found" % NOTICE_ANCHOR
-    open_idx = next((i for i in range(start + 1, len(lines)) if lines[i].strip() == "```bash"), None)
-    assert open_idx is not None, "SKILL.md: no bash fence after the removed-flags paragraph"
-    close_idx = next((i for i in range(open_idx + 1, len(lines)) if lines[i].strip() == "```"), None)
-    assert close_idx is not None, "SKILL.md: removed-flags block is not closed"
-    block = "\n".join(lines[open_idx + 1:close_idx])
-    assert block.strip(), "SKILL.md: removed-flags block is empty"
-    return start, close_idx, block
-
-
-def _run_removed_flags_block(tmp_path, args):
-    """Run the block in a subshell, then a sentinel `touch "$MARK"` only when the block exited 0;
-    return (the block's own exit code, stdout, stderr, ran_after)."""
-    _, _, block = _removal_notice_span()
-    mark = tmp_path / "mark"
-    script = "(\n" + block + '\n)\nrc=$?\n[ "$rc" -eq 0 ] && touch "$MARK"\nexit "$rc"\n'
-    env = {"PATH": os.environ.get("PATH", ""), "REVIEW_CODE_ARGS": args, "MARK": str(mark)}
-    out = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True,
-                         timeout=60, stdin=subprocess.DEVNULL)
-    return out.returncode, out.stdout, out.stderr, mark.exists()
 
 
 def _verify_refusal_lines():
@@ -90,82 +59,6 @@ def _run_verify_refusal(verify_json):
     out = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True,
                          timeout=60, stdin=subprocess.DEVNULL)
     return out.returncode, out.stdout, out.stderr
-
-
-# --- the removed-flags block -------------------------------------------------
-
-
-def test_review_only_flag_is_answered_and_runs_nothing(tmp_path):
-    code, out, err, ran_after = _run_removed_flags_block(tmp_path, "--review-only")
-    assert code == 1, (out, err)
-    assert out == (
-        "review-code: --review-only was removed. Code review runs only as its one "
-        "review-and-fix loop, so nothing ran. Run /superheroes:review-code without --review-only.\n"
-    )
-    assert not ran_after, "the sentinel after the block ran: the flag did not stop the run"
-
-
-def test_post_flag_is_answered_and_runs_nothing(tmp_path):
-    code, out, err, ran_after = _run_removed_flags_block(tmp_path, "--post")
-    assert code == 1, (out, err)
-    assert out == (
-        "review-code: --post was removed. Code review runs only as its one "
-        "review-and-fix loop, so nothing ran. Run /superheroes:review-code without --post.\n"
-    )
-    assert not ran_after, "the sentinel after the block ran: the flag did not stop the run"
-
-
-@pytest.mark.parametrize("args", ["pr 12 --focus x", "branch", "--result-file /tmp/r.json", ""])
-def test_ordinary_arguments_pass_through(tmp_path, args):
-    code, out, err, ran_after = _run_removed_flags_block(tmp_path, args)
-    assert code == 0, (out, err)
-    assert out == "" and err == ""
-    assert ran_after, "the sentinel after the block did not run on an ordinary invocation"
-
-
-def test_a_removed_flag_among_other_arguments_is_still_answered(tmp_path):
-    code, out, _, ran_after = _run_removed_flags_block(tmp_path, "pr 12 --review-only --focus x")
-    assert code == 1
-    assert "--review-only was removed" in out
-    assert not ran_after
-
-
-@pytest.mark.parametrize("args", [
-    '--focus "check how --review-only is rejected"',
-    "--focus 'check how --review-only is rejected'",
-    '--focus "check how --post is rejected"',
-    "--focus=--review-only",
-    "--result-file '/tmp/--post.json'",
-    "--focus --review-only",
-    "--result-file --post",
-    "--focus",
-    "--result-file",
-    "--focus don't break it",
-], ids=["double-quoted", "single-quoted", "post-in-focus", "focus-equals", "result-file-quoted",
-        "flag-shaped-focus-value", "flag-shaped-result-file-value", "trailing-focus",
-        "trailing-result-file", "unbalanced-quote"])
-def test_a_removed_flag_inside_an_argument_value_is_not_a_flag(tmp_path, args):
-    code, out, err, ran_after = _run_removed_flags_block(tmp_path, args)
-    assert code == 0, (out, err)
-    assert out == "" and err == ""
-    assert ran_after, "the sentinel after the block did not run on an invocation with no removed flag"
-
-
-@pytest.mark.parametrize("args, flag", [
-    ("--focus don't --review-only", "--review-only"),
-    ('--focus "notes" --review-only', "--review-only"),
-    ("--focus don't --post", "--post"),
-    ('--result-file "a b.json" --post', "--post"),
-], ids=["unbalanced-quote-beside-flag", "quoted-focus-beside-flag", "unbalanced-quote-beside-post",
-        "quoted-result-file-beside-post"])
-def test_a_removed_flag_beside_a_value_is_still_answered(tmp_path, args, flag):
-    code, out, err, ran_after = _run_removed_flags_block(tmp_path, args)
-    assert code == 1, (out, err)
-    assert out == (
-        "review-code: %s was removed. Code review runs only as its one "
-        "review-and-fix loop, so nothing ran. Run /superheroes:review-code without %s.\n" % (flag, flag)
-    )
-    assert not ran_after, "the sentinel after the block ran: the flag did not stop the run"
 
 
 # --- the verify refusal ------------------------------------------------------
@@ -213,19 +106,14 @@ def _review_code_files():
             yield os.path.join(root, name)
 
 
-def _text_outside_the_removal_notice(path):
+def _text(path):
     with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    if os.path.abspath(path) != os.path.abspath(SKILL_MD):
-        return text
-    start, end, _ = _removal_notice_span()
-    lines = text.split("\n")
-    return "\n".join(lines[:start] + lines[end + 1:])
+        return fh.read()
 
 
-def test_no_file_names_the_review_only_flag_outside_the_removal_notice():
+def test_no_file_names_the_review_only_flag():
     hits = [os.path.relpath(p, PLUGIN) for p in _review_code_files()
-            if "--review-only" in _text_outside_the_removal_notice(p)]
+            if "--review-only" in _text(p)]
     assert hits == []
 
 
@@ -236,7 +124,7 @@ def test_the_headless_presentation_contract_file_is_gone():
 def test_no_file_names_a_review_only_or_unverified_verify_mode():
     pattern = re.compile(r"mode:\s*`?(review-only|unverified)")
     hits = [os.path.relpath(p, PLUGIN) for p in _review_code_files()
-            if pattern.search(_text_outside_the_removal_notice(p))]
+            if pattern.search(_text(p))]
     assert hits == []
 
 

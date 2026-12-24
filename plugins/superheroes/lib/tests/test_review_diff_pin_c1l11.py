@@ -14,8 +14,8 @@ import review_base_guard as rbg
 import review_diff_bytes
 
 _IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-_SKILL = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills", "review-code", "SKILL.md"
+_OLD_LOOP = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills", "review-code", "reference", "old-loop.md"
 )
 
 
@@ -196,7 +196,7 @@ def test_t5_the_numstat_check_agrees_with_the_pinned_producer(tmp_path):
 
 
 def test_t6_the_skill_command_is_the_constant():
-    with open(_SKILL, encoding="utf-8") as handle:
+    with open(_OLD_LOOP, encoding="utf-8") as handle:
         text = handle.read()
     fences = re.findall(r"```bash\n(.*?)```", text, flags=re.DOTALL)
     fence = next(block for block in fences if "diff.txt.tmp" in block)

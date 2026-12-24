@@ -19,7 +19,8 @@ are gone with them; no lib/*.js copy-holders remain):
 - Base-guard refusal reasons                           (home: review_base_guard.py)
 - Omission floor + PR-body marker semantics (§10.7)   (home: CONVENTIONS.md §10.7;
   copy-holders: review-discipline.md, skills/workhorse/reference/handback.md § The owner half,
-  review-code step 7, pr_body_regions.py; the charter's PR-body skeleton under § Handing back holds
+  skills/review-code/reference/old-loop.md § PR-body honesty check, pr_body_regions.py; the charter's
+  PR-body skeleton under § Handing back holds
   the slot marker, the advisor reminder and the close link)
 - Session modes                                       (home: review_base_guard.py)
 - Wave-watch verbs and exit contract                     (home: wave_watch.py)
@@ -1011,21 +1012,19 @@ def _review_discipline_ship_phase_honesty():
     return m.group(0)
 
 
-def _review_code_step_7():
-    text = _read("skills/review-code/SKILL.md")
-    m = re.search(
-        r"7\. \*\*PR-body honesty check.*?(?=\n8\. |\nDetermine the verdict)",
-        text,
-        re.DOTALL,
-    )
-    assert m, "review-code SKILL.md step 7 not found"
-    return m.group(0)
+_OLD_LOOP_HONESTY_LABEL = "skills/review-code/reference/old-loop.md § PR-body honesty check"
+
+
+def _old_loop_honesty_check():
+    parts = _read("skills/review-code/reference/old-loop.md").split("\n## PR-body honesty check\n")
+    assert len(parts) == 2, "old-loop.md: expected exactly one '## PR-body honesty check' heading"
+    return parts[1].split("\n## ", 1)[0]
 
 
 # CONVENTIONS §10.7 carries two distinct marker families, and only one of them propagates.
 #
 # The OMISSION FLOOR family is a PR-body contract every copy-holder restates, so §11 drift
-# applies to it: review-discipline.md, handback.md and review-code step 7 must each carry it.
+# applies to it: review-discipline.md, handback.md and old-loop.md § PR-body honesty check must each carry it.
 _FLOOR_MARKERS = frozenset({
     "<!-- superheroes:build-record -->",
     "<!-- superheroes:degradations -->",
@@ -1035,9 +1034,8 @@ _FLOOR_MARKERS = frozenset({
 # that keys on them is the advisor's own backstop. (Authorship is no longer uniform — #794 moved
 # advisor-vet to builder-emitted, stamped into the empty slot with a reminder comment beneath it,
 # while the other two stay advisor-authored at vet.) It is deliberately NOT propagated to the
-# copy-holders — a build's pre-handback review-code runs in BRANCH mode, before any PR body or vet
-# exists, so requiring these of review-code step 7 would manufacture a finding nothing can satisfy
-# (CONVENTIONS §13: no machinery without a consumer).
+# copy-holders — the floor's copy-holders are read before any vet exists, so requiring these of them
+# would manufacture a finding nothing can satisfy (CONVENTIONS §13: no machinery without a consumer).
 _VET_RECEIPT_MARKERS = frozenset({
     "<!-- superheroes:vet-receipt -->",
     "<!-- superheroes:pending-proposals -->",
@@ -1088,12 +1086,9 @@ _OMISSION_FLOOR_ENUMERATION_PINS = {
         "**not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation**\n"
         "(sorted in skills/workhorse/reference/handback.md § Disclosed degradations)."
     ),
-    "skills/review-code/SKILL.md step 7": (
-        "enumerate (1) each deferred DoD row, (2) each blocking or important dispositions-table "
-        "finding not fixed (by severity, not disposition label), and (3) each costly disclosed degradation "
-        "under `<!-- superheroes:degradations -->` (bullets, or **None** when empty)"
-    ),
 }
+# A copy-holder with no sentence pin: its heading, its terms and its markers are checked, and its words are free.
+_OMISSION_FLOOR_UNPINNED = frozenset({_OLD_LOOP_HONESTY_LABEL})
 
 # Home pin: §10.7's row 3 names the costly class. The copy check cannot see a home-only revert, because
 # "costly disclosed degradation" contains "disclosed degradation".
@@ -1234,12 +1229,11 @@ def _assert_omission_floor_matches_home(copy_text, label, home, marker_text=None
     the section carrying its three rows."""
     marker_text = copy_text if marker_text is None else marker_text
     row_terms, markers = _omission_floor_expectations_from_home(home)
-    assert label in _OMISSION_FLOOR_ENUMERATION_PINS, (
-        "%s: copy-holder passed with no enumeration pin registered — "
-        "add an entry to _OMISSION_FLOOR_ENUMERATION_PINS alongside the caller's copy-holder list"
-        % label
+    assert (label in _OMISSION_FLOOR_ENUMERATION_PINS) != (label in _OMISSION_FLOOR_UNPINNED), (
+        "%s: copy-holder registered neither in _OMISSION_FLOOR_ENUMERATION_PINS nor in _OMISSION_FLOOR_UNPINNED, "
+        "or in both" % label
     )
-    pin_norm = _anchor_whitespace_normalize(_OMISSION_FLOOR_ENUMERATION_PINS[label])
+    pin_norm = _anchor_whitespace_normalize(_OMISSION_FLOOR_ENUMERATION_PINS.get(label, ""))
     copy_norm = _anchor_whitespace_normalize(copy_text)
     assert pin_norm in copy_norm, (
         "%s: three-row omission-floor enumeration drifted" % label
@@ -1272,7 +1266,7 @@ def test_omission_floor_matches_conventions_10_7():
         ("rubric/review-discipline.md (Ship-phase honesty)", _review_discipline_ship_phase_honesty(), None),
         # handback.md states the floor's rows in § The owner half and its markers further down.
         (_HANDBACK_OWNER_HALF_LABEL, _handback_owner_half(), _read(_HANDBACK_DOC)),
-        ("skills/review-code/SKILL.md step 7", _review_code_step_7(), None),
+        (_OLD_LOOP_HONESTY_LABEL, _old_loop_honesty_check(), None),
     )
     for label, text, marker_text in copies:
         _assert_omission_floor_matches_home(text, label, home, marker_text)
@@ -4184,42 +4178,6 @@ def test_round_driver_no_fail_open_branch_default_for_session_mode():
     text = _read("lib/round_driver.py")
     assert 'or "branch"' not in text
     assert "or 'branch'" not in text
-
-
-_REVIEW_CODE_SKILL_MODE_DOC = "skills/review-code/SKILL.md"
-
-
-def _review_code_skill_shell_mode_assignments(doc_path=_REVIEW_CODE_SKILL_MODE_DOC):
-    """Parse MODE=<value> from bash fences in review-code SKILL.md (session-mode pin)."""
-    text = _read(doc_path)
-    assignments = []
-    for fence in re.findall(r"```bash\n(.*?)```", text, re.DOTALL):
-        assignments.extend(re.findall(r"\bMODE=([^\s;]+)", fence))
-    return assignments
-
-
-def test_review_code_skill_shell_mode_assignments_match_session_mode_modes():
-    """T1: shell-fence MODE= assignments equal session_mode.MODES exactly."""
-    import session_mode
-
-    assignments = _review_code_skill_shell_mode_assignments()
-    assert len(assignments) >= 2, (
-        "review-code SKILL.md: expected at least two MODE= assignments in bash fences, "
-        "found %d (anti-vacuity)" % len(assignments)
-    )
-    assert set(assignments) == set(session_mode.MODES), (
-        "review-code SKILL.md MODE= assignments %r must equal session_mode.MODES %r"
-        % (sorted(set(assignments)), sorted(session_mode.MODES))
-    )
-
-
-def test_review_code_skill_shell_mode_assignments_anti_vacuity():
-    """T2: shell-fence pin must find at least two MODE= assignments."""
-    assignments = _review_code_skill_shell_mode_assignments()
-    assert len(assignments) >= 2, (
-        "review-code SKILL.md: MODE= parse found %d assignment(s); need >= 2"
-        % len(assignments)
-    )
 
 
 def test_session_mode_guards_derive_through_resolve():

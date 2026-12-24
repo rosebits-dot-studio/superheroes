@@ -5879,7 +5879,8 @@ def test_review_continuation_ignores_diff_base(tmp_path):
         proc.wait(timeout=2)
 
 
-def _grade_state_with_view_meta(tmp_path, view_meta, *, omit_view_meta=False, run_name="run"):
+def _grade_state_with_view_meta(tmp_path, view_meta, *, omit_view_meta=False, run_name="run",
+                                cited="SUPERHEROES_REVIEW_DIFF.patch"):
     run_dir = str(tmp_path / run_name)
     repo_root, view = _manual_open_review_run(tmp_path, run_dir)
     records, _ = ED._journal_read(run_dir)
@@ -5893,7 +5894,7 @@ def _grade_state_with_view_meta(tmp_path, view_meta, *, omit_view_meta=False, ru
     with open(path, "w", encoding="utf-8") as fh:
         for rec in records:
             fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
-    stdout = json.dumps({"findings": [], "investigated": ["SUPERHEROES_REVIEW_DIFF.patch"]})
+    stdout = json.dumps({"findings": [], "investigated": [cited]})
     with open(os.path.join(run_dir, "attempt-1.stdout"), "w", encoding="utf-8") as fh:
         fh.write(stdout)
     with open(os.path.join(run_dir, "attempt-1.stderr"), "w", encoding="utf-8") as fh:
@@ -5909,7 +5910,7 @@ def _grade_state_with_view_meta(tmp_path, view_meta, *, omit_view_meta=False, ru
     ED._journal_append(run_dir, {"kind": "attempt-ended", "attempt": 1, **ended})
     records, _ = ED._journal_read(run_dir)
     state = ED._journal_state(records)
-    patch_path = os.path.join(view["path"], "SUPERHEROES_REVIEW_DIFF.patch")
+    patch_path = os.path.join(view["path"], cited)
     with open(patch_path, "w", encoding="utf-8") as fh:
         fh.write("diff\n")
     return run_dir, state
@@ -5934,6 +5935,16 @@ def test_grade_review_view_meta_diff_path_rejects_patch_only_investigation(tmp_p
         tmp_path,
         {"diffPath": "SUPERHEROES_REVIEW_DIFF.patch", "headSha": "abc"},
     )
+    grade = ED._grade_review_attempt(run_dir, state, 1)
+    assert grade.get("forfeit") is True
+    assert grade.get("reason") == ED.engine_adapter.REVIEW_FORFEIT_VACUOUS
+    assert "generated-artifact" in grade.get("investigatedRejected", [])
+
+
+def test_grade_review_view_meta_extra_file_rejects_a_staged_note_as_investigation(tmp_path):
+    # axis: a review that cites only a note staged for it; credited with having read the project
+    run_dir, state = _grade_state_with_view_meta(
+        tmp_path, {"diffPath": None, "extraFiles": ["notes.md"], "headSha": "abc"}, cited="notes.md")
     grade = ED._grade_review_attempt(run_dir, state, 1)
     assert grade.get("forfeit") is True
     assert grade.get("reason") == ED.engine_adapter.REVIEW_FORFEIT_VACUOUS

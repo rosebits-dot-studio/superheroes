@@ -113,7 +113,7 @@ def test_native_stacks_keeps_never_bring_current_mid_review():
     # axis: the section keeps the rule that a layer is not brought current while its review loop is open
     section = _stays_current()
     _assert_mid_review_catch_up_is_refused(section)
-    assert "`view-head-anchor-mismatch`" in section
+    assert "`moved`" in section
 
 
 def test_native_stacks_holds_no_stop_and_restart_wording():
@@ -130,7 +130,7 @@ def test_native_stacks_pushes_a_layer_before_its_review():
     assert "pushes the layer's branch and has its draft pull request open" in section
     assert "before `review-code` starts on a layer" in section
     assert "pushes them again before any fresh review session" in section
-    assert "`view-head-anchor-mismatch`" in section
+    assert "`no-pull-request`" in section
 
 
 # --- review-code ----------------------------------------------------------------------------------
@@ -144,12 +144,14 @@ def test_review_code_docs_hold_no_retired_stack_tokens():
 
 
 def test_review_code_skill_says_the_session_reads_the_pinned_base_and_catches_up_at_handback():
-    # axis: the replacement paragraph names the pinned base, that a move never stops the session, and the returning review
-    text = _flat(_text(_REVIEW_SKILL))
-    assert "reads the layer against the base commit pinned at Setup for its whole run" in text
-    assert "a move of the lower layer never stops it" in text
-    assert "The layer catches up at handback" in text
-    assert "reviewed as a returning PR" in text
+    # axis: the stacked-PR line names the pinned base, that a move never stops the review, and the returning review
+    line = _text(_REVIEW_SKILL).split("- **A stacked pull request:**", 1)[1]
+    text = _flat(re.split(r"\n(?=- |#+ )", line, maxsplit=1)[0])  # up to the next bullet, the next heading or the end
+    assert "pins the base commit" in text
+    assert "never stops the review" in text
+    assert "catches up at handback" in text
+    assert "returning review" in text
+    assert "rubric/native-stacks.md` § How a stack stays current" in text
 
 
 # --- the builder's catch-up rules (native-stacks.md) ------------------------------------------------

@@ -19,6 +19,7 @@ if _LIB_DIR not in sys.path:
 import canon  # noqa: E402
 import core_md  # noqa: E402
 import guardian_sweep  # noqa: E402
+import model_registry  # noqa: E402
 import review_settings  # noqa: E402
 
 HOME_PROJECT_CONFIGURATION = "projectConfiguration"
@@ -243,6 +244,22 @@ ITEMS = (
         "shape": "boolean",
         "plugin_default": False,
     },
+    {
+        "number": 24,
+        "slug": "reviewLooksModel",
+        "name": "Review: the model that reads the change",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "looksModel",
+        "plugin_default": None,
+    },
+    {
+        "number": 25,
+        "slug": "reviewChecksModel",
+        "name": "Review: the model that does both checks",
+        "home": HOME_PROJECT_CONFIGURATION,
+        "shape": "checksModel",
+        "plugin_default": None,
+    },
 )
 
 _SLUG_INDEX = {item["slug"]: item for item in ITEMS}
@@ -443,6 +460,18 @@ def _validate_advisor_issues(value):
     return None
 
 
+def _listed_model_for(role):
+    """The validator of a model name some vendor lists for ``role``; blank or unlisted is refused."""
+    def validate(value):
+        name = value.strip() if isinstance(value, str) else ""
+        # axis: a model no vendor lists for the role is refused
+        if any(name == model for vendor in model_registry.vendors()
+               for model, _effort in model_registry.allowlist(role, vendor)):
+            return None
+        return REASON_MALFORMED_VALUE
+    return validate
+
+
 _VALIDATORS = {
     "advisorIssues": _validate_advisor_issues,
     "prose": _validate_prose,
@@ -457,6 +486,8 @@ _VALIDATORS = {
     "guardianCadence": _validate_guardian_cadence,
     "severityLadder": _validate_severity_ladder,
     "riskAndTrust": _validate_risk_and_trust,
+    "looksModel": _listed_model_for("reviewer-deep"),
+    "checksModel": _listed_model_for("reviewer"),
 }
 
 

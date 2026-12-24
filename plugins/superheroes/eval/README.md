@@ -96,11 +96,11 @@ subagent. There are `4 agents × 2 fixtures × 2 variants = 16` dispatches. (The
 variant pair (baseline, improved) for a given `(agent, fixture)` gets the SAME
 diff, profile, and CLAUDE.md — only the pasted agent file and pasted rubric differ.
 
-The prompt template **mirrors how `review-code` dispatches its specialists** (see
-`skills/review-code/SKILL.md` → "Dispatch Specialists in Parallel"): a context-only
+The prompt template **mirrors how a review started on the old loop dispatches its specialists** (see
+`skills/review-code/reference/auto-fix-loop.md` § Specialist Dispatch Prompt Template): a context-only
 block naming the diff path, the base rubric, the profile, the CLAUDE.md, and the
 findings output path, plus the binding diff-scope and verification rules. The one
-difference from production is that `review-code` dispatches a bundled agent **by
+difference from production is that the old loop dispatches a bundled agent **by
 `subagent_type`** (the methodology is the agent's own system prompt); here we
 A/B two *versions* of that methodology, so we paste the agent file and the rubric
 inline into a generic subagent instead.
@@ -150,7 +150,7 @@ e.g. `$OUT/<x>.<fixture>.<variant>.json`.
 
 Because the fixtures are frozen on disk (not a live git tree), subagents read the
 diff/profile/CLAUDE.md directly from `<EVAL_DIR>/fixtures/<fixture>/`. There is no
-worktree, no PR, no prior-comments file — those `review-code` context lines are
+worktree, no PR, no prior-comments file — those old-loop context lines are
 intentionally omitted.
 
 ## Scoring

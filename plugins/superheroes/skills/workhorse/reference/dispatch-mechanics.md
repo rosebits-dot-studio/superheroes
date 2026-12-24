@@ -140,9 +140,8 @@ authorized entrypoint, `dispatch-review` or `dispatch-write` with `--max-wait`.
 ### Concurrent batches
 
 A batch is independent when its members share no result dependency, no writable worktree, and no
-output path. Independent work orders, a review panel's dimensions, a round's verifier clusters, and
-a round's audit targets are such batches. Send an independent batch out concurrently. That is the
-shape, not a permission.
+output path. Independent work orders, and a light review's reviewer and test reviewer, are such
+batches. Send an independent batch out concurrently. That is the shape, not a permission.
 
 1. Give every member its own `--run-dir`.
 2. Launch each member with a short positive slice. A zero slice launches nothing on
@@ -170,15 +169,10 @@ so each dispatch fits one turn.
 
 ### Skill-owned seats
 
-The native shape binds the dispatches you invoke directly. Seats a skill owns and dispatches
-itself, `review-code`'s panel and its fixer, keep that skill's own dispatch contract, and you do not
-wrap or re-channel them. `review-code` owns their bounds: slice size, structural timeout, retry
-ladder, and the rule that the caller composes no per-dispatch watchdog
-(`skills/review-code/reference/auto-fix-loop.md`). Its codex and cursor seats run the native shape,
-and its claude seats are native subagents. A build whose review seats ran either way owes no
-native-shape disclosure for them. The skill's hand-rolled engine fallback does not follow the
-native shape and still owes the disclosure when used. The in-place fixer stays a foreground Bash
-dispatch, because `dispatch-write` refuses a primary checkout (`cwd-primary-checkout`).
+The native shape binds the dispatches you invoke directly. `review-code` owns its reviewers'
+dispatches: the review program starts and waits for them, and you only call it again
+(`skills/review-code/SKILL.md` § The loop). You do not wrap or re-channel them, and you owe no
+native-shape disclosure for them.
 
 ### Park when the poll cannot fit
 
@@ -265,10 +259,8 @@ A session's working folder can reset between commands: the shell's current direc
 the project root mid-session with no notice, so a bare `git apply` or `git commit` then lands on the
 primary checkout, not the build worktree. **Every mutating git call in a worktree build names the
 worktree** (`git -C <worktree> …`). A `cd` holds only within the call that makes it, and a script
-sets its own directory before it does anything. `round_driver.py next` takes the repository root
-from the process's working folder unless the session recorded one, so run each `next` call where its
-working folder is the build worktree: from a script that changes into the worktree first, never on
-the strength of a `cd` made in an earlier call. When unsure, check before the write:
+sets its own directory before it does anything. A review's `start` takes the build worktree as
+`--repo-root`, and each `next` reads it back. When unsure, check before the write:
 `git -C <worktree> rev-parse --show-toplevel` names the build worktree.
 
 ## Launch slice vs continuation slice
@@ -547,9 +539,10 @@ payload with no surviving `investigated` path for **every** kind including `grou
 `detail: result-kind-mismatch`. The pin is journaled when the run is **opened**; on a
 continuation an omitted pin inherits the journaled value, while a supplied pin that disagrees —
 including on a run opened without one — refuses `run-dir-result-kind-mismatch` (`attempts: 0`, no
-spawn); a run's identity is fixed at open. **Panel** seats pass the **`findings`** pin; the **verify
-phase** passes the **`verdicts`** pin; synthesis judges emit `{"grouping": [...]}`; fix auditors
-emit `{id, ruling, reason}`. When unset, all four kinds are accepted. Per-id audit rulings still
+spawn); a run's identity is fixed at open. A reviewer passes the **`findings`** pin. In a review
+started on the old loop, the verify phase passes the **`verdicts`** pin, synthesis judges emit
+`{"grouping": [...]}`, and fix auditors emit `{id, ruling, reason}`. When unset, all four kinds are
+accepted. Per-id audit rulings still
 do not travel through this verb. A non-terminal `{"reason": "running", "terminal": false}` is **not**
 a forfeit. It carries a **`graded`** list describing each attempt that has already ended — each entry
 names `resultKind` and its payload when that attempt graded `ok`. Re-invoke **`dispatch-review`**
@@ -660,7 +653,7 @@ BRIEF_SEAT='{"vendor":"'"$BRIEF_ENGINE"'","model":"'"$BRIEF_ENGINE_MODEL"'","eff
 # the standing lens below must be inside it (see "The standing lens", after this recipe)
 # Keep $BRIEF_PROGRESS outside $RUN_DIR — non-empty run-dir → run-dir-not-empty-unopened
 # Gate first — four-key seat carries role inside --seat; the gate runs as its own call with the seat JSON written out (the BRIEF_SEAT value above), not a shell variable
-# Write this call as one line with the real paths — review-code `SKILL.md` § Auto-Fix Loop.
+# Write this call as one plain line with the real paths.
 python3 -B <plugin root>/lib/dispatch_guard.py check --seat '<the brief-check seat JSON, written out>'
 # LAUNCH — fresh --run-dir outside the repo; no --diff-base
 python3 -B "$ROOT_DIR/lib/engine_dispatch.py" dispatch-review \
@@ -723,7 +716,7 @@ and the contract we designed against was never real. *Teaching example.* A codex
 `codex exec --output-schema` was handed a schema that is valid JSON Schema but invalid under OpenAI
 strict mode. Every codex review dispatch failed at request time with a 400, and none ever
 succeeded. A silent fallback to **the host model** made the loss read as a working cross-vendor
-panel. The same class returns whenever a hand-rolled schema meets a vendor's rules: request-time
+review. The same class returns whenever a hand-rolled schema meets a vendor's rules: request-time
 400s, and re-dispatches of a review that had already come back clean. One local validation of the
 foreign contract's rules at brief time would have cost minutes.
 
@@ -731,10 +724,11 @@ foreign contract's rules at brief time would have cost minutes.
 
 **Before a helper writes any code, be in the full lane.** A light build types its own code, so one that
 needs a helper moves up first (`rubric/review-discipline.md` § A build that moves up a lane). **Before
-`review-code` starts, name who wrote the code.** Put the model family of every helper or engine that
-wrote or fixed any of it in `MAKER_FAMILIES`, or a helper's own family can be seated to review its work
-(`skills/review-code/reference/setup.md` § Compose the panel seat map). A commit that carries a helper's
-code ends with a `Maker-Family: <family>` trailer, so a session that takes over the branch can fill it with
+`review-code` starts, name who wrote the code.** Give the model family of everyone who wrote or fixed any
+of it, yours and every helper's or engine's, as `--maker` on `start` (once each) and as `makers` in the
+answers file of a fix turn, or a maker's own family can be seated to review its work
+(`skills/review-code/SKILL.md` § The loop). A commit that carries a helper's code ends with a
+`Maker-Family: <family>` trailer, so a session that takes over the branch can fill them with
 `git log --format='%(trailers:key=Maker-Family,valueonly)' <base>..HEAD`.
 
 To pick a route for a helper, run `native_engine.py route` first and follow what it names. A plain
@@ -807,8 +801,7 @@ and never spawns; `dispatch-abandon` abandons a run directory. Omitting `--max-w
 terminal in 540 s slices (below the 600 s foreground-conversion boundary on harness 2.1.219). The
 runner owns the bound — its per-attempt timeout, journal, and bounded slice — so **do not compose a
 separate per-dispatch watchdog** on top of it. **`cwd` must be a linked build worktree** — a primary
-checkout is refused (`cwd-primary-checkout`) — which is exactly why this is the workhorse's
-implementer path and not review-code's in-place fixer path.
+checkout is refused (`cwd-primary-checkout`).
 
 ### Size tripwire at fold (`sizeTripwire`)
 

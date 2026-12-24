@@ -122,6 +122,9 @@ NATIVE_SCHEMA_NAME = "native-schema.json"
 RUN_KIND_REVIEW = session_contract.RUN_KIND_REVIEW
 # Consumers import engine_adapter.REVIEW_RESULT_KINDS — never restate the tuple (CONVENTIONS §11).
 REVIEW_RESULT_KINDS = engine_adapter.REVIEW_RESULT_KINDS
+# The new program's kinds reach a run through the library entry only; the CLI choices stay today's.
+LOOP_RESULT_KINDS = engine_adapter.LOOP_RESULT_KINDS
+ALL_REVIEW_RESULT_KINDS = engine_adapter.ALL_REVIEW_RESULT_KINDS
 _REVIEW_RESULT_KINDS_CHOICES_CONTRACT = (
     "choices:" + ",".join(str(kind) for kind in REVIEW_RESULT_KINDS)
 )
@@ -4780,7 +4783,7 @@ def _engagement_telemetry(tool_calls):
 def _engagement_with_read(engagement, *, result_kind=None, items=None):
     """Attach engagement.read and telemetry from observed attempt evidence. Never raises."""
     read_input = {"engagement": engagement}
-    if items is not None and result_kind in REVIEW_RESULT_KINDS:
+    if items is not None and result_kind in ALL_REVIEW_RESULT_KINDS:
         read_input[result_kind] = items
     out = dict(engagement)
     out["telemetry"] = _engagement_telemetry(engagement.get("toolCalls"))
@@ -4814,7 +4817,7 @@ def _attach_review_rejection_fields(result, rejected_records=(), rejected_reason
 
 def _review_result_payload(result, kind):
     """Whether a review result carries a payload for kind, and the value to copy. Never raises."""
-    if kind not in REVIEW_RESULT_KINDS:
+    if kind not in ALL_REVIEW_RESULT_KINDS:
         return False, None
     if result.get("resultKind") != kind:
         return False, None
@@ -4833,7 +4836,7 @@ def _parse_review_has_payload(res):
     if not res.get("ok"):
         return False
     kind = res.get("resultKind")
-    if kind not in REVIEW_RESULT_KINDS:
+    if kind not in ALL_REVIEW_RESULT_KINDS:
         return False
     has_payload, payload = _review_result_payload(res, kind)
     if not has_payload:
@@ -4859,6 +4862,9 @@ def _generated_artifacts_from_view_meta(view_meta):
         config_diff_path = view_meta.get("configDiffPath")
         if isinstance(config_diff_path, str) and config_diff_path:
             generated = generated + (config_diff_path,)
+        extra_files = view_meta.get("extraFiles")
+        if isinstance(extra_files, list):
+            generated = generated + tuple(p for p in extra_files if isinstance(p, str) and p)
     return generated
 
 
@@ -4946,7 +4952,7 @@ def _build_running_graded(run_dir_real, state):
             entry = {"attempt": att}
             if grade.get("ok"):
                 kind = grade.get("resultKind")
-                if kind in REVIEW_RESULT_KINDS:
+                if kind in ALL_REVIEW_RESULT_KINDS:
                     entry["resultKind"] = kind
                     has_payload, payload = _review_result_payload(grade, kind)
                     if has_payload:
@@ -5280,8 +5286,11 @@ def _admit_native_review_result(run_dir_real, attempt, opened, engagement, echo_
 
     expected_result_kind = opened.get("expectedResultKind")
     branch_kind = branch.get("resultKind")
-    if (expected_result_kind in REVIEW_RESULT_KINDS
-            and branch_kind in REVIEW_RESULT_KINDS
+    # A run opened with one of today's kinds sorts a new-program answer out at its schema, as before.
+    other_kinds = (ALL_REVIEW_RESULT_KINDS if expected_result_kind in LOOP_RESULT_KINDS
+                   else REVIEW_RESULT_KINDS)
+    if (expected_result_kind in ALL_REVIEW_RESULT_KINDS
+            and branch_kind in other_kinds
             and branch_kind != expected_result_kind):
         has_payload, payload = _review_result_payload(branch, branch_kind)
         engagement = _engagement_with_read(
@@ -5298,6 +5307,11 @@ def _admit_native_review_result(run_dir_real, attempt, opened, engagement, echo_
     if schema_err:
         return _native_review_forfeit(engagement, schema_err)
 
+    if branch_kind in LOOP_RESULT_KINDS and isinstance(branch.get(branch_kind), dict):
+        # axis: a field the run's prompt did not ask for reads as null when the answer leaves it out
+        for name in opened.get("mayOmit") or ():
+            branch[branch_kind].setdefault(name, None)
+
     ok, validation_reason, _validation_detail = engine_result_channel._validate_with_detail(
         declared, envelope)
     if not ok:
@@ -5313,6 +5327,11 @@ def _admit_native_review_result(run_dir_real, attempt, opened, engagement, echo_
         )
 
     kind = branch.get("resultKind")
+    if kind in LOOP_RESULT_KINDS:
+        parsed = engine_adapter.parse_loop_answer(kind, branch)
+        if parsed.get("ok"):
+            return parsed
+        return _native_review_parser_refusal_forfeit(engagement, envelope, branch, echo_nonce)
     parser = engine_adapter._REVIEW_CONTRACT_PARSERS.get(kind)
     if parser is None:
         return _native_review_parser_refusal_forfeit(engagement, envelope, branch, echo_nonce)
@@ -5359,7 +5378,12 @@ def _finish_review_grade_from_parse(
                 rejected_reasons=rejected_reasons,
             )
 
-    if not _parse_review_has_payload(res) and not accepted:
+    # A new-program answer is ok only when carried and from a seat seen to act: its items or a tool call.
+    loop_kind = kind in LOOP_RESULT_KINDS
+    if loop_kind and stamped is not None and stamped.get("read") == "engaged":
+        return {"ok": True, "resultKind": kind, kind: payload, "engagement": stamped}
+
+    if loop_kind or (not _parse_review_has_payload(res) and not accepted):
         engagement = _engagement_with_read(engagement, result_kind=kind, items=[])
         return {
             "forfeit": True,
@@ -5386,7 +5410,7 @@ def _finish_review_grade_from_parse(
         }
 
     expected_kind = opened.get("expectedResultKind")
-    if expected_kind in REVIEW_RESULT_KINDS and kind != expected_kind:
+    if expected_kind in ALL_REVIEW_RESULT_KINDS and kind != expected_kind:
         engagement = _engagement_with_read(
             engagement, result_kind=kind, items=payload if has_payload else [])
         return {
@@ -5975,7 +5999,7 @@ def _supervise(run_dir_real, *, run_kind, deadline, run_engine=None):
                             "attempts": latest, "engagement": grade["engagement"],
                         }
                         kind = grade.get("resultKind")
-                        if kind in REVIEW_RESULT_KINDS:
+                        if kind in ALL_REVIEW_RESULT_KINDS:
                             terminal_ok["resultKind"] = kind
                             has_payload, payload = _review_result_payload(grade, kind)
                             if has_payload:
@@ -6203,7 +6227,7 @@ def _open_review_run(run_dir_real, *, engine, argv, cwd, timeout, retry_timeout,
                      progress_path, repo_root=None, mode="review",
                      expected_result_kind=None, pr_body_source_path=None,
                      echo_nonce=None, base_prompt=None, resolved_inputs=None,
-                     claude_mode=None, nothing_to_group=False):
+                     claude_mode=None, nothing_to_group=False, may_omit=None):
     journal_root = _journal_root_for_run_dir(run_dir_real)
     repo_root_real, repo_id = _repo_root_and_id(repo_root)
     try:
@@ -6283,10 +6307,12 @@ def _open_review_run(run_dir_real, *, engine, argv, cwd, timeout, retry_timeout,
         record["nativeSchemaPath"] = native_schema_path
     if cfg is not None:
         record["configDir"] = cfg
-    if expected_result_kind in REVIEW_RESULT_KINDS:
+    if expected_result_kind in ALL_REVIEW_RESULT_KINDS:
         record["expectedResultKind"] = expected_result_kind
     if nothing_to_group:
         record["nothingToGroup"] = True
+    if may_omit:
+        record["mayOmit"] = list(may_omit)
     effective_nonce = review_findings_schema.effective_nonce(echo_nonce)
     if effective_nonce is not None:
         record["echoNonce"] = effective_nonce
@@ -6314,7 +6340,7 @@ def dispatch_review(*args, seat=None, prompt_path=None,
                     run_dir=_PARAM_UNSET, max_wait=_PARAM_UNSET, order_id=None, diff_base=None,
                     mode=None, claude_mode=None, expected_result_kind=None,
                     pr_body_path=None, session_dir=None, leave_out_file=None,
-                    nothing_to_group=False, **kwargs):
+                    nothing_to_group=False, named_commits=None, extra_files=None, may_omit=None, **kwargs):
     """Reviewer-scoped dispatch in the repository under review (#665). An unresolvable repo root is
     a named refusal (attempts: 0). Never raises: any unexpected internal failure (build_argv,
     the injected run_engine, parse_result) is converted to a structured fall-open result so the
@@ -6367,7 +6393,7 @@ def dispatch_review(*args, seat=None, prompt_path=None,
                     mode=mode or sanitized_view.MODE_REVIEW,
                 )
         if expected_result_kind is not None:
-            if not isinstance(expected_result_kind, str) or expected_result_kind not in REVIEW_RESULT_KINDS:
+            if not isinstance(expected_result_kind, str) or expected_result_kind not in ALL_REVIEW_RESULT_KINDS:
                 return _entry_refusal_terminal(
                     _expected_result_kind_invalid_refusal(
                         expected_result_kind, mode or sanitized_view.MODE_REVIEW,
@@ -6419,7 +6445,8 @@ def dispatch_review(*args, seat=None, prompt_path=None,
             claude_mode=claude_mode, resolved_claude_mode=resolved_claude_mode,
             expected_result_kind=expected_result_kind,
             pr_body_path=pr_body_path, session_dir=session_dir, cloud_history=cloud_history,
-            leave_out_file=leave_out_file, nothing_to_group=nothing_to_group is True)
+            leave_out_file=leave_out_file, nothing_to_group=nothing_to_group is True,
+            named_commits=named_commits, extra_files=extra_files, may_omit=may_omit)
         stamped = dict(result)
         stamped["mode"] = resolved_mode["mode"] or (mode or sanitized_view.MODE_REVIEW)
         stamped["claudeMode"] = resolved_claude_mode["claudeMode"]
@@ -6453,7 +6480,8 @@ def _dispatch_review_impl(seat, *, prompt_path,
                           mode=None, claude_mode=None, resolved_mode=None,
                           resolved_claude_mode=None, expected_result_kind=None,
                           pr_body_path=None, session_dir=None, cloud_history=None,
-                          leave_out_file=None, nothing_to_group=False):
+                          leave_out_file=None, nothing_to_group=False, named_commits=None,
+                          extra_files=None, may_omit=None):
     """Reviewer-scoped dispatch in the repository under review (#665). The role is HARD-CODED
     'review' (read-only sandbox) — this API cannot emit a workspace-write dispatch. In a cloud
     session `cloud_history`, when given, receives the history-completion answer under "cloudHistory"."""
@@ -6700,13 +6728,15 @@ def _dispatch_review_impl(seat, *, prompt_path,
                     history = {"ok": False, "reason": "raised"}
                 if cloud_history is not None:
                     cloud_history["cloudHistory"] = history
+            optional = {"leave_out": leave_out, "named_commits": named_commits,
+                        "extra_files": extra_files}
             try:
                 view = build_view(
                     repo_detail,
                     diff_base=diff_base,
                     pr_body_path=pr_body_path,
                     session_dir=session_dir,
-                    **({} if leave_out is None else {"leave_out": leave_out}),
+                    **{name: value for name, value in optional.items() if value is not None},
                 )
             except sanitized_view.SanitizedViewError as exc:
                 return _finish_preflight_terminal(
@@ -6831,7 +6861,7 @@ def _dispatch_review_impl(seat, *, prompt_path,
                 echo_nonce=echo_nonce, base_prompt=base_prompt,
                 resolved_inputs=resolved_inputs,
                 claude_mode=resolved_claude_mode["claudeMode"],
-                nothing_to_group=nothing_to_group,
+                nothing_to_group=nothing_to_group, may_omit=may_omit,
             )
             if not ok_open:
                 err = _attach_sanitized_view(_with_run_fields(
@@ -7698,7 +7728,7 @@ def _parse_review_attempt(run_dir_real, state, attempt):
             if not admitted.get("ok"):
                 return None
             kind = admitted.get("resultKind")
-            if kind not in REVIEW_RESULT_KINDS:
+            if kind not in ALL_REVIEW_RESULT_KINDS:
                 return None
             res = {"ok": True, "resultKind": kind}
             has_payload, payload = _review_result_payload(admitted, kind)
@@ -7729,7 +7759,7 @@ def _result_kind_and_content_from_parse(res):
     if not isinstance(res, dict) or not res.get("ok"):
         return None, None
     kind = res.get("resultKind")
-    if kind not in REVIEW_RESULT_KINDS:
+    if kind not in ALL_REVIEW_RESULT_KINDS:
         return None, None
     has_payload, payload = _review_result_payload(res, kind)
     if has_payload:
@@ -7885,6 +7915,17 @@ def _attempts_cost(run_dir_real, state):
         return None
 
 
+def _attempts_seconds(state):
+    """The wall time of every attempt summed, whatever the engine, or None when an attempt has none. Never raises."""
+    try:
+        secs = [slot["ended"]["wallSeconds"] for slot in state["attempts"].values()]
+        # axis: an attempt with no usable time leaves the run without one, never with a part of it
+        ok = secs and all(type(one) in (int, float) and 0 <= one < float("inf") for one in secs)
+        return sum(secs) if ok else None
+    except Exception:
+        return None
+
+
 def _calibration_capture_truncated(ended, stdout):
     """True when the stdout the calibration grade reads lost its head to the capture cap (so an earlier read may be gone).
 
@@ -8013,6 +8054,7 @@ def run_execution_record(run_dir):
             "recordDigest": record_digest,
             "observation": observation,
             "attemptsCost": _attempts_cost(run_dir_real, state),
+            "attemptsSeconds": _attempts_seconds(state),
             "promptSha256": prompt_sha256,
             "orderPromptSha256": opened.get("basePromptSha256"),
             "runKind": run_kind,

@@ -25,6 +25,7 @@ import project_config  # noqa: E402
 import guardian_store  # noqa: E402
 import guardian_sweep  # noqa: E402
 import guardian_vitals  # noqa: E402
+import leftover_review_settings  # noqa: E402
 import mode_reconcile  # noqa: E402
 import mode_registry   # noqa: E402
 import seat_map        # noqa: E402
@@ -429,11 +430,9 @@ def _size_exclude_view_lines(payload):
 def _break_it_interpreter_view_lines(payload):
     payload = payload if isinstance(payload, dict) else {}
     reason = payload.get("reason")
-    lines = ["### Break-it interpreter"]
+    lines = ["", "### Break-it interpreter"]
     if reason == core_md.BREAK_IT_INTERPRETER_REASON_MALFORMED:
-        lines.append(
-            "⚠ malformed: %s — Python break-it tests will not run until it is fixed or cleared"
-            % json.dumps(payload.get("value")))
+        lines.append("⚠ malformed: %s" % json.dumps(payload.get("value")))
     elif reason and reason != core_md.BUILDER_DISPATCH_REASON_ABSENT:
         lines.append("⚠ break-it interpreter unreadable: %s" % reason)
         if isinstance(payload.get("detail"), str):
@@ -443,13 +442,7 @@ def _break_it_interpreter_view_lines(payload):
     elif payload.get("declared") and isinstance(payload.get("value"), str):
         lines.append("set: %s" % payload["value"])
     else:
-        lines.append(
-            "(not set — Python break-it tests take their launcher from the verify command, "
-            "and do not run when it names none)")
-        if payload.get("suggestion"):
-            lines.append("suggested: %s" % payload["suggestion"])
-    lines.append(
-        'set it: /superheroes:configure → "Name the Python launcher for break-it tests"')
+        return []
     return lines
 
 
@@ -647,6 +640,12 @@ def _spec_reviewer_lines(eng):
     return lines
 
 
+def _old_review_setting_line(item):
+    name = "seatPins.%s" % engine_pref.safe_config_echo(item["seat"]) if item["seat"] else item["setting"]
+    line = "⚠ leftover review setting %s; to remove it: %s" % (name, item["remove"])
+    return "%s. %s" % (line, item["note"]) if item["note"] else line
+
+
 def render(cwd, *, root=None):
     """One plain-text screen — 'here is everything superheroes knows about this project'.
     Read-only; the FR-7 drift notice (if any) trails the profile, re-shown on every run."""
@@ -677,9 +676,7 @@ def render(cwd, *, root=None):
         out.append("")
         for line in _size_exclude_view_lines(data.get("sizeExclude")):
             out.append(line)
-        out.append("")
-        for line in _break_it_interpreter_view_lines(data.get("breakItInterpreter")):
-            out.append(line)
+        out.extend(_break_it_interpreter_view_lines(data.get("breakItInterpreter")))
         out.append("")
         for line in _spec_reviewer_lines(data.get("enginePrefs")):
             out.append(line)
@@ -710,9 +707,10 @@ def render(cwd, *, root=None):
         out.append("")
         for line in _size_exclude_view_lines(data.get("sizeExclude")):
             out.append(line)
-        out.append("")
-        for line in _break_it_interpreter_view_lines(data.get("breakItInterpreter")):
-            out.append(line)
+        out.extend(_break_it_interpreter_view_lines(data.get("breakItInterpreter")))
+        old_review = leftover_review_settings.found(cwd, core_md.core_path(cwd, root, persist_backfill=False))
+        # axis: each leftover setting has its line in the view, the interpreter's beside its own and each pin's below
+        out.extend(_old_review_setting_line(item) for item in old_review if not item["seat"])
         prefs = core.get("enginePreferences")
         prefs = prefs if isinstance(prefs, dict) else {}
         out.append("")
@@ -773,6 +771,7 @@ def render(cwd, *, root=None):
                 out.append(line)
         else:
             out.append("  (none; seats rotate over live vendors)")
+        out.extend(_old_review_setting_line(item) for item in old_review if item["seat"])
         rejected_seats = eng.get("invalidSeatPins") if isinstance(eng.get("invalidSeatPins"), dict) else {}
         if rejected_seats:
             out.append("Rejected seat pins (not applied — seat falls back to rotation):")

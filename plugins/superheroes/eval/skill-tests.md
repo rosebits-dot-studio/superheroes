@@ -30,7 +30,7 @@ states the expected behavior. The "Verified" column records the result of the la
 such pass; the "Fix" column flags cells whose prose had to be amended to match the
 intended behavior (see **Prose fixes applied**, end of file).
 
-Shared abbreviations: **R-CODE** = `skills/review-code/SKILL.md`, **R-INIT** =
+Shared abbreviations: **R-INIT** =
 `skills/review-init/SKILL.md`,
 **CONFIGURE** = `skills/configure/SKILL.md`, **BASE** = `rubric/review-base.md`,
 **LOOP** = `reference/review-loop.md`, **DOCTOR** = `lib/repo_doctor.py`.
@@ -38,6 +38,8 @@ Shared abbreviations: **R-CODE** = `skills/review-code/SKILL.md`, **R-INIT** =
 ---
 
 ## 1. Profile presence
+
+P1 to P3 happen only in a review started on the old loop.
 
 | # | Trigger | Expected behavior | Implements (file:section) | Verified | Fix |
 |---|---------|-------------------|----------------------------|----------|-----|
@@ -47,6 +49,8 @@ Shared abbreviations: **R-CODE** = `skills/review-code/SKILL.md`, **R-INIT** =
 
 ## 2. Profile status
 
+S3 to S6 (the staleness nudge and the end-of-run confirmation) happen only in a review started on the old loop.
+
 | # | Trigger | Expected behavior | Implements (file:section) | Verified | Fix |
 |---|---------|-------------------|----------------------------|----------|-----|
 | S1 | Profile `status: stable` (or `confirmed` on the core/layer path) | Normal operation. Calibration is read from the profile/core fields; no status-driven posture change. | BASE "Where calibration comes from"; review-code reference/setup.md § "Read the verify story from core calibration" | yes | already correct |
@@ -54,15 +58,17 @@ Shared abbreviations: **R-CODE** = `skills/review-code/SKILL.md`, **R-INIT** =
 | S3 | Profile is **stale** — material drift detected (`rubric-version` advanced, `schema` outdated, ≥ DEP_THRESHOLD added deps, new top-level src dir, or verify-command / default-branch no longer resolves) | The review **runs to completion normally** (drift is informational only at Setup — "Do NOT act on `drift` here"). **After** the review output, a **single non-blocking nudge** line is printed — only when `message` is non-null. | review-code reference/setup.md § Staleness self-check; LOOP "Staleness nudge (end of run)"; DOCTOR "Material drift is ANY of" | yes | already correct |
 | S4 | Stale profile, but the same drift signal was already dismissed (`nudge-ack` contains its `signal_hash`) | The nudge is **suppressed** — printed only when `nudge_acked` is false. Re-fires only once the signal changes (a new `signal_hash`). | LOOP "Staleness nudge (end of run)"; DOCTOR (`nudge_acked = signal_hash in nudge-ack`) | yes | already correct |
 | S5 | User dismisses / ignores the staleness nudge | Record the dismissal by writing the doctor's `signal_hash` into the profile's `nudge-ack` map (the only profile write the nudge makes, and only on dismissal). | LOOP "Recording a dismissal (shared)" | yes | already correct |
-| S6 | Profile `status: provisional` during a review run | The end-of-run **provisional-profile confirmation** step is **not run** — the profile stays `provisional`. Confirmation happens only when the owner explicitly confirms via `/superheroes:configure` fix path (FR-18). | R-CODE §"Learning Loop & Staleness Nudge" (via LOOP "Provisional-profile confirmation"); CONFIGURE FR-18; configure/reference/fix.md §4 | yes | reframed for shipped flow |
+| S6 | Profile `status: provisional` during a review run | The end-of-run **provisional-profile confirmation** step is **not run** — the profile stays `provisional`. Confirmation happens only when the owner explicitly confirms via `/superheroes:configure` fix path (FR-18). | LOOP "Provisional-profile confirmation"; CONFIGURE FR-18; configure/reference/fix.md §4 | yes | reframed for shipped flow |
 
 ## 3. Verify command (review-code)
 
+This is the verify story of a review started on the old loop; V2 also gives the full lane's refusal.
+
 | # | Trigger | Expected behavior | Implements (file:section) | Verified | Fix |
 |---|---------|-------------------|----------------------------|----------|-----|
-| V1 | Profile `## Verify` has `command: <cmd>` | `VERIFY_CMD="<cmd>"`. The orchestrator's **verify gate** AND the **fixer** both run `VERIFY_CMD` from the user's working tree, non-interactively, with a timeout. **Non-zero exit = HALT / `CHECK_FAILED`** — surface failing output, do not re-review on a broken tree. | review-code reference/setup.md § "Read the verify story from core calibration"; R-CODE §"The verify command" (`command:` branch); auto-fix-loop.md fixer prompt step 3 | yes | already correct |
-| V2 | The project sets no verify command, or the profile's `## Verify` says `mode: unverified` (a profile saying so reads as no command) | review-code **refuses at Setup, before any dispatch**: no reviewer runs, nothing is committed. It prints "Code review is not available until a verify command is set. Code review needs a command that verifies this project's code; set one with /superheroes:configure." | review-code `plugins/superheroes/skills/review-code/reference/setup.md` (the paragraph beginning "Read the verify story from core calibration") + `plugins/superheroes/skills/review-code/SKILL.md` § The verify command | yes | rewritten for shipped flow |
-| V3 | Profile `## Verify` has `mode: review-only` | Same as V2: a profile saying `mode: review-only` reads as no command, so review-code **refuses at Setup before any dispatch** and prints the same message. There is no single-pass or read-only fallback. | review-code `plugins/superheroes/skills/review-code/reference/setup.md` (the paragraph beginning "Read the verify story from core calibration") + `plugins/superheroes/skills/review-code/SKILL.md` § The verify command | yes | rewritten for shipped flow |
+| V1 | Profile `## Verify` has `command: <cmd>` | `VERIFY_CMD="<cmd>"`. The driver's **verify gate** (`run-verify`) runs `VERIFY_CMD` from the user's working tree, non-interactively, with a timeout; the fixing session never runs the full command. A first `fail` runs once more; any other result than a `pass` then halts. | review-code reference/setup.md § "Read the verify story from core calibration"; reference/round-driver.md § "The verify gate runs once more after one failure"; reference/auto-fix-loop.md § "Applying the fixes" step 3 | yes | already correct |
+| V2 | The project sets no verify command, or the profile's `## Verify` says `mode: unverified` (a profile saying so reads as no command) | review-code **refuses at Setup, before any dispatch**: no reviewer runs, nothing is committed. It prints "Code review is not available until a verify command is set. Code review needs a command that verifies this project's code; set one with /superheroes:configure." In the full lane, with no CI setting either, `start` refuses `no-tests`. | review-code `plugins/superheroes/skills/review-code/reference/setup.md` (the paragraph beginning "Read the verify story from core calibration"); full lane: `plugins/superheroes/lib/review_loop_inputs.py` (`no-tests`) | yes | rewritten for shipped flow |
+| V3 | Profile `## Verify` has `mode: review-only` | Same as V2: a profile saying `mode: review-only` reads as no command, so the review is refused as V2 says. There is no single-pass or read-only fallback. | review-code `plugins/superheroes/skills/review-code/reference/setup.md` (the paragraph beginning "Read the verify story from core calibration"); full lane: `plugins/superheroes/lib/review_loop_inputs.py` (`no-tests`) | yes | rewritten for shipped flow |
 
 ## 4. review-init branches
 
@@ -113,7 +119,7 @@ and `eval/RESULTS.md`).
 ## Prose fixes applied
 
 **Nine rows rewritten** in this file to match shipped flow (see Coverage
-summary). The review skill (`review-code`) covers the shared mechanisms (profile bootstrap, staleness self-check, end-of-run
+summary). A review started on the old loop covers the shared mechanisms (profile bootstrap, staleness self-check, end-of-run
 nudge/learning-loop, calibration precedence via `reference/review-loop.md`),
 and `review-init` covers create (detection + defaults, no interview),
 reconcile (diff disclosure, apply only via configure), migration, read-side

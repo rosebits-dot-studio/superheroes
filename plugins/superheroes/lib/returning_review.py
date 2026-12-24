@@ -16,7 +16,9 @@ The rule, in order; the first step that applies answers ``full``, otherwise the 
      (the earlier review did not finish): full. One gap is let through to step 5: a record whose only gap is
      CI pending on its final commit (it is normally written before CI finishes). It then counts as finished
      only when a CI reader (``ci_state``) says CI has since passed on that commit, or on a head with no
-     changed file; otherwise full.
+     changed file; otherwise full. A record that carries an ``ending`` block (a dict) is judged by that block
+     instead: ``codeRead`` exactly true counts as finished, whatever its ``status``, unless it is abandoned;
+     any other ``codeRead`` is full, whatever its ``status``.
   5. The changed files are those whose section's own change differs between ``base...lastReviewed`` and
      ``base...head`` (proven copies left out; ``index`` lines and hunk-header line numbers are not part of a
      file's own change); a diff git cannot produce is full; no changed file is changed, with nothing read.
@@ -375,22 +377,24 @@ def _ci_settled(ci_state, last_reviewed, head, files):
                    % (last_reviewed[:7], ", ".join(s if s is not None else "unreadable" for s in read)))
 
 
-def decide(repo_root, base, head, earlier, proven=(), git=None, ci_state=None):
+def decide(repo_root, base, head, earlier, proven=(), git=None, ci_state=None, stored_risk=None):
     """What a returning review reads: ``{"read": "full" | "changed", ...}``. Never raises: every fault reads
     ``full`` with a reason in ``why``. ``git`` is a test seam, ``git(argv) -> (returncode, stdout_text)`` with
     ``argv`` the arguments after ``git -C <repo_root>``; production leaves it None. ``ci_state(sha) -> str | None``
     reads CI's state on a commit; only ``"green"`` settles an earlier record written with CI pending (step 4), and
-    no reader, a reader that raises or any other answer leaves that record unfinished."""
+    no reader, a reader that raises or any other answer leaves that record unfinished. ``stored_risk``, when
+    given, is a ``core_md.read_risk_areas`` answer taken earlier that step 8 uses in place of the live read."""
     result = _result()
     try:
-        return _decide(result, repo_root, base, head, earlier, proven, git, ci_state=ci_state)
+        return _decide(result, repo_root, base, head, earlier, proven, git, ci_state=ci_state,
+                       stored_risk=stored_risk)
     except Exception as exc:  # total: a fault nobody foresaw is still a full read
         result["read"] = READ_FULL
         result["why"].append(_line(WHY_DIFF_UNREADABLE, "the decision failed on %s: %s" % (type(exc).__name__, exc)))
         return result
 
 
-def _decide(result, repo_root, base, head, earlier, proven, git, ci_state=None):
+def _decide(result, repo_root, base, head, earlier, proven, git, ci_state=None, stored_risk=None):
     # 1. the earlier record
     if earlier is None or (isinstance(earlier, dict) and earlier.get("ok") is False
                            and earlier.get("reason") == _MISSING_RECORD):
@@ -421,7 +425,12 @@ def _decide(result, repo_root, base, head, earlier, proven, git, ci_state=None):
     # 4. the earlier session finished
     # Axis: an earlier review that was abandoned or never reviewed reads full — see bite-proof record c1l11b_wo_d1_returning_session
     ci_pending = False
-    if earlier.get("status") not in _FINISHED_STATUSES or "abandoned" in earlier:
+    ending = earlier.get("ending")
+    if isinstance(ending, dict):
+        # axis: a record with an ending block is finished only when codeRead is exactly true and it is not abandoned, whatever its status
+        if ending.get("codeRead") is not True or "abandoned" in earlier:
+            return _full(result, WHY_INCOMPLETE, "the earlier review ended without reading the code, or was abandoned")
+    elif earlier.get("status") not in _FINISHED_STATUSES or "abandoned" in earlier:
         # Axis: an earlier record is let through unfinished only for CI pending on its final commit and nothing else — see bite-proof record c1l11d_wo_c_fold
         ci_pending = _ci_pending_only(earlier, last_reviewed)
         if not ci_pending:
@@ -481,7 +490,9 @@ def _decide(result, repo_root, base, head, earlier, proven, git, ci_state=None):
                      % (countable, countable_lines.COUNTABLE_LINES_BAR))
 
     # 7. the risk
-    delta_basis = lane_call.call(repo_root, list(paths))
+    # axis: a given stored read decides the risk, never the live file
+    delta_basis = (lane_call.call(repo_root, list(paths)) if stored_risk is None
+                   else lane_call.call_pinned(repo_root, list(paths), stored_risk))
     earlier_areas = _basis_areas(earlier.get("laneBasis"))
     if earlier_areas is None:
         return _full(result, WHY_BASIS_UNUSABLE, "the earlier review's risk basis cannot be read")

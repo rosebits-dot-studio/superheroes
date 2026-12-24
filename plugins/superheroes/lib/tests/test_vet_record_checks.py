@@ -18,6 +18,8 @@ if _HERE not in sys.path:
 
 import review_findings_schema  # noqa: E402
 import review_record as rr  # noqa: E402
+from review_loop_shapes import ENDED_NOT_REVIEWED  # noqa: E402
+from test_record_endings_2721 import block  # noqa: E402
 from test_review_record import GOOD_RUN, NO_STATUS, Fake, account, finding, reviewer  # noqa: E402
 
 _PLUGIN_ROOT = os.path.dirname(_LIB)
@@ -113,14 +115,16 @@ def _rebuild(name):
 
 
 def _rebuild_with_proven_copies():
-    """pr-d's record with the optional `provenCopies` and `decisionNotOnRecord` the writer builds only when the account carries them."""
+    """pr-d's record with the optional `provenCopies`, `decisionNotOnRecord` and `ending` the writer builds only when the account carries them."""
     acct, rd, _ = _scenarios()["pr-d"]
     # axis: the census resolves decisionNotOnRecord only from a record that carries it — see bite-proof record i2641_not_on_record_field (E-census-field)
     cited = finding("code-cited-ruling", title="A cited ruling is not on record", outcome="left-for-owner",
                     reason="needs the owner's call", decidedBy={"kind": "canon", "ref": "2026-01-01-aaaaaaaa-1"})
     acct = {**acct, "findings": [*acct["findings"], cited],
             "provenCopies": [{"file": "plugins/example/copy.md", "source": "plugins/example/source.md",
-                              "sha256": "a" * 64}]}
+                              "sha256": "a" * 64}],
+            # axis: a row naming a field the ending block lost resolves only from a record that carries the block
+            "ending": block(ENDED_NOT_REVIEWED, not_run=["a look did not run"])}
     return {**rr.build_record(acct, rd), "writtenAt": _FIXED_WRITTEN_AT}
 
 

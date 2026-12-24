@@ -184,14 +184,17 @@ Every PR that touches `plugins/superheroes/**` gets a real review before handbac
 no matter how small the diff or how it was built (direct build, external engine,
 fix PR, fast-follow):
 
-- Work driven through the review skills reviews itself — the cross-vendor review panel (review-code's, and for a spec the spec checks) is the review.
+- Work driven through the review skills reviews itself — the cross-vendor review (review-code's, and for a spec the spec checks) is the review.
 - **A direct build ends with `/superheroes:review-code`** (or an explicit
-  owner/owner-agent review) before the PR is handed back. The loop is cheap on
-  small diffs (scoped rounds, capped confirmations) — "too small to review" is
+  owner/owner-agent review) before the PR is handed back. A review is cheap on
+  small diffs — "too small to review" is
   exactly how past escapes shipped (see issue #183: the worst defects in this
   repo's history came from the handful of PRs that skipped review).
-- A review that **halts with an open blocker** (circuit breaker, park) is resolved
-  or explicitly owner-accepted in the PR body — never quietly merged.
+- A full-lane review that ends with an open problem goes to the advisor, and is
+  settled there (`plugins/superheroes/skills/review-code/SKILL.md`, the section
+  Settling an open problem). A light or micro review that halts with an open
+  blocker is resolved or explicitly owner-accepted in the PR body. Neither is
+  ever quietly merged.
 
 The convention also ships to plugin users: the canonical statement lives in
 `plugins/superheroes/rubric/review-discipline.md`, the SessionStart bootstrap injects the

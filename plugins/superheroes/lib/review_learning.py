@@ -57,7 +57,7 @@ FOCUS_HEADING = "## Focus hints"
 CLAUDE_MD = "CLAUDE.md"
 SUPERSEDES_KEY = "supersedes"  # optional on either kind: the Canon entry id a replacement retires
 DIMENSION_SEAT = review_seats.DIMENSION_SEAT
-_SEATS = set(DIMENSION_SEAT.values())
+_SEATS = set(DIMENSION_SEAT.values()) | set(review_seats.LOOP_REVIEWERS)
 _KNOWN = set(DIMENSION_SEAT) | _SEATS
 FALSE_CLAIM_MARKER = "false-pr-claim"  # an escape input item carrying this "marker" is a false PR claim, counted apart from escapes
 SEATING_SEATS = ("security", "premortem")
@@ -451,8 +451,8 @@ def _seats(name):
         tokens = part.split()
         if len(tokens) > 1 and tokens[-1] in _KNOWN:
             part = tokens[-1]
-        seat = DIMENSION_SEAT.get(part, part)
-        # only the known lens seats are seats: an audit, verifier, or phase label is not one and is not counted
+        seat = review_seats.loop_reviewer(part) or DIMENSION_SEAT.get(part, part)
+        # only the known lens seats and the program's reviewers are seats: an audit, verifier, or phase label is not one and is not counted
         if seat in _SEATS and seat not in out:
             out.append(seat)
     return out

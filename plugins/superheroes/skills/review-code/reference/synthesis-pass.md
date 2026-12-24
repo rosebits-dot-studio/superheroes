@@ -1,3 +1,5 @@
+**For a review started on the old loop** ([old-loop.md](old-loop.md)). One passage other callers use today: the document reviews' acceptance fold (`loop_synthesis.py`).
+
 ## Contents
 
 Fail-closed synthesis fold (`loop_synthesis.py`) for the doc-loop acceptance path.
