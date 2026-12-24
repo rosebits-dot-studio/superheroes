@@ -33,9 +33,6 @@ CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_loop.py")
 TURNS = 2
 ANSWERS, RULINGS, DELTA = "answers.json", "rulings.json", "changed-since-review.patch"
 START = "start.json"
-SHAPE = ('{"answers": [{"id": "...", "done": "fixed|not a problem", "how": "one or two sentences with '
-         'file:line"}], "commits": ["<full sha of each fix commit>"], '
-         '"makers": ["<model family of everyone who wrote these fixes, helpers included>"]}')
 UNREAD = "unread:"  # with the file's path, the name the owner's go-ahead uses for a file no look read
 TESTS_NOT_RUN = "Tests: not run, because the review stopped."
 SEARCH = """You are a searcher. You search a fixed list of files for one described mistake and report every place that makes it. You do not review the change, judge how serious a place is, or fix anything.
@@ -583,7 +580,7 @@ def _fix_action(r, fault):
     faults = [text for text in [fault, *s["ruleFaults"]] if text]
     return {"action": "fix", "turn": s["turns"] + 1,
             "prompt": prompts.fix([_view(f, _TO_FIX) for f in _those(s, "open")]),
-            "answersFile": r.path(ANSWERS), "answersShape": SHAPE, "rulingsFile": r.path(RULINGS),
+            "answersFile": r.path(ANSWERS), "answersShape": prompts.FIX_REPLY, "rulingsFile": r.path(RULINGS),
             "fault": "; ".join(faults) or None, "held": [_view(f, _ASKED) for f in _those(s, "held")]}
 
 

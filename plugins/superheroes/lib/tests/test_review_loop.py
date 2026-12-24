@@ -368,7 +368,7 @@ def test_a_commit_from_outside_the_fix_fixes_nothing(tmp_path):
     made = world.commit()
     for sha in (base, "f" * 40, other, made[:7], out["step"]):
         assert "is not the full sha of a commit made since" in faulted(world, out, commits=[sha])
-    assert "names" not in out["prompt"] and "no commit is named" in faulted(world, out, commits=[])
+    assert '"commits"' in out["prompt"] and "no commit is named" in faulted(world, out, commits=[])
 
 
 def test_unusable_answers_cost_no_turn(tmp_path):

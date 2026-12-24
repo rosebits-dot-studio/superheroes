@@ -45,6 +45,23 @@ def sample(prompt):
     return _chosen(json.JSONDecoder().raw_decode(after[after.index("{"):])[0])
 
 
+def test_the_builders_own_sample_reply_is_taken_as_it_stands(tmp_path):
+    # axis: the reply the fix text shows; refused for a field it never named, or another than the action's own
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding())
+    out = world.run()
+    after = out["prompt"].split("write one JSON object to the answers file the program names: ", 1)[1]
+    reply, end = json.JSONDecoder().raw_decode(after)
+    assert after[:end] == out["answersShape"]
+    reply = _chosen(reply)
+    reply["answers"][0]["id"] = "LA1-1"
+    reply.update(commits=[world.commit("a = 3\n")], makers=["anthropic"])
+    with open(out["answersFile"], "w", encoding="utf-8") as fh:
+        json.dump(reply, fh)
+    out = world.drive(world.call("next"))
+    assert (out["ending"], out["testsPassed"]) == ("reviewed", True), out
+
+
 def asked(tmp_path, kind, prompt):
     """What the program tells the dispatch such a prompt's answer may leave out."""
     world = World(tmp_path)

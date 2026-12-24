@@ -158,7 +158,7 @@ You gave no answer for these findings: {ids}. Decide each one the same way and r
 You are the build session for this change. An independent reviewer read it and found the problems below. Work through each one in the code. Fix what is really wrong at its cause, with the smallest right change, and add or correct a test when one would have caught it. If the reviewer is mistaken, change nothing for that one and say why. Keep everything that already works working.
 Before you finish, run the tests for what you changed and make them pass. Commit. The program runs the project's own test command after this.
 
-End your reply with one JSON object in a ```json block: {"answers": [{"id": "...", "done": "fixed|not a problem", "how": "one or two sentences with file:line"}]}
+When you are done, write one JSON object to the answers file the program names: {"answers": [{"id": "...", "done": "fixed|not a problem", "how": "one or two sentences with file:line"}], "commits": ["<full sha of each fix commit>"], "makers": ["<model family of everyone who wrote these fixes, helpers included>"]}
 
 The problems:
 {problems}
