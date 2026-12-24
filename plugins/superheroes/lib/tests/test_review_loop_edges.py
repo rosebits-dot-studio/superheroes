@@ -18,9 +18,10 @@ import review_loop_shapes as shapes
 import review_record as rr
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
 from test_returning_review_c1l11 import Repo
-from test_review_loop import Ci, SEARCHED, check_that_says, next_session, ruling, with_finding
+from test_review_loop import SEARCHED, check_that_says, next_session, ruling, with_finding
 from test_review_loop_inputs import Project, git, in_repo, put
 from test_review_loop_record import DOC, LINK, Fake, data, found, post, readers, record
+from test_review_loop_test_line import FakeCi
 
 
 def result_of(path):
@@ -400,7 +401,7 @@ def test_a_retarget_while_waiting_for_the_ci_run_stops_the_review(tmp_path):
     # axis: the base branch while CI is waited for; a run for one base taken for another
     world = World(tmp_path, config={"ciWorkflow": "ci.yml", "reviewCiVerify": True})
     seen = {"head": "0" * 40, "base": "main"}
-    world.seams["ci"] = Ci()
+    world.seams["ci"] = FakeCi([])
     world.seams["pull_request"] = lambda ctx: {"state": "OPEN", "mergeable": "UNKNOWN", "baseRefName": seen["base"],
                                                "headRefOid": seen["head"], "baseChangedAt": None}
     assert world.run()["action"] == "push"

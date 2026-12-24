@@ -778,6 +778,8 @@ def _tests(r):
     if want == "wait":
         return None if r.left() else {"action": "again"}
     # axis: a pull request that was retargeted ends as not reviewed, also when nothing new was to be read
+    if after == "done":
+        _check_base(r)
     s.update(testsSaid=test_line.text(s["line"]), testsPassed=s["line"]["result"] == "pass", step=after,
              otherBase=s["line"]["why"] if s["line"].get("otherBase") else None)
     return None

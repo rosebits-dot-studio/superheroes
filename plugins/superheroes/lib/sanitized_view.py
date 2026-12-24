@@ -911,7 +911,8 @@ class _CatFileBatch:
             raise SanitizedViewError("sanitized-view-export-failed") from exc
         return b"".join(chunks)
 
-    def write_blob_to_file(self, oid, dest_fh, started, total_bytes):
+    def write_blob_to_file(self, oid, dest_fh, started, total_bytes, on_size=None):
+        """Stream one blob into ``dest_fh``, ``on_size`` told its size before the first byte."""
         _check_export_deadline(started)
         try:
             self._stdin.write(oid.encode("ascii") + b"\n")
@@ -921,6 +922,8 @@ class _CatFileBatch:
         size = self._read_header(oid)
         if total_bytes + size > SANITIZED_VIEW_EXPORT_MAX_BYTES:
             raise SanitizedViewError("sanitized-view-export-too-large")
+        if on_size is not None:
+            on_size(size)
         remaining = size
         while remaining > 0:
             _check_export_deadline(started)
@@ -1167,10 +1170,11 @@ def _import_cleaned_commits(repo_real, view_root, refs, started, shown):
             for mode, oid, path in _cleaned_tree(repo_real, sha, view_root, batch, started, shown):
                 _check_export_deadline(started)
                 if oid not in marks:
-                    body, total = batch.read_blob_bytes(oid, started, total)
-                    marks[oid] = len(marks) + 1
-                    proc.stdin.write(b"blob\nmark :%d\ndata %d\n" % (marks[oid], len(body)))
-                    proc.stdin.write(body)
+                    marks[oid] = mark = len(marks) + 1
+                    # axis: no blob is ever held whole, so a large tracked asset costs time and not memory
+                    total = batch.write_blob_to_file(
+                        oid, proc.stdin, started, total,
+                        on_size=lambda size, mark=mark: proc.stdin.write(b"blob\nmark :%d\ndata %d\n" % (mark, size)))
                     proc.stdin.write(b"\n")
                 quoted = _fast_import_quote(path)
                 commit.append(b"M %s :%d %s\n" % (mode.encode("ascii"), marks[oid], quoted))

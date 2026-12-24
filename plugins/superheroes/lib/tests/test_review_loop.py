@@ -10,6 +10,7 @@ import review_record as rr
 import sanitized_view
 from review_loop_fakes import (CALM, FAILS, LINK, WORDS, World, entry, finding, kept, listed, look, settled)
 from test_review_loop_inputs import git, put
+from test_review_loop_test_line import FakeCi, ci_run, pull_request
 
 SIXTY = {"m%02d.py" % i: "x = 1\n" for i in range(60)}
 SEARCHED = {"kind": "unchecked name", "search": "a name used before it is checked"}
@@ -933,31 +934,22 @@ def test_head_moved_between_calls_is_said_in_every_waiting_step(tmp_path):
     assert not world.tests_run
 
 
-class Ci:
-    """A CI whose clock jumps on every reading, so no test sleeps."""
-    now = 0
-
-    def clock(self):
-        self.now += 600
-        return self.now
-
-    def sleep(self, seconds):
-        pass
-
-
 def test_a_ci_project_is_asked_to_push_and_then_waits_for_its_run(tmp_path):
     # axis: the CI tests line; no push asked for, a CI project's command run here, or no answer read as passed
     world = World(tmp_path, config={"ciWorkflow": "ci.yml", "reviewCiVerify": True})
-    seen = {"head": "0" * 40}
-    world.seams["ci"] = Ci()
-    world.seams["pull_request"] = lambda ctx: {"state": "OPEN", "mergeable": "UNKNOWN", "baseRefName": "main",
-                                               "headRefOid": seen["head"], "baseChangedAt": None}
-    assert world.run()["action"] == "push"
+    seen, result = {"head": "0" * 40}, tmp_path / "result.json"
+    world.seams["pull_request"] = lambda ctx: pull_request(headRefOid=seen["head"])
+    assert world.run("--result-file", str(result))["action"] == "push"
     seen["head"] = world.head()
+    # the workflow's run on that head is still going at the first look and has succeeded at the second
+    row = {"head_sha": world.head(), "name": "ci.yml"}
+    ci = world.seams["ci"] = FakeCi([ci_run(status="in_progress", conclusion=None, **row)], [ci_run(**row)])
     assert world.call("next", "--max-wait", "0")["action"] == "again"
-    out = world.call("next")
-    assert (out["action"], out["ending"], out["testsPassed"]) == ("done", "reviewed", False), out
-    assert "gave no result" in out["tests"] and not world.tests_run
+    assert ci.reads == 1 and json.loads(read(result))["action"] == "halt"
+    out = world.drive(world.call("next"))
+    assert (out["action"], out["ending"], out["testsPassed"]) == ("done", "reviewed", True), out
+    assert "passed" in out["tests"] and not world.tests_run and not ci.reruns
+    assert json.loads(read(result))["action"] == "exit_clean"
 
 
 def test_max_wait_returns_again(tmp_path):

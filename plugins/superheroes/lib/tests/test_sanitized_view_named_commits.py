@@ -329,6 +329,43 @@ def test_odd_names_survive_in_a_named_commit(tmp_path):
     assert _git(view["path"], "status", "--porcelain") == b""
 
 
+def test_a_large_file_reaches_a_named_commit_in_small_pieces(tmp_path, monkeypatch):
+    # axis: how a tracked file gets into the copy's commits; a whole large asset held in memory
+    repo = _repo(tmp_path)
+    big = bytes(range(256)) * 40 + b"no newline at the end"
+    _write(repo, "asset.bin", big)
+    _write(repo, "empty.txt", b"")
+    first = _commit(repo)
+    _write(repo, "app.py", b"new\n")
+    _commit(repo)
+    monkeypatch.setattr(sv, "_CATFILE_READ_CHUNK", 1000)
+    real_popen, pieces = sv._git_popen, []
+
+    class Watched:
+        def __init__(self, pipe):
+            self.pipe = pipe
+
+        def write(self, data):
+            pieces.append(len(data))
+            return self.pipe.write(data)
+
+        def __getattr__(self, name):
+            return getattr(self.pipe, name)
+
+    def watched_popen(argv, **kwargs):
+        proc = real_popen(argv, **kwargs)
+        if "fast-import" in argv:
+            proc.stdin = Watched(proc.stdin)
+        return proc
+
+    monkeypatch.setattr(sv, "_git_popen", watched_popen)
+    view = sv.build_sanitized_view(repo, named_commits={"main": first})
+    assert sum(pieces) > len(big) and max(pieces) <= 1000
+    for name in ("HEAD", "main"):
+        assert _git(view["path"], "show", name + ":asset.bin") == big
+        assert _git(view["path"], "show", name + ":empty.txt") == b""
+
+
 @pytest.mark.parametrize("fault", ["fast-import-exit", "fast-import-missing", "deadline"])
 def test_named_commit_build_failure_refuses_and_removes_the_copy(tmp_path, monkeypatch, fault):
     # axis: a failure while the commits are built gives the one token and leaves no copy
