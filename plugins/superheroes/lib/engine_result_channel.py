@@ -18,6 +18,7 @@ import engine_adapter
 import model_registry
 import payload_contracts
 import review_findings_schema
+import review_loop_shapes
 import session_contract
 
 CHANNEL_NATIVE = "native"
@@ -488,6 +489,8 @@ def prechange_review_schema(engine, run_kind, expected_result_kind=None):
     """
     if run_kind != RUN_KIND_REVIEW or channel_for(engine) == CHANNEL_MARKER:
         return None
+    if expected_result_kind in engine_adapter.LOOP_RESULT_KINDS:
+        return None  # no run of a new-program kind predates the read list
     schema = _review_root_schema(expected_result_kind, read_parts=False)
     assert_strict_mode_valid(schema)
     return schema
@@ -778,13 +781,30 @@ def _review_branch_schema(kind, read_parts=True):
     }
 
 
+def _loop_branch_schema(kind):
+    """A new-program branch: the kind's name and its payload, nothing else."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["resultKind", kind],
+        "properties": {
+            "resultKind": {"type": "string", "enum": [kind]},
+            kind: review_loop_shapes.payload_schema(kind),
+        },
+    }
+
+
 def _review_root_schema(expected_result_kind, read_parts=True):
     kinds = REVIEW_RESULT_KINDS
     if expected_result_kind is not None:
-        if expected_result_kind not in REVIEW_RESULT_KINDS:
+        if expected_result_kind not in engine_adapter.ALL_REVIEW_RESULT_KINDS:
             raise ValueError("unknown expected_result_kind %r" % (expected_result_kind,))
         kinds = (expected_result_kind,)
-    branches = [_review_branch_schema(kind, read_parts) for kind in kinds]
+    branches = [
+        _loop_branch_schema(kind) if kind in engine_adapter.LOOP_RESULT_KINDS
+        else _review_branch_schema(kind, read_parts)
+        for kind in kinds
+    ]
     result_schema = branches[0] if len(branches) == 1 else {"anyOf": branches}
     return {
         "type": "object",
@@ -1140,6 +1160,15 @@ def review_result_contract_from_schema(schema, delivery=None):
         result_line = (
             "Write a JSON object whose root has exactly one property `result` wrapping the graded branch."
         )
+    if kinds[0] in engine_adapter.LOOP_RESULT_KINDS:  # such a kind is only ever declared alone
+        return "\n".join([
+            "Review result contract (your graded result file must match the declared schema):",
+            result_line,
+            "Deliver the answer the instructions above ask for as one JSON object whose single property "
+            "`result` holds `resultKind` (`%s`) and that answer object under `%s`." % (kinds[0], kinds[0]),
+            "Every property the schema declares is present; write null or an empty list where there is "
+            "nothing to say.",
+        ]) + "\n"
     lines = [
         "Review result contract (your graded result file must match the declared schema):",
         result_line,

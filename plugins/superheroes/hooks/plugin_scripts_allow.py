@@ -2,7 +2,7 @@
 """PreToolUse(Bash) approver — the plugin approves its own review-loop and build helper scripts (#2140).
 
 Reads the PreToolUse payload from stdin. When the Bash command is, as a whole, one plain call
-`python3 [-B] <plugin root>/lib/<name>.py [args…]` with `<name>` on `APPROVED_SCRIPTS` (eight of THIS
+`python3 [-B] <plugin root>/lib/<name>.py [args…]` with `<name>` on `APPROVED_SCRIPTS` (nine of THIS
 plugin's own scripts), and the worktree guard's classifier does not deny it, it emits
 `permissionDecision: "allow"`. For every other input it stays silent.
 
@@ -14,10 +14,15 @@ other program, any compound or variable form (`;`, `&&`, `|`, a redirect, `$ROOT
 backtick), the `round_driver.py` verbs `run-verify` and `rule`, and a `round_driver.py` call that
 carries `--verify-command`, `--break-it-interpreter` or `--records-path` (or an argparse
 abbreviation of any), because the first two hand a command line to a later run and the third names
-a file the driver later replaces with the records export. A listed script may write only its own
+a file the driver later replaces with the records export, and any `review_loop.py` call whose first
+argument is not `start`, `next` or `abandon` (`tests` runs the project's own command line, as
+`run-verify` does) or that carries a bare `--`. A listed script may write only its own
 fixed file names under a session or store directory its caller names; a script that writes to a path
-its caller names verbatim stays off the list. For the round driver, the session's saved state must
-also match the stamp the driver wrote beside it, so a hand-edited `loop-state.json` gets no decision.
+its caller names verbatim stays off the list. The one exception: `review_loop.py` writes
+`--result-file` only when that path does not exist or already holds an earlier result of this kind,
+so it can replace no other file (the program enforces it). For the round driver, the session's saved
+state must also match the stamp the driver wrote beside it, so a hand-edited `loop-state.json` gets
+no decision.
 
 Contract (fail-closed — "closed" here means no decision, never allow):
 
@@ -43,7 +48,9 @@ from session_contract import MIRROR_FILE, STATE_FILE  # noqa: E402
 APPROVED_SCRIPTS = frozenset((
     "round_driver.py", "break_it.py", "review_store.py", "mode_reconcile.py",
     "calibration_resolve.py", "size_count.py", "order_lint.py", "dispatch_guard.py",
+    "review_loop.py",
 ))
+REVIEW_LOOP_VERBS = ("start", "next", "abandon")
 ROUND_DRIVER_VERBS = frozenset((
     "next", "submit", "record-result", "record-missing", "advance",
     "attest", "checkpoint",
@@ -199,6 +206,12 @@ def _match(payload, roots):
                     return None
         # axis: a driver call whose session state does not match the driver's own mirror stamp gets no decision
         if not _session_state_is_drivers(rest[1:], payload.get("cwd")):
+            return None
+
+    # 7, for the review program: one of its three verbs, and no `--`
+    if name == "review_loop.py":
+        # axis: the first argument is an allowed verb (`tests`, `--help`, an option, nothing refuse) and no argument is `--`
+        if not rest or rest[0] not in REVIEW_LOOP_VERBS or "--" in rest:
             return None
 
     # 8. the worktree guard's classifier has the last word

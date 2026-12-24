@@ -40,6 +40,7 @@ import command_refusals  # noqa: E402  (refusals list shape + validator home; st
 import dispatch_outcome  # noqa: E402  (stdlib-only chokepoint; must not import engine_adapter)
 import payload_contracts  # noqa: E402  (single contract home below this layer; no upward import)
 import review_findings_schema  # noqa: E402  (findings-member schema home; #1145)
+import review_loop_shapes  # noqa: E402  (the new program's answer shapes)
 import round_phases  # noqa: E402  (verifier-verdict enum home; verification.VERDICTS re-exports same tuple)
 import claude_modes  # noqa: E402  (claude dispatch-mode vocabulary home; re-exported below)
 
@@ -48,6 +49,9 @@ REVIEW_FORFEIT_VACUOUS = dispatch_outcome.REASON_VACUOUS
 # Re-export result-kind enum for consumers (CONVENTIONS §11 Pattern 1). Producers emit these
 # literals; engine_dispatch and drift tests import this name, never restate the tuple.
 REVIEW_RESULT_KINDS = ("findings", "verdicts", "grouping", "ruling")
+# The new review program's kinds sit beside today's four: only a run opened with one declares it.
+LOOP_RESULT_KINDS = review_loop_shapes.KINDS
+ALL_REVIEW_RESULT_KINDS = REVIEW_RESULT_KINDS + LOOP_RESULT_KINDS
 
 # Claude dispatch modes — home is claude_modes.py; engine_adapter re-exports for consumers
 # (CONVENTIONS §11); engine_result_channel re-exports from here.
@@ -2128,6 +2132,31 @@ _REVIEW_CONTRACT_PARSERS = {
 }
 
 
+# Paths and enum values of a loop payload; every other string in it is external free text.
+_LOOP_UNSCRUBBED_KEYS = {"file", "severity", "security", "severityNow"}
+
+
+def _scrub_loop_value(value, key=None):
+    """Recursively scrub a loop payload's free text; list members answer to the list's key."""
+    if isinstance(value, dict):
+        return {k: _scrub_loop_value(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_loop_value(v, key) for v in value]
+    return value if key in _LOOP_UNSCRUBBED_KEYS else _scrub(value)
+
+
+def parse_loop_answer(kind, branch):
+    """Parse a new-program review branch: the scrubbed payload, or `unreadable`. Never raises."""
+    try:
+        payload = branch.get(kind)
+        if isinstance(payload, dict) and not review_loop_shapes.placeholder(payload):
+            return {"ok": True, "resultKind": kind, kind: _scrub_loop_value(payload),
+                    "investigated": []}
+    except Exception:
+        pass
+    return {"ok": False, "reason": "unreadable"}
+
+
 def _carries_findings(result):
     value = result.get("findings")
     if isinstance(value, list):
@@ -2212,10 +2241,29 @@ _REVIEW_PAYLOAD_SEMANTICS = {
 }
 
 
+def _loop_semantics(kind):
+    """A loop kind's payload is an object under its own name; only listed items make it non-empty."""
+    def carries(result):
+        value = result.get(kind)
+        return (True, value) if isinstance(value, dict) else (False, None)
+
+    def has_items(value):
+        return review_loop_shapes.has_items(kind, value)
+
+    return _ReviewPayloadSemantics(kind, carries, has_items, has_items)
+
+
+_LOOP_PAYLOAD_SEMANTICS = {kind: _loop_semantics(kind) for kind in LOOP_RESULT_KINDS}
+
+
+def _payload_semantics(kind):
+    return _REVIEW_PAYLOAD_SEMANTICS.get(kind) or _LOOP_PAYLOAD_SEMANTICS.get(kind)
+
+
 def review_payload_key(kind):
     """Return the payload key for kind from the home registry. Never raises."""
     try:
-        record = _REVIEW_PAYLOAD_SEMANTICS.get(kind)
+        record = _payload_semantics(kind)
         if record is None:
             return None
         return record.key
@@ -2228,7 +2276,7 @@ def review_payload_carried(result, kind):
     try:
         if not isinstance(result, dict):
             return False, None
-        record = _REVIEW_PAYLOAD_SEMANTICS.get(kind)
+        record = _payload_semantics(kind)
         if record is None:
             return False, None
         return record.carries(result)
@@ -2239,7 +2287,7 @@ def review_payload_carried(result, kind):
 def review_payload_nonempty(kind, value):
     """Whether a carried payload counts as non-empty for kind. Never raises."""
     try:
-        record = _REVIEW_PAYLOAD_SEMANTICS.get(kind)
+        record = _payload_semantics(kind)
         if record is None:
             return False
         return record.nonempty(value)
@@ -2252,7 +2300,7 @@ def review_payload_engaged(result, kind):
     try:
         if not isinstance(result, dict):
             return False
-        record = _REVIEW_PAYLOAD_SEMANTICS.get(kind)
+        record = _payload_semantics(kind)
         if record is None:
             return False
         carried, value = record.carries(result)
@@ -2566,7 +2614,7 @@ def engagement_read(result):
     try:
         if not isinstance(result, dict):
             return "unknown"
-        for kind in REVIEW_RESULT_KINDS:
+        for kind in ALL_REVIEW_RESULT_KINDS:
             if review_payload_engaged(result, kind):
                 return "engaged"
         eng = result.get("engagement")
