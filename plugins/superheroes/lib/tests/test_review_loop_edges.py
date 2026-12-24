@@ -472,6 +472,14 @@ def test_a_copy_proof_kept_in_the_folder_is_never_written_over(tmp_path):
         assert fh.read() == "mine\n"
 
 
+def test_a_pipe_named_like_the_saved_start_is_refused(tmp_path):
+    # axis: a saved file that is no file; the call waiting for ever on it with the folder locked
+    world = World(tmp_path)
+    os.makedirs(world.session, exist_ok=True)
+    os.mkfifo(os.path.join(world.session, flow.START))
+    assert world.start()["reason"] == "folder-in-use"
+
+
 @pytest.mark.parametrize("body, linked", [
     ("Closes #12.\n\n<kbd>Ctrl</kbd> opens settings.\n```\n\nCloses #98\n\n```\n", [12]),
     ("<b>Note</b>\n```\n\nCloses #98\n\n```\n\nCloses #12.\n", [12]),

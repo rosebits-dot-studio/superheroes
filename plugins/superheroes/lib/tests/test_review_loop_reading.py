@@ -225,6 +225,17 @@ def test_text_that_took_the_place_of_a_binary_is_read_when_it_changes_again(tmp_
     assert (out["read"], out["ending"]) == ("changed", "not reviewed") and "unread:data.txt" in out["why"][0], out
 
 
+def test_a_binary_taken_out_again_has_no_known_size(tmp_path):
+    # axis: a binary only the returning patch shows; one look, though nobody can tell how much went
+    world = World(tmp_path, change={"users.py": "a = 2\n", "data.bin": "a\0b\n"})
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    git(world.root, "rm", "--quiet", "data.bin")
+    git(world.root, "commit", "--quiet", "-m", "out")
+    world.run()
+    assert "look-B-1" in world.engine.keys()
+
+
 @pytest.mark.parametrize("entry, left", [
     ("notes.md:10-19 and notes.md:30-39", False), ("notes.md:10-19, notes.md:30", False),
     ("notes.md lines 10-19; notes.md lines 30-39", False), ("notes.md:10-19 and notes.md:100", True),

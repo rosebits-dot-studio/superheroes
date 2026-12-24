@@ -67,8 +67,11 @@ def _fresh(session, args, why):
 
 def _saved_args(session):
     """The arguments an earlier `start` saved in the folder, or None when they cannot be read."""
+    path = os.path.join(session, flow.START)
+    if not os.path.isfile(path):
+        return None
     try:
-        with open(os.path.join(session, flow.START), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             args = json.load(fh)
     except (OSError, ValueError, RecursionError):
         return None
