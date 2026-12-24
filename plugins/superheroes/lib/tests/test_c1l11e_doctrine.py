@@ -145,7 +145,8 @@ def test_review_code_docs_hold_no_retired_stack_tokens():
 
 def test_review_code_skill_says_the_session_reads_the_pinned_base_and_catches_up_at_handback():
     # axis: the stacked-PR line names the pinned base, that a move never stops the review, and the returning review
-    text = _flat(_slice(_text(_REVIEW_SKILL), "- **A stacked pull request:**", "\n- **"))
+    line = _text(_REVIEW_SKILL).split("- **A stacked pull request:**", 1)[1]
+    text = _flat(re.split(r"\n(?=- |#+ )", line, maxsplit=1)[0])  # up to the next bullet, the next heading or the end
     assert "pins the base commit" in text
     assert "never stops the review" in text
     assert "catches up at handback" in text

@@ -11,6 +11,7 @@ import core_md
 import leftover_review_settings as leftover
 import mode_registry
 import review_loop_state as rls
+import seat_map
 from review_loop_fakes import CALM, World
 from test_review_loop_inputs import CORE, Project, core, git, put
 
@@ -51,12 +52,15 @@ def test_each_seat_pin_and_the_interpreter_are_named(tmp_path):
                             ("breakItInterpreter", None)]
 
 
-def test_the_light_lanes_pins_carry_a_note(tmp_path):
-    # axis: the pins that still choose light lane reviewers say so, and no other does
-    found = leftover.found(repo(tmp_path, with_settings(core(), pins=dict(PINS, **{"test-reviewer": {}}))))
-    noted = [item["seat"] for item in found if item["setting"] == "seatPins" and item["note"]]
-    assert noted == ["code-reviewer", "test-reviewer", "test-role"]
-    assert "light lane" in found[0]["note"]
+def test_the_pins_a_composed_panel_still_reads_carry_a_note(tmp_path):
+    # axis: every seat a composed panel can hold says when to keep its pin, and no other does
+    pins = dict(PINS, **{"test-reviewer": {}, "architecture-reviewer": {}, "no-such-seat": {}})
+    found = leftover.found(repo(tmp_path, with_settings(core(), pins=pins)))
+    noted = {item["seat"] for item in found if item["setting"] == "seatPins" and item["note"]}
+    assert noted == {*seat_map.PANEL_ROSTER, "test-reviewer"}
+    assert {item["seat"] for item in found if item["setting"] == "seatPins"} - noted == {
+        "architecture-reviewer", "no-such-seat"}
+    assert "seat_map.py compose" in found[1]["note"]
 
 
 def test_the_interpreter_carries_a_note(tmp_path):
@@ -146,4 +150,4 @@ def test_the_settings_view_has_a_line_for_each(tmp_path):
     assert len(lines) == len(found) == 5
     for item in found:
         assert sum(item["remove"] in line for line in lines) == 1
-    assert sum("light lane" in line for line in lines) == 2
+    assert sum("seat_map.py compose" in line for line in lines) == 4

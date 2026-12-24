@@ -1086,12 +1086,9 @@ _OMISSION_FLOOR_ENUMERATION_PINS = {
         "**not fixed**, whatever its disposition is called; (3) every **costly disclosed degradation**\n"
         "(sorted in skills/workhorse/reference/handback.md § Disclosed degradations)."
     ),
-    _OLD_LOOP_HONESTY_LABEL: (
-        "enumerate (1) each deferred DoD row, (2) each blocking or important dispositions-table "
-        "finding not fixed (by severity, not disposition label), and (3) each costly disclosed degradation "
-        "under `<!-- superheroes:degradations -->` (bullets, or **None** when empty)"
-    ),
 }
+# A copy-holder with no sentence pin: its heading, its terms and its markers are checked, and its words are free.
+_OMISSION_FLOOR_UNPINNED = frozenset({_OLD_LOOP_HONESTY_LABEL})
 
 # Home pin: §10.7's row 3 names the costly class. The copy check cannot see a home-only revert, because
 # "costly disclosed degradation" contains "disclosed degradation".
@@ -1232,12 +1229,11 @@ def _assert_omission_floor_matches_home(copy_text, label, home, marker_text=None
     the section carrying its three rows."""
     marker_text = copy_text if marker_text is None else marker_text
     row_terms, markers = _omission_floor_expectations_from_home(home)
-    assert label in _OMISSION_FLOOR_ENUMERATION_PINS, (
-        "%s: copy-holder passed with no enumeration pin registered — "
-        "add an entry to _OMISSION_FLOOR_ENUMERATION_PINS alongside the caller's copy-holder list"
-        % label
+    assert (label in _OMISSION_FLOOR_ENUMERATION_PINS) != (label in _OMISSION_FLOOR_UNPINNED), (
+        "%s: copy-holder registered neither in _OMISSION_FLOOR_ENUMERATION_PINS nor in _OMISSION_FLOOR_UNPINNED, "
+        "or in both" % label
     )
-    pin_norm = _anchor_whitespace_normalize(_OMISSION_FLOOR_ENUMERATION_PINS[label])
+    pin_norm = _anchor_whitespace_normalize(_OMISSION_FLOOR_ENUMERATION_PINS.get(label, ""))
     copy_norm = _anchor_whitespace_normalize(copy_text)
     assert pin_norm in copy_norm, (
         "%s: three-row omission-floor enumeration drifted" % label

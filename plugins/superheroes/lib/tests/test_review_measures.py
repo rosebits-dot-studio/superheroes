@@ -629,8 +629,9 @@ def test_a_damaged_cap_receipt_makes_the_cap_choices_unmeasured():
     row = RM.compute(_full(vetReceipts=[vet]), FROM, UNTIL)
     assert row["measures"]["vetSendBacksOnCleanLoops"] == U and row["measures"]["capChoices"] == U
     assert _why(row)["vetSendBacksOnCleanLoops"] == _why(row)["capChoices"] == "incomplete-evidence"
-    # a marker with words beside it orders nothing, as the review reads it, so it is not counted as a choice either
-    for bad in ("<!-- superheroes:cap-choice choice=rethink vet=7 -->", _cap("narrower-fix") + " please proceed"):
+    # a marker with words or another marker beside it orders nothing, as the review reads it, so it is no choice either
+    for bad in ("<!-- superheroes:cap-choice choice=rethink vet=7 -->", _cap("narrower-fix") + " please proceed",
+                _cap("narrower-fix") + " " + _cap("rethink", "k2")):
         row = RM.compute(_full(vetReceipts=[_vet("\n".join([_cap("rethink"), bad]))]), FROM, UNTIL)
         assert row["measures"]["capChoices"] == U and _why(row)["capChoices"] == "incomplete-evidence"
         assert row["measures"]["vetSendBacksOnCleanLoops"] != U  # only the cap choices lose their evidence

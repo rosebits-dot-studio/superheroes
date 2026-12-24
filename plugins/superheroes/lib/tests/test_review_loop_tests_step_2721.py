@@ -138,7 +138,7 @@ def test_a_state_of_another_schema_gets_no_decision(tmp_path):
 
 
 def test_a_relative_folder_is_read_against_the_cwd(tmp_path, monkeypatch):
-    # axis: two folders of one name; the one under the hook's own working directory read, not the one under the call's
+    # axis: two folders of one name; the one under the call's working directory is read, never the one under the hook's
     saved(tmp_path / "asked" / "s")
     saved(tmp_path / "not asked" / "s", wantRun=False)
     monkeypatch.chdir(tmp_path / "not asked")

@@ -13,6 +13,7 @@ from review_loop_fakes import LINK, WORDS, World, entry, finding, kept, listed, 
 from test_review_loop import SEARCHED, left_open, next_session, with_finding
 from test_review_loop_inputs import Project
 from test_review_loop_test_line import FakeCi, ci_run, pull_request, wait_ci
+from test_session_cost_every_attempt_2381 import attempt, journal_run, stream
 
 
 def cost(tokens, seconds, **over):
@@ -59,6 +60,30 @@ def test_a_folder_no_reviewer_was_launched_in_is_no_run(tmp_path):
     got = rrs.cost_of_folders(folders, lambda folder: known.get(folder) or engine_dispatch.run_execution_record(folder))
     assert {name: seat["runs"] for name, seat in got["bySeat"].items()} == {"a": 1, "b": 1, "c": 1}
     assert (got["runs"], got["runsWithoutFigure"], got["complete"]) == (3, 2, False)
+
+
+def test_a_run_whose_journal_cannot_be_read_never_makes_a_part_cost_whole(tmp_path, monkeypatch):
+    # axis: a journal that is there and cannot be read; its run dropped like a folder that opened none
+    folder = journal_run(tmp_path, [attempt(stream(input_tokens=50, output_tokens=10), 30)])
+    path = engine_dispatch._journal_path(folder)
+
+    def cannot(name, *args, **kwargs):
+        if name == path:
+            raise OSError("cannot be read")
+        return open(name, *args, **kwargs)
+
+    monkeypatch.setattr(engine_dispatch, "open", cannot, raising=False)
+    assert engine_dispatch.run_execution_record(folder) == (None, "run-not-opened")
+    known = {"ran": ({"attemptsCost": cost(5, 60)}, None)}
+    got = rrs.cost_of_folders({"a": ["ran"], "b": [folder]},
+                              lambda one: known.get(one) or engine_dispatch.run_execution_record(one))
+    assert (got["tokens"], got["runs"], got["runsWithoutFigure"], got["complete"]) == (5, 2, 1, False)
+
+
+def test_a_run_that_opened_and_never_started_its_reviewer_has_no_figure(tmp_path):
+    # axis: a run with no attempt; read as nothing spent, so the cost looks whole
+    got = rrs.cost_of_folders({"a": [journal_run(tmp_path, [])]}, engine_dispatch.run_execution_record)
+    assert (got["runs"], got["runsWithoutFigure"], got["complete"]) == (1, 1, False)
 
 
 def test_an_engine_that_gives_no_tokens_still_gives_its_minutes():

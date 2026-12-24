@@ -12,9 +12,8 @@ import core_md
 import seat_map
 
 _CORE_MD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_md.py")
-LIGHT_LANE_SEATS = ("code-reviewer", seat_map.LIGHT_LANE_TEST_SEAT)
-LIGHT_LANE_NOTE = ("Only a light lane build that picks its reviewers with seat_map.py compose still gets this pin; "
-                   "its usual step, light-seats, reads none. Keep it if the project composes that way.")
+COMPOSED_NOTE = ("A reviewer panel picked with seat_map.py compose still gets this pin when it holds the seat. A full-lane "
+                 "review and the light lane's usual step, light-seats, read none. Keep it if the project composes a panel.")
 INTERPRETER_NOTE = "The cloud setup text also runs it to fill dependencies; keep it if the project has cloud builds."
 
 
@@ -34,9 +33,9 @@ def found(cwd, path=None):
         out = []
         # axis: every seat under `seatPins` is named, whatever its pin holds
         for seat in sorted(pins) if isinstance(pins, dict) else ():
-            # axis: a pin on a light lane seat says when to keep it
-            light = seat_map.LEGACY_SEAT_ALIASES.get(seat, seat) in LIGHT_LANE_SEATS
-            out.append({"setting": "seatPins", "seat": seat, "note": LIGHT_LANE_NOTE if light else None,
+            # axis: a pin on a seat a composed panel can hold says when to keep it
+            composed = seat_map.LEGACY_SEAT_ALIASES.get(seat, seat) in seat_map.PANEL_ROSTER
+            out.append({"setting": "seatPins", "seat": seat, "note": COMPOSED_NOTE if composed else None,
                         "remove": _remove("write-engine-pins", root, "--key seatPins with %s on standard input"
                                           % json.dumps({seat: None}))})
         # axis: a stored `breakItInterpreter` is named, and says when to keep it

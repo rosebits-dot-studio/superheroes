@@ -34,13 +34,19 @@ def test_each_row_name_has_its_tally_name(row, reviewer):
 def test_every_reviewer_a_whole_review_ran_has_its_tally_name(tmp_path):
     # axis: the names the program itself writes; a reviewer renamed there and dropped from the tally unseen
     world = with_finding(tmp_path, change=SIXTY)
-    world.engine.answers.update({"check-1": {"findings": [], "dropped": []}, "check-1-again": kept(**SEARCHED)})
+    world.engine.answers.update({"check-1": {"findings": [], "dropped": []}, "check-1-again": kept(**SEARCHED),
+                                 "search-1-1": {"hits": [{"file": "m00.py", "line": 1, "what": "same"}]}})
     assert world.fix(world.run())["ending"] == "reviewed"
     named = {call["key"]: review_seats.loop_reviewer(call["key"]) for call in world.engine.calls}
     searches = {call["key"] for call in world.engine.calls if call["expected_result_kind"] == "search"}
     assert searches and {key for key, name in named.items() if name is None} == searches
     assert set(named.values()) == {None, *review_seats.LOOP_REVIEWERS} and "check-1-again" in named
-    assert set(RL.tally([world.record()], [], "2020-01-01", until="2100-01-01")["seats"]) == set(review_seats.LOOP_REVIEWERS)
+    record = world.record()
+    # axis: the posted rows and the raiser of a fixed search hit; either written in a form the tally does not know
+    assert {row["name"] for row in record["reviewers"]} == set(named) - searches
+    [hit] = [f for f in record["findings"] if f["id"] == "S1-1"]
+    assert hit["outcome"] == "fixed" and RL._seats(hit["raisedBy"]) == ["check of the findings"], hit
+    assert set(RL.tally([record], [], "2020-01-01", until="2100-01-01")["seats"]) == set(review_seats.LOOP_REVIEWERS)
 
 
 @pytest.mark.parametrize("name", [

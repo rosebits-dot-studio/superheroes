@@ -19,8 +19,9 @@ PAGE = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
 OLD_LOOP_PAGES = {
     "old-loop.md", "setup.md", "round-driver.md", "auto-fix-loop.md", "verification-pass.md", "synthesis-pass.md",
 }
-# Its program with any word after it in the same command, or named beside it in backticks.
-_RUNS_OLD_LOOP = re.compile(r"round_driver\.py(?:[\"']*\s+[\"']*|`\s+`)[a-z<]")
+# Its program as the script of a Python command, or first in backticks, with a word after it.
+_RUNS_OLD_LOOP = re.compile(r"(?:`|python3?(?:\s+-X\s+\S+|\s+-\w+)*\s+[\"']?)(?:<[^<>]*>|[^\s\"'`])*"
+                            r"round_driver\.py(?:[\"']*\s+[\"']*|`\s+`)[a-z<]")
 
 
 def _program_actions():
@@ -95,9 +96,13 @@ def test_the_ending_words_and_ruling_kinds_are_the_programs():
     ("Run `round_driver.py` `next`.", True),
     ("The old loop (`lib/round_driver.py`) starts no new review.", False),
     ("What `round_driver.py` saves stays.", False),
+    ("scripts/pinned-python -B -X pycache_prefix=/tmp/x lib/round_driver.py next --session-dir SESSION", True),
+    ("Run `<plugin root>/lib/round_driver.py next`.", True),
+    ("rg -n checkpoint lib/round_driver.py lib/review_loop.py", False),
+    ("Read it with `rg -n checkpoint lib/round_driver.py lib/review_loop.py`.", False),
 ])
 def test_a_command_of_the_old_loop_is_known_by_its_program_not_its_verb(line, runs):
-    # axis: a verb nobody listed, or a sentence that only names the program
+    # axis: a verb nobody listed, a sentence that only names the program, or a command that only reads its file
     assert bool(_RUNS_OLD_LOOP.search(line)) is runs
 
 
