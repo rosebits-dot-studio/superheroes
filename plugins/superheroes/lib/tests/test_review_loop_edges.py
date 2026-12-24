@@ -404,19 +404,22 @@ def test_a_retarget_while_waiting_for_the_ci_run_stops_the_review(tmp_path):
     assert "now points at release" in out["tests"] and world.record()["ending"]["codeRead"] is False
 
 
-@pytest.mark.parametrize("body, linked", [
-    ("```text\nexample\u2028```\nCloses #98\n\n```\n", []),
-    ("Closes #12.\r\n\r\n```\r\nCloses #98\r\n```\r\n\r\nCloses #13.\r\n", [12, 13]),
-    ("<!-- a -->\n\nCloses #12.\n", [12]),
-    ("a note\n<!-- \n```\n-->\n\nCloses #12.\n\n```\nCloses #98\n```\n", [12]),
-    ("<pre>\n\n```\n</pre>\n\nCloses #12.\n", [12]),
-    ("some <b>words</b>\n```\n<div>\n```\n\nCloses #12.\n", [12])])
-def test_no_mix_of_blocks_makes_an_examples_issue_a_link(tmp_path, body, linked):
-    # axis: an example's issue, among fences, comments and HTML blocks, taken as a link
+@pytest.mark.parametrize("body, linked, alone", [
+    ("```text\nexample\u2028```\nCloses #98\n\n```\n", [], []),
+    ("Closes #12.\r\n\r\n```\r\nCloses #98\r\n```\r\n\r\nCloses #13.\r\n", [12, 13], [12]),
+    ("<!-- a -->\n\nCloses #12.\n", [12], [12]),
+    ("a note\n<!-- \n```\n-->\n\nCloses #12.\n\n```\nCloses #98\n```\n", [12], []),
+    ("<pre>\n\n```\n</pre>\n\nCloses #12.\n", [12], []),
+    ("some <b>words</b>\n```\n<div>\n```\n\nCloses #12.\n", [12], [])])
+def test_no_mix_of_blocks_makes_an_examples_issue_a_link(tmp_path, body, linked, alone):
+    # axis: an example's issue, among fences, comments and HTML blocks, taken as a link; `alone` is what the plugin's
+    # own body reader finds when GitHub lists no link, which by the advisor's ruling stops at a code fence
     project = in_repo(tmp_path)
     project.pr["body"] = body
     project.pr["closingIssuesReferences"] = github_links(*linked)
     assert project.start()["issues"] == linked
+    project.pr["closingIssuesReferences"] = []
+    assert project.start()["issues"] == alone
 
 
 def test_each_list_of_the_ending_starts_a_block_of_its_own(tmp_path):
