@@ -436,6 +436,31 @@ def test_no_block_opens_or_closes_another_kind_of_block(tmp_path, body, linked):
     assert project.start()["issues"] == linked
 
 
+def test_each_list_of_the_ending_starts_a_block_of_its_own(tmp_path):
+    # axis: the label after a list; read by GitHub as more text of the finding above it
+    rec = record(tmp_path, found("La-1"), found("La-2", "held", tried=None, why=None), ending="waiting for the owner")
+    lines = rr.render(rec).split("\n")
+    for label in ("Still open:", "Waiting for your decision:"):
+        assert lines[lines.index(label) - 1] == "", lines
+
+
+def test_the_fixes_can_be_shown_in_a_project_with_a_file_named_before(tmp_path, monkeypatch):
+    # axis: the commands a reviewer is given; one git refuses because the project has a file of the same name
+    monkeypatch.setattr(sanitized_view.tempfile, "gettempdir", lambda: str(tmp_path))
+    world = with_finding(tmp_path / "w", change={"users.py": "a = 2\n", "before": "b\n", "main": "m\n"})
+    world.fix(world.run())
+    call = world.engine.call("fixes-1")
+    command = re.search(r"`(git diff [^`]*before HEAD)`", call["prompt"]).group(1)
+    view = sanitized_view.build_sanitized_view(world.root, named_commits=call["named_commits"],
+                                               diff_base=call["diff_base"])
+    try:
+        assert "+a = " in git(view["path"], *command.split()[1:])
+        assert "`git diff NAME HEAD --`" in sanitized_view._CLEANED_COPY_NOTICE
+        assert "+a = " in git(view["path"], "diff", "main", "HEAD", "--")
+    finally:
+        sanitized_view.destroy_sanitized_view(view["path"])
+
+
 def test_a_head_git_cannot_read_stops_the_call_with_an_answer(tmp_path, monkeypatch):
     # axis: HEAD that git cannot name in time; an error in place of the answer the caller reads
     world = with_finding(tmp_path)

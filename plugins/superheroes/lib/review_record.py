@@ -3646,12 +3646,13 @@ def _ending_section(e, level):
         line += f". Tried: {say(x['tried'])}" if x["tried"] else ""
         return line + (f". Why it is still here: {say(x['why'])}" if x["why"] else "")
 
+    # axis: each list begins after a blank line, else GitHub reads its label as part of the list above
     def block(head, rows, shed=False, note=""):
         if not rows:
             return []
         # axis: with every list only counted, no text of an ending can keep the head comment over its limit
         if compact and (shed or level >= 3):
-            return [f"{head}: {len(rows)}{note} {LISTED}."]
+            return ["", f"{head}: {len(rows)}{note} {LISTED}."]
         shown, chars = rows, 0
         if level >= 2:
             # axis: the smallest summary stays bounded however many rows an ending has
@@ -3662,7 +3663,7 @@ def _ending_section(e, level):
                     break
                 shown.append(row)
         rest = len(rows) - len(shown)
-        return [f"{head}: {len(rows)}, {rest} of them only {LISTED}." if rest else f"{head}:", *shown]
+        return ["", f"{head}: {len(rows)}, {rest} of them only {LISTED}." if rest else f"{head}:", *shown]
 
     # axis: a dropped finding is shown with its reason, and a security one is marked
     dropped = [f"- {say(x['id'])} · {say(x['title'])}{place(x)}{' · security' if x['security'] == 'yes' else ''}: "
@@ -3676,7 +3677,7 @@ def _ending_section(e, level):
             *block("Still unread", [f"- {say(t)}" for t in e["unread"]]),
             *block("Fix commits", [f"- {say(t)}" for t in e["fixCommits"]], True),
             *block("Changed by the fixes without being asked", [f"- {say(t)}" for t in e["unasked"]], True),
-            *([f"Tests: {say(e['tests'])}"] if e["tests"].strip() else []), ""]
+            *(["", f"Tests: {say(e['tests'])}"] if e["tests"].strip() else []), ""]
 
 
 def _summary(r, level):

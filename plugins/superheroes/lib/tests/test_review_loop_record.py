@@ -60,7 +60,7 @@ def post(tmp_path, fake, d):
 
 def section(rec):
     """The `How this review ended` lines of the posted text."""
-    return rr.render(rec).split("How this review ended\n", 1)[1].split("\n\n", 1)[0]
+    return rr.render(rec).split("How this review ended\n", 1)[1].split("\nLane: ", 1)[0].rsplit("\n\n", 1)[0]
 
 
 def refused(acct):

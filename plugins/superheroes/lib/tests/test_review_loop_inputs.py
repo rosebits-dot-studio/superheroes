@@ -323,6 +323,8 @@ def test_what_and_dod_keeps_what_through_its_headings(tmp_path):
     headed = "## What\ntext\n## Other\nskipped\n**Definition of Done:**\n- yes\n"
     assert inputs.what_and_dod(headed) == "## What\ntext\n**Definition of Done:**\n- yes"
     assert inputs.what_and_dod("What: only\n\nmore\n") == "What: only\n\nmore\n"
+    labels = "## What\n\nCSV: keep headers\n\nJSON: keep nulls\n\n## DoD\n\nTests: both formats\n\n- done"
+    assert inputs.what_and_dod("Anchor: a receipt\n\n" + labels + "\n\n## Notes\n\nLater: more\n") == labels
 
 
 def test_no_test_command_and_no_ci_setting_is_refused(tmp_path):

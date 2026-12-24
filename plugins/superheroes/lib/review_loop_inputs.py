@@ -202,7 +202,8 @@ def what_and_dod(body):
     for line, fenced in zip(lines, md_fence.scan(lines).inert):
         heading = None if fenced else _HEADING.match(line)
         label = None if fenced or heading else _LABEL.match(line)
-        if label or (heading and level and len(heading.group(1)) <= level):
+        # axis: a label ends only a section that a label began
+        if (label and not level) or (heading and level and len(heading.group(1)) <= level):
             level = None
         if heading or label:
             text = heading.group(2) if heading else label.group(1)

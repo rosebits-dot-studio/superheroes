@@ -686,7 +686,7 @@ def _fixes(r):
     s, turn = r.s, r.s["turns"]
     listed = [f for f in s["findings"] if f["id"] in s["listed"]]
     key = "fixes-%d" % turn
-    prompt = prompts.fixes_check(_names(r), "before", answers.pair(listed, s["answers"]),
+    prompt = prompts.fixes_check(_names(r), "heads/before", answers.pair(listed, s["answers"]),
                                  [_view(x, _RULED) for x in s["rulings"]], s["args"]["focus"])
     check = _job(r, key, "fixes-check", "checks", prompt, asked=False, before=s["fixFrom"])
     root, risk = s["ctx"]["repoRoot"], s["cal"]["riskAreas"]

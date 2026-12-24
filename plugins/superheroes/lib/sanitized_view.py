@@ -101,7 +101,7 @@ _CLEANED_COPY_NOTICE = (
     "CLEANED COPY: Your working folder is a disposable, cleaned copy of the project at commit "
     "%s, not anyone's live checkout. Settings files for coding agents and editors were left out "
     "on purpose; their absence is not a finding. Besides HEAD, these names open the code as it "
-    "was at an earlier point: %s. `git show NAME:<path>` and `git diff NAME HEAD` work for them. "
+    "was at an earlier point: %s. `git show NAME:<path>` and `git diff NAME HEAD --` work for them. "
     "There is no other history and no remote, so git log, git blame, `...` ranges and any other "
     "name do not work. Only tracked files are here, with no installed dependencies.\n"
 )
