@@ -1207,8 +1207,8 @@ def test_a_helper_that_leaves_no_reviewer_is_not_taken(tmp_path):
 
 
 NO_ISSUE = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
-OLD_BASE = ("The newest copy of the base branch could not be fetched, so this review used the last copy fetched here, "
-            "for the change and for the project's rules.")
+OLD_BASE = ("The newest copy of the base branch could not be fetched, so this review used the last copy fetched "
+            "here.")
 
 
 @pytest.mark.parametrize("offline", [True, False])

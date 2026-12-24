@@ -278,7 +278,7 @@ def what_and_dod(body):
 
 
 BASE_NOT_FETCHED = ("The newest copy of the base branch could not be fetched, so this review used the last copy fetched "
-                    "here, for the change and for the project's rules.")
+                    "here.")
 NO_ISSUE_READ = "No linked issue was read, so the check of the findings did not have an issue's What and DoD."
 
 
