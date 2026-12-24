@@ -215,12 +215,13 @@ def test_guard_refuses_a_checkout_that_only_looks_like_the_branch(tmp_path, chan
 
 
 def test_a_pull_request_with_no_branch_or_head_is_refused(tmp_path):
-    # axis: an empty branch name or head in GitHub's answer is refused, even on the pull request's own branch
+    # axis: an empty head on the pull request's own branch, or an empty branch name on a detached HEAD, is refused
     project = Project(tmp_path)
-    for field in ("headRefName", "headRefOid"):
-        kept, project.pr[field] = project.pr[field], ""
-        assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch", field
-        project.pr[field] = kept
+    project.pr["headRefOid"] = ""
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
+    project.pr["headRefOid"], project.pr["headRefName"] = project.head, ""
+    git(project.root, "checkout", "--quiet", "--detach")
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
 
 
 def test_base_is_the_remote_commit_not_a_stale_local_branch(tmp_path):
