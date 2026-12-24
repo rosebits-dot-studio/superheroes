@@ -83,10 +83,10 @@ def pull_request(**over):
     return values
 
 
-def wait_ci(ci, line=None, pr=None, max_wait=0, timeout=3600):
+def wait_ci(ci, line=None, pr=None, max_wait=0, timeout=3600, **seams):
     return loop_tests.step(CTX, CAL, line or loop_tests.new_line("ci", HEAD), "/path/to/session",
                            max_wait=max_wait, timeout=timeout,
-                           seams={"ci": ci, "pull_request": lambda ctx: pr or pull_request()})
+                           seams={"ci": ci, "pull_request": lambda ctx: pr or pull_request(), **seams})
 
 
 # axis: a command that exits 0 but leaves the tree changed is not a pass
@@ -329,10 +329,10 @@ def test_the_wait_goes_on_from_the_saved_line():
     assert (line["spent"], want) == (30, "wait")
     line, want = wait_ci(FakeCi([running()]), json.loads(json.dumps(line)), max_wait=30, timeout=60)
     assert (line["result"], line["spent"]) == ("timeout", 60)
-    failed = [ci_run(conclusion="failure")]
-    line, _ = wait_ci(FakeCi(failed))
+    failed, saved = [ci_run(conclusion="failure")], []
+    wait_ci(FakeCi(failed), save=lambda line: saved.append(json.dumps(line)))
     ci = FakeCi(failed)
-    line, want = wait_ci(ci, json.loads(json.dumps(line)))
+    line, want = wait_ci(ci, json.loads(saved[0]))
     assert (line["result"], want, ci.reruns) == (None, "wait", [])
     line, want = wait_ci(FakeCi([ci_run(2)]), json.loads(json.dumps(line)))
     assert (line["result"], want) == ("pass", None)

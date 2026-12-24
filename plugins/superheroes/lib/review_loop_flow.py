@@ -714,7 +714,7 @@ def _fixes(r):
             answer, said = s["answers"][problem["id"]], problem["settledWhy"]
             if answer["done"] == "fixed":
                 _keep(s, problem, became="fixed", confirmedAt=s["head"])
-            elif answers.FILE_LINE.search(said) or answers.FILE_LINE.search(answer["how"]):
+            elif answers.cites(said) or answers.cites(answer["how"]):
                 _keep(s, problem, became="dropped", why="the check: %s; the builder: %s" % (said, answer["how"]))
             else:
                 _keep(s, problem, became="open", why="no file and line proves it wrong")

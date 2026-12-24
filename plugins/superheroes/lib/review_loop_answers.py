@@ -11,8 +11,8 @@ from review_findings_schema import OUTCOMES
 from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OPEN_PROBLEMS, OUT_OF_SCOPE,
                                 RULING_KINDS, WAITING)
 
-# A path-like token with a letter in it, a colon and a line number from 1; never a clock time or a URL port.
-FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(?!0+(?!\d))\d+(?:-\d+)?")
+# A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
+_FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(\d{1,9})(?:-\d+)?")
 
 # Line ranges right after a path, with nothing but a remark in brackets behind them.
 _SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
@@ -26,6 +26,11 @@ _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
            "tried", "why")
+
+
+def cites(text):
+    """Whether `text` names a file and a line from 1, in the digits of any script."""
+    return any(int(line) for line in _FILE_LINE.findall(text))
 
 
 def _sift(findings, prefix):
@@ -120,7 +125,7 @@ def check_findings(raised, payload, earlier=(), final=False, prefix="C"):
     dropped = {}
     for drop in payload["dropped"]:
         ident = drop["id"]
-        if ident in by_id and ident not in kept and ident not in dropped and FILE_LINE.search(drop["why"]):
+        if ident in by_id and ident not in kept and ident not in dropped and cites(drop["why"]):
             dropped[ident] = dict(by_id[ident], why=drop["why"], security=drop["security"])
     ask = [i for i in by_id if i not in kept and i not in dropped]
     if final:

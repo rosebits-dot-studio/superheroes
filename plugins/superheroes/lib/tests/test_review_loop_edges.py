@@ -72,8 +72,10 @@ def test_only_a_plain_unchanged_remark_clears_a_file_on_the_second_try(entry_, l
 
 def test_a_line_number_is_read_in_any_digits_but_never_as_zero():
     # axis: the line of a cited place; a real line in other digits refused, or line zero taken
-    assert answers.FILE_LINE.search("the guard is at users.py:\u0661") and answers.FILE_LINE.search("users.py:010")
-    assert not answers.FILE_LINE.search("users.py:0 guards it") and not answers.FILE_LINE.search("users.py:00")
+    assert answers.cites("the guard is at users.py:\u0661") and answers.cites("users.py:010")
+    assert answers.cites("users.py:0, and users.py:3 guards it")
+    for zero in ("0 guards it", "00", "\u0660", "0\u0660-4"):
+        assert not answers.cites("users.py:" + zero), zero
 
 
 def test_a_result_that_cannot_be_written_leaves_no_earlier_pass(tmp_path, monkeypatch):
@@ -187,11 +189,12 @@ def test_a_fix_is_credited_to_the_checked_head_not_the_last_commit_named(tmp_pat
     assert world.record()["findings"][0]["reason"] == "fixed, confirmed at %s" % second
 
 
-def test_a_line_zero_proves_nothing_in_the_check_of_the_fixes_either(tmp_path):
+@pytest.mark.parametrize("zero", ["0", "\u0660"])
+def test_a_line_zero_proves_nothing_in_the_check_of_the_fixes_either(tmp_path, zero):
     # axis: proof of "not a problem" in the check of the fixes; a line no file has taken as proof
     world = with_finding(tmp_path)
     world.engine.answers["fixes-1"] = check_that_says("it is fine")
-    out = world.fix(world.run(), done="not a problem", how="users.py:0 guards it")
+    out = world.fix(world.run(), done="not a problem", how="users.py:%s guards it" % zero)
     assert (out["action"], out.get("turn")) == ("fix", 2), out
 
 
