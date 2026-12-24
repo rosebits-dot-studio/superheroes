@@ -1207,6 +1207,8 @@ def _init_named_view_git(repo_real, view_root, head_sha, named, started, shown, 
             fh.write(b"* -text -ident -filter -working-tree-encoding\n")
         _run_view_git_steps([
             [*git, "config", "core.precomposeunicode", "false"],
+            # The only untracked files are the generated ones, and a tracked .gitignore can undo the exclude above.
+            [*git, "config", "status.showUntrackedFiles", "no"],
             [*git, "symbolic-ref", "HEAD", "refs/heads/%s" % _CHANGE_BRANCH],
             [*git, "read-tree", "HEAD"],
         ])

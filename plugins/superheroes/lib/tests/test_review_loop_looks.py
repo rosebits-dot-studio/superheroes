@@ -459,7 +459,7 @@ def test_live_reviewers_are_probed_for_the_pinned_and_rotation_cells(monkeypatch
     effort = model_registry.resolve_dispatch("reviewer-deep", "cursor", pinned, None)["effort"]
     assert [pinned, effort] in seen["needed_override"]["cursor"]
     assert seen["needed_override"]["codex"]
-    assert seen["cache_path"] == liveness_cache.receipt_path(".")
+    assert seen["cache_path"] == liveness_cache.receipt_path("/path/to/repo")
 
 
 # --------------------------------------------------------------------------------------------

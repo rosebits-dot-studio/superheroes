@@ -102,8 +102,11 @@ def _dispatch_review(**kwargs):
 def _git_head(repo_root):
     """The repository's HEAD sha, or "" when git cannot say."""
     env = {k: v for k, v in os.environ.items() if k not in git_routing.GIT_ROUTING_VARS}
-    done = subprocess.run(["git", "-C", repo_root, "rev-parse", "HEAD"],
-                          capture_output=True, text=True, env=env, timeout=60)
+    try:
+        done = subprocess.run(["git", "-C", repo_root, "rev-parse", "HEAD"],
+                              capture_output=True, text=True, env=env, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 

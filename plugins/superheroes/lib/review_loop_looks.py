@@ -203,14 +203,14 @@ def _vendor_of(tier, name):
     raise PlanError("review-model-unknown", "%r is not listed for %s" % (name, tier))
 
 
-def _live(pins, roster, tiers, role_pins, prefs):
+def _live(repo_root, pins, roster, tiers, role_pins, prefs):
     """``(live_vendors, live_cells)``: one composition liveness pass over the rotation and pinned cells."""
     engines = preflight_probe.review_cross_vendor_engines(prefs)
     needed = preflight_probe._union_needed(
         seat_map.reachable_configs(engines, pins, roster, tiers, role_pins),
         seat_map.reachable_configs(engines, None, roster, tiers, role_pins))
     return preflight_probe.live_vendors_for_composition(
-        engines, needed_override=needed, cache_path=liveness_cache.receipt_path("."), now=time.time())[:2]
+        engines, needed_override=needed, cache_path=liveness_cache.receipt_path(repo_root), now=time.time())[:2]
 
 
 def seats(repo_root, makers, models, live=None, prefs=None):
@@ -235,7 +235,7 @@ def seats(repo_root, makers, models, live=None, prefs=None):
     role_pins = seat_map._panel_codex_role_pins(prefs.get("codexModels")) or None
     tiers = {seat: tier for _key, seat, tier in _SEATS}
     roster = tuple(tiers)
-    live_vendors, live_cells = live if live is not None else _live(pins, roster, tiers, role_pins, prefs)
+    live_vendors, live_cells = live if live is not None else _live(repo_root, pins, roster, tiers, role_pins, prefs)
     ordered = sorted(makers)
     built = seat_map.build(
         roster, live_vendors, ordered[0], 0, tier_by_seat=tiers, pins=pins, liveness_pin_scoped=bool(pins),

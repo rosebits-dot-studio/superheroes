@@ -60,7 +60,8 @@ def test_a_link_whose_text_git_shows_is_no_file_of_unknown_size(tmp_path):
 
 @pytest.mark.parametrize("entry_, left", [
     ("notes.md:70-87 (old), 95-120", True), ("notes.md:70-87 (old; 95-120 too)", True),
-    ("notes.md (lines 70-87)", False), ("notes.md:70-87 (old).", False)])
+    ("notes.md (lines 70-87)", False), ("notes.md:70-87 (old).", False),
+    ("`notes.md` (lines `70-87`)", False), ("`notes.md`: `70-87`, `95-120`", True)])
 def test_a_remark_never_hides_a_later_range(entry_, left):
     # axis: a range named after a remark; dropped, so that a changed line nobody read counts as read
     out = answers.unread({"notRead": [entry_], "tests": None}, ["notes.md"], touched={"notes.md": [100]})
@@ -433,6 +434,20 @@ def test_no_block_opens_or_closes_another_kind_of_block(tmp_path, body, linked):
     project = in_repo(tmp_path)
     project.pr["body"] = body
     assert project.start()["issues"] == linked
+
+
+def test_a_head_git_cannot_read_stops_the_call_with_an_answer(tmp_path, monkeypatch):
+    # axis: HEAD that git cannot name in time; an error in place of the answer the caller reads
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    assert world.call("next")["action"] == "run-tests"
+
+    def late(*args, **kwargs):
+        raise subprocess.TimeoutExpired(["git"], 60)
+
+    monkeypatch.setattr(flow.rls, "subprocess", SimpleNamespace(run=late, TimeoutExpired=subprocess.TimeoutExpired))
+    assert world.call("next")["action"] == "moved"
 
 
 def test_a_session_path_that_is_a_file_is_refused_and_leaves_no_pass(tmp_path):
