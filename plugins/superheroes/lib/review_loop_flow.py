@@ -399,11 +399,11 @@ def _plan(r):
         planned, reviewed = changed, None
         if read == "changed":
             files = [f for f in back["files"] if f not in proven]
-            planned = {"files": files, "counted": back["counted"] or 0, "movedFrom": changed["movedFrom"],
-                       "testFiles": [f for f in files if size_count.is_test_path(f)],
-                       "unsized": [f for f in files if f in changed["unsized"]]}
             sections = returning_review._sections_by_file(back["delta"]) or {}
             s.update(sinceLines=looks.touched_lines(sections), sinceBinary=looks.binary(sections))
+            planned = {"files": files, "counted": back["counted"] or 0, "movedFrom": changed["movedFrom"],
+                       "testFiles": [f for f in files if size_count.is_test_path(f)],
+                       "unsized": [f for f in files if f in changed["unsized"] + s["sinceBinary"]]}
             text = back["delta"].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
             rls.write_file(r.dir, DELTA, text or "(no text changed)\n")
             if r.git("cat-file", "-e", "%s^{commit}" % back["lastReviewed"]) is not None:
@@ -749,10 +749,12 @@ def _tests(r):
     after = "done" if s["read"] == "none" else "record"
     copies = set(s["provenAtPlan"]) & set(s["now"]["files"]) if s["head"] != s["planHead"] else set()
     _lines(s, "unreadFiles", sorted(copies - set(s["filesRead"])))
-    # axis: a file put back as the base has it is no part of the change, but what a returning look got of it is
-    s["unreadFiles"] = [path for path in s["unreadFiles"] if path in s["now"]["files"] or (
-        path in s["sinceLines"] and r.git("diff", "--name-only", s["reviewed"] or "", s["head"], "--",
-                                          ":(literal)" + path) != "")]
+    if s["read"] == "changed":
+        # axis: a file put back as the base has it is no part of the change, but what a returning look got of it is
+        code, since = returning_review.production_git(s["ctx"]["repoRoot"])(
+            ["diff", "--no-renames", "--name-only", "-z", s["reviewed"] or "", s["head"]])
+    left = s["now"]["files"] + (since.split("\0") if s["read"] == "changed" else [])
+    s["unreadFiles"] = [path for path in s["unreadFiles"] if path in left or (s["read"] == "changed" and code != 0)]
     if not s["notRun"]:
         # axis: a changed file no look read ends the review as not reviewed, unless the owner let that file go
         let = [entry["reviewer"] for entry in s["goAheads"]]
@@ -884,15 +886,18 @@ def _record(r):
     # and a record already posted is checked for that, and for its rulings, like one still to post
     before = s["otherBase"]
     _check_base(r)
-    changed = _recheck_rulings(r) or s["otherBase"] != before
+    if mine:
+        _name_findings(s)
+    relisted = record.relist(posted, s["findings"]) if posted.get("ok") else []
+    # axis: a finding only the record lists, from an earlier review, holds a posted pass by its ruling like any other
+    gone = [x for x in relisted if mine and _inherited_fault(r, {"inherited": x}, [x])]
+    changed = _recheck_rulings(r) or s["otherBase"] != before or gone
     out = posted
     if changed or not mine:
         if mine:
             s["pass"] += 1
             session = "%s-%d" % (s["generation"], s["pass"])
-            _name_findings(s)
         rls.save(r.dir, s)
-        relisted = record.relist(posted, s["findings"]) if posted.get("ok") else []
         out = record.write(_record_data(s, session, relisted), r.dir,
                            writer=r.seam("write_record", review_record.write))
         if not out["ok"]:

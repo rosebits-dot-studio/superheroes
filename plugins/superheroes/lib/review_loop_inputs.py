@@ -18,6 +18,7 @@ import calibration_paths  # noqa: E402
 import calibration_pin  # noqa: E402
 import core_md  # noqa: E402
 import md_fence  # noqa: E402
+import md_hidden  # noqa: E402
 import mode_registry  # noqa: E402
 import project_config  # noqa: E402
 import review_base_guard  # noqa: E402
@@ -30,7 +31,6 @@ PR_FIELDS = "number,title,headRefName,headRefOid,baseRefName,url,state,mergeable
 TOPIC_LINE = "A label such as `security`, `test` or `architecture` names a topic for every reader, not a reader."
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*$")
 _LABEL = re.compile(r"^(?:\*\*)?([A-Z][^\s:*]*(?: [^\s:*]+){0,4})(?:\*\*)?:(?=\s|\*\*|$)")
-_TAG = re.compile(r" {0,3}</?[A-Za-z][\w-]*(?=[\s/>]|$)")
 _POINTER = re.compile(r"`([^`\n]+)`|\]\(\s*<?([^)\s>]+)|(?<![\w`])@([^\s)\]`]+)")
 _TEST_RULE = re.compile(r"review[- ]enforced|enforced (by|in|at) (code )?review", re.IGNORECASE)
 
@@ -106,27 +106,18 @@ def _pin_base(root, run, base):
     return sha, fetch
 
 
+def _md_lines(text):
+    """The lines of `text` as Markdown splits them, so no other character ends one."""
+    return [line.rstrip("\r\n") for line in md_fence.split_lines(text or "")]
+
+
 def _plain_lines(body):
-    """The lines of `body`, blank inside every code fence, comment and HTML block. One walk reads all three, so what
-    stands inside one never opens or closes another."""
-    out, ends = [], None
-    for raw in md_fence.split_lines(body or ""):
-        line = raw.rstrip("\r\n")
-        if ends:
-            out.append("")
-            ends = None if ends(line) else ends
-            continue
-        fence = md_fence._try_opener(line)
-        if fence:
-            def ends(text, fence=fence): return md_fence._is_closer(text, *fence)
-        elif line.rfind("<!--") > line.rfind("-->"):
-            def ends(text): return "-->" in text
-        elif md_fence._try_html_opener(line) and not md_fence._line_has_html_close(line):
-            ends = md_fence._line_has_html_close
-        elif _TAG.match(line) and not (out and out[-1].strip()):
-            def ends(text): return not text.strip()
-        out.append("" if ends else line)
-    return out
+    """The lines of `body`, blank wherever GitHub reads a line as code or HTML and not as text."""
+    lines = _md_lines(body)
+    parser = md_hidden._Parser([0] * len(lines), [line.expandtabs(4) for line in lines])
+    parser.run()
+    shown = {block.first + k for block in parser.paras for k in range(len(block.lines))}
+    return [line if k in shown else "" for k, line in enumerate(lines)]
 
 
 def _issues(body, raw_view, repo):

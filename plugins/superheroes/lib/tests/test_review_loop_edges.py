@@ -424,7 +424,7 @@ def test_a_retarget_while_waiting_for_the_ci_run_stops_the_review(tmp_path):
     ("```text\nexample\u2028```\nCloses #98\n\n```\n", []),
     ("Closes #12.\r\n\r\n```\r\nCloses #98\r\n```\r\n\r\nCloses #13.\r\n", [12, 13]),
     ("<!-- a -->\n\nCloses #12.\n", [12]),
-    ("a note <!-- \n```\n-->\n\nCloses #12.\n\n```\nCloses #98\n```\n", [12]),
+    ("a note\n<!-- \n```\n-->\n\nCloses #12.\n\n```\nCloses #98\n```\n", [12]),
     ("<pre>\n\n```\n</pre>\n\nCloses #12.\n", [12]),
     ("some <b>words</b>\n```\n<div>\n```\n\nCloses #12.\n", [12])])
 def test_no_block_opens_or_closes_another_kind_of_block(tmp_path, body, linked):
@@ -470,5 +470,18 @@ def test_a_copy_proof_kept_in_the_folder_is_never_written_over(tmp_path):
         assert world.start("--proof", proof)["reason"] == "folder-in-use"
     with open(os.path.join(world.session, "pr.json"), encoding="utf-8") as fh:
         assert fh.read() == "mine\n"
+
+
+@pytest.mark.parametrize("body, linked", [
+    ("Closes #12.\n\n<kbd>Ctrl</kbd> opens settings.\n```\n\nCloses #98\n\n```\n", [12]),
+    ("<b>Note</b>\n```\n\nCloses #98\n\n```\n\nCloses #12.\n", [12]),
+    ("<pre>Example</pre>\n```\n\nCloses #98\n```\n\nCloses #12.\n", [12]),
+    ("Closes #12.\n\nOverview\n<div>\n```\n</div>\n\n```\nCloses #98\n\n```\n", [12]),
+    ("Closes #12.\n\n<kbd>\n```\n</kbd>\n\n```\nCloses #98\n\n```\n", [12])])
+def test_a_tag_opens_a_block_only_where_github_says_so(tmp_path, body, linked):
+    # axis: which tag starts an HTML block and where it ends; an example's issue fetched, or a real one lost
+    project = in_repo(tmp_path)
+    project.pr["body"] = body
+    assert project.start()["issues"] == linked
 
 

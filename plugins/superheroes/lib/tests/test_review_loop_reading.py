@@ -150,12 +150,12 @@ def test_a_ruling_on_the_last_finding_with_no_commit_made_ends_the_review(tmp_pa
     assert "fixes-1" not in world.engine.keys()
 
 
-def posted_then_killed(world, monkeypatch):
+def posted_then_killed(world, monkeypatch, verb="next"):
     """A review whose call died right after its record was posted."""
     class Killed(BaseException):
         pass
 
-    write = world.seams["write_record"]
+    write, before = world.seams["write_record"], world.records()
 
     def dying(*args, **kwargs):
         write(*args, **kwargs)
@@ -163,9 +163,9 @@ def posted_then_killed(world, monkeypatch):
 
     world.seams["write_record"] = dying
     with pytest.raises(Killed):
-        world.drive(world.call("next"))
+        world.run() if verb == "start" else world.drive(world.call(verb))
     world.seams["write_record"] = write
-    assert world.records() == 1
+    assert world.records() == before + 1
 
 
 def test_a_posted_pass_is_taken_back_when_the_pull_request_was_retargeted(tmp_path, monkeypatch):
@@ -179,6 +179,28 @@ def test_a_posted_pass_is_taken_back_when_the_pull_request_was_retargeted(tmp_pa
     assert (out["ending"], out["testsPassed"], world.records()) == ("not reviewed", False, 2), out
     record = world.record()
     assert record["status"] == "not-reviewed" and [f["outcome"] for f in record["findings"]] == ["fixed"]
+
+
+@pytest.mark.parametrize("withdrawn", [True, False])
+def test_a_posted_pass_is_taken_back_when_a_relisted_ruling_is_gone(tmp_path, monkeypatch, withdrawn):
+    # axis: a ruling of an earlier review, which only the posted record lists; not asked for again after a dead call
+    world = with_finding(tmp_path)
+    world.run()
+    ruling(world, "LA1-1")
+    assert world.drive(world.call("next"))["ending"] == "reviewed"
+    next_session(world)
+    world.commit("value = 1\n", "other.py")
+    posted_then_killed(world, monkeypatch, "start")
+    if withdrawn:
+        world.comment = dict(world.comment, body="The ruling was withdrawn.")
+    out = world.drive(world.call("next"))
+    word, status, outcome = (("waiting for the owner", "awaits-owner", "left-for-owner") if withdrawn
+                             else ("reviewed", "reviewed", "ruling"))
+    assert (out["ending"], world.records()) == (word, 3 if withdrawn else 2), out
+    record = world.record()
+    assert (record["status"], [f["outcome"] for f in record["findings"]]) == (status, [outcome])
+
+
 def returning(tmp_path, base, change, later):
     """A reviewed pull request that came back with `later` changed since."""
     world = World(tmp_path, base=base, change=change)
@@ -195,5 +217,53 @@ def test_text_that_took_the_place_of_a_binary_is_read_when_it_changes_again(tmp_
         world.engine.answers[job] = look(notRead=["data.txt"])
     out = world.run()
     assert (out["read"], out["ending"]) == ("changed", "not reviewed") and "unread:data.txt" in out["why"][0], out
+
+
+def undone(tmp_path, *steps):
+    """A returning review whose look skipped `extra.py`, new or changed since, before a fix ran the git `steps`."""
+    world = World(tmp_path, base={"extra.py": "x = 0\n"}, change={"users.py": "a = 2\n", "extra.py": "x = 1\n"})
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    world.project.commit({"extra.py": "x = 0\n", "new.py": "n = 1\n", "users.py": "a = 7\n"})
+    world.engine.answers["look-A-1"] = look(finding(), notRead=["extra.py", "new.py"])
+    world.engine.answers["look-A-1-again"] = look(notRead=["extra.py", "new.py"])
+    out = world.run()
+    for step in steps:
+        git(world.root, *step)
+    return world, out
+
+
+@pytest.mark.parametrize("literal", [None, "1"])
+def test_a_skipped_revert_is_unread_however_git_reads_paths(tmp_path, monkeypatch, literal):
+    # axis: the caller's own git setting; a revert no look read passed over because git found no such path
+    if literal:
+        monkeypatch.setenv("GIT_LITERAL_PATHSPECS", literal)
+    world, out = undone(tmp_path)
+    out = world.fix(out, commits=[world.commit("a = 8\n")])
+    assert out["ending"] == "not reviewed" and any("unread:extra.py" in why for why in out["why"]), out
+
+
+def test_a_folder_in_a_skipped_files_place_is_another_path(tmp_path):
+    # axis: a path inside a folder that took the skipped file's name; the file that is gone still held as unread
+    world, out = undone(tmp_path, ("rm", "--quiet", "new.py"))
+    world.project.commit({"new.py/inner.py": "i = 1\n", "extra.py": "x = 1\n"})
+    out = world.fix(out, commits=[world.commit("a = 8\n")])
+    assert not any("unread:new.py " in why for why in out["why"]), out
+
+
+def test_a_skipped_file_moved_back_to_its_first_name_is_unread(tmp_path):
+    # axis: a rename undone since the last review; the look's skipped name lost with the rename
+    lines = "".join("x%d = 1\n" % i for i in range(30))
+    world = World(tmp_path, base={"old.py": lines}, change={"users.py": "a = 2\n"})
+    git(world.root, "mv", "old.py", "moved.py")
+    git(world.root, "commit", "--quiet", "-m", "move")
+    assert world.run()["ending"] == "reviewed"
+    next_session(world)
+    git(world.root, "mv", "moved.py", "old.py")
+    git(world.root, "commit", "--quiet", "-m", "back")
+    for job in ("look-A-1", "look-A-1-again"):
+        world.engine.answers[job] = look(notRead=["moved.py"])
+    out = world.run()
+    assert out["ending"] == "not reviewed" and "unread:moved.py" in out["why"][0], out
 
 
