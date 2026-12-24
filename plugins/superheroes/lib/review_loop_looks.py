@@ -185,9 +185,9 @@ def coming_back(ctx, record, stored_risk, proof=None, ci_state=None):
     if then[0] != 0 or then != now:
         return _answer("full", "other-base", "the earlier review was not read against this base", last_reviewed=sha)
     # axis: a review that ended as not reviewed is never built on, whatever of the code it read
-    stopped = (record.get("ending") or {}).get("ending") == review_loop_shapes.ENDED_NOT_REVIEWED
-    unread = _answer("full", returning_review.WHY_INCOMPLETE, "the earlier review ended as not reviewed",
-                     last_reviewed=sha)
+    if (record.get("ending") or {}).get("ending") == review_loop_shapes.ENDED_NOT_REVIEWED:
+        return _answer("full", returning_review.WHY_INCOMPLETE, "the earlier review ended as not reviewed",
+                       last_reviewed=sha)
     entries = proof["copies"] if proof else []
     covered = head_coverage.check(repo_root, base, record, head, entries)
     if covered["answer"] == head_coverage.PROVEN:
@@ -198,9 +198,7 @@ def coming_back(ctx, record, stored_risk, proof=None, ci_state=None):
         if review_loop_record.from_record(record)["open"]:
             return _answer("changed", "open-findings", "open findings are checked again",
                            last_reviewed=sha, delta="", counted=0)
-        return unread if stopped else dict(_answer("none", last_reviewed=sha), why=covered["why"])
-    if stopped:
-        return unread
+        return dict(_answer("none", last_reviewed=sha), why=covered["why"])
     proven = returning_review._cli_proven(repo_root, base, head, proof)
     got = returning_review.decide(repo_root, base, head, record, proven, ci_state=ci_state,
                                   stored_risk=_pinned(stored_risk))

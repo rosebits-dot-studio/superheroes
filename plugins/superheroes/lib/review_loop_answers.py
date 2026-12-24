@@ -9,7 +9,7 @@ import re
 
 from loop_plan_common import BLOCKING
 from review_findings_schema import OUTCOMES
-from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, LEAVE_FOR_OWNER, OPEN_PROBLEMS,
+from review_loop_shapes import (_SEVERITIES, ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, LEAVE_FOR_OWNER, OPEN_PROBLEMS,
                                 OUT_OF_SCOPE, RULING_KINDS, WAITING)
 
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
@@ -28,7 +28,7 @@ _QUOTED = re.compile(r"([`'\"])([\w./-]+)(?::[\d, -]+)?\1")
 _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
-           "tried", "why", "mergedReports")
+           "tried", "why")
 
 
 def cites(text):
@@ -187,23 +187,27 @@ def builder_answers(payload, ids):
 
 
 def pair(problems, answers):
-    """Each problem beside the builder's answer to it."""
-    return [{"problem": {key: p[key] for key in _PAIRED if key in p}, "answer": dict(answers[p["id"]])}
-            for p in problems]
+    """Each problem, and each finding merged into it, beside the builder's answer to the problem."""
+    return [{"problem": {key: one[key] for key in _PAIRED if key in one}, "answer": dict(answers[p["id"]])}
+            for p in problems for one in (p, *p.get("mergedReports", ()))]
 
 
 def check_fixes(problems, payload, turn):
     """What the check of the fixes settled, left open and newly found."""
     settled, still = [], []
     for problem in problems:
-        rows = [row for row in payload["settled"] if row["id"] == problem["id"]]
-        if rows and all(row["settled"] is True and row["why"].strip() for row in rows):
-            settled.append(dict(problem, settledWhy=rows[0]["why"], wouldFail=rows[0]["wouldFail"]))
+        # axis: a finding merged into the problem needs an answer of its own, so none is settled by another's
+        ids = {problem["id"], *(one["id"] for one in problem.get("mergedReports", ()))}
+        rows = [row for row in payload["settled"] if row["id"] in ids]
+        if ids == {row["id"] for row in rows} and all(row["settled"] is True and row["why"].strip() for row in rows):
+            settled.append(dict(problem, settledWhy="; ".join(row["why"] for row in rows), wouldFail=rows[0]["wouldFail"]))
             continue
-        failed = next((row for row in rows if row["settled"] is False), None)
+        # axis: of several parts not settled, the worst one gives the problem its severity
+        failed = sorted((_SEVERITIES.index(row["severityNow"] or problem["severity"]), n)
+                        for n, row in enumerate(rows) if row["settled"] is False)
         if failed:
-            still.append(dict(problem, severity=failed["severityNow"] or problem["severity"],
-                              tried=failed["tried"], why=failed["why"]))
+            worst, row = failed[0]
+            still.append(dict(problem, severity=_SEVERITIES[worst], tried=rows[row]["tried"], why=rows[row]["why"]))
         else:
             still.append(dict(problem, why="the check gave no answer"))
     fit, refused = _sift(payload["findings"], "F%s" % turn)

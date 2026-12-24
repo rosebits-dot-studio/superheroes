@@ -16,6 +16,7 @@ Reviews a change and has it fixed. The review program (`lib/review_loop.py`) sea
 - `/superheroes:review-code pr <N>` reviews pull request `<N>`, from its branch.
 - `--focus <notes>` tells the reviewers what to look at hardest.
 - `--one-fix` runs the narrower fix the advisor ordered (§ Settling an open problem).
+- `--rulings <file>` hands in rulings already made (§ Rulings).
 - `--result-file <path>`, outside the session folder, is for a program that called you. The review program writes it: `exit_clean` when the review ended `reviewed` with tests passed and record clear, `halt` in every other case and until the end. Never write or read it: act on the JSON line each command prints.
 
 Any other flag: say in one plain line that it is not a flag, and run nothing.

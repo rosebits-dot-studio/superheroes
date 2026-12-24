@@ -334,8 +334,16 @@ def _cost_and_unbound(rows, run_dirs, engine_run, hand=(), session_dir=None, sta
 def cost_of_folders(folders, engine_run):
     """The `sessionCost` of a review whose run folders are known by reviewer, `{name: [run folder]}`: every folder is
     one run, at the sum of its every attempt."""
-    got = [(name, engine_run(folder)[0]) for name, mine in folders.items() for folder in mine]
-    return _cost_total([(name, rec.get("attemptsCost") if isinstance(rec, dict) else None) for name, rec in got])
+    return _cost_total([(name, _every_attempt(engine_run(folder)[0])) for name, mine in folders.items() for folder in mine])
+
+
+def _every_attempt(rec):
+    """A run's `attemptsCost`, or its every attempt's time with the tokens marked unmeasured when only that is known."""
+    rec = rec if isinstance(rec, dict) else {}
+    secs = rec.get("attemptsSeconds")
+    # axis: an engine that gives no tokens still gives its minutes, and its tokens never read as measured
+    return rec.get("attemptsCost") or (
+        None if secs is None else {"tokens": 0, "wallSeconds": secs, "tokensUnmeasured": [1]})
 
 
 def _cost_total(runs):

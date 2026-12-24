@@ -254,7 +254,7 @@ def verify_go_ahead(ctx, entry, residuals=None, readers=None):
 
 
 def one_fix_keys(ctx, earlier, readers=None):
-    """(the stored keys the vet orders one fix for, None), or (None, why it orders none). The order is in the pull
+    """(the stored keys the vet orders one fix for, what of the order cannot be used), the keys empty when it orders none. The order is in the pull
     request's own comments; `earlier` is what reading its latest review record returned."""
     if earlier.get("ok") is not True:
         return None, "the pull request has no review record that can be read"
@@ -273,10 +273,10 @@ def one_fix_keys(ctx, earlier, readers=None):
     keys = [key for key, choice in last.items() if choice == NARROWER_FIX]
     if not keys:
         return None, "no vet receipt that can be read orders one against the latest review record"
-    # axis: each key names a finding that record leaves open or held
-    if not set(keys) <= {row["key"] for row in from_record(earlier)["open"]}:
-        return None, "the order names a finding the latest record does not leave open or held"
-    return keys, None
+    # axis: a key that names no finding the record leaves open or held is said, and stops no other finding's order
+    left = {row["key"] for row in from_record(earlier)["open"]}
+    lost = ", ".join(key for key in keys if key not in left)
+    return [key for key in keys if key in left], lost and "the latest record leaves open or held no finding %s" % lost
 
 
 def verify_rulings(ctx, rulings, findings, residuals=None, readers=None):

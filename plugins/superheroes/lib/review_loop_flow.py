@@ -51,7 +51,6 @@ End your reply with one JSON object in a ```json block, and nothing after it:
 {"hits": [{"file": "repo-relative path", "line": 123, "what": "the mistake at this place, one line"}]}"""
 _ASKED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "fix")
 _TO_FIX = (*_ASKED, "places", "tried", "why", "guidance", "mergedReports")
-_REPORT = ("title", "file", "line", "situation", "proof")
 _RULED = ("id", "ruling", "by", "note", "link")
 _SETTLED = ("fixed", "dropped", "merged", "leftover", "ruled", "inherited")
 
@@ -178,7 +177,7 @@ def _sorted(s):
 
 def _whole(s, problem):
     """The problem with what each finding merged into it said, so no place one of them names is lost."""
-    reports = [_view(f, _REPORT) for f in _merged(s, problem)[1:]]
+    reports = [_view(f, _ASKED) for f in _merged(s, problem)[1:]]
     return dict(problem, mergedReports=reports) if reports else problem
 
 
@@ -420,9 +419,9 @@ def _plan(r):
         changed = looks.change(ctx["repoRoot"], ctx["main"], ctx["head"], proof)
         earlier = r.seam("read_record", review_record.read)(ctx["pr"], ctx["repo"])
         if args.get("oneFix"):
-            s["oneFixKeys"], why = record.one_fix_keys(ctx, earlier, r.seam("readers"))
-            if why:
-                raise inputs.Refused("one-fix-not-ordered", "No narrower fix is ordered: %s." % why)
+            s["oneFixKeys"], s["orderFault"] = record.one_fix_keys(ctx, earlier, r.seam("readers"))
+            if not s["oneFixKeys"]:
+                raise inputs.Refused("one-fix-not-ordered", "No narrower fix is ordered: %s." % s["orderFault"])
         back = looks.coming_back(ctx, earlier, cal["riskAreas"], proof=proof)
         read, returning = back["read"], {"open": [], "earlier": []}
         if earlier.get("ok") and read != "none":
@@ -639,7 +638,7 @@ def _rule(r):
 
 def _fix_action(r, fault):
     s = r.s
-    faults = [text for text in [fault, *s["ruleFaults"]] if text]
+    faults = [text for text in [fault, s.get("orderFault"), *s["ruleFaults"]] if text]
     return {"action": "fix", "turn": s["turns"] + 1,
             "prompt": prompts.fix([_view(_whole(s, f), _TO_FIX) for f in _turn(s, _those(s, "open"))]),
             "answersFile": r.path(ANSWERS), "answersShape": prompts.FIX_REPLY, "rulingsFile": r.path(RULINGS),
@@ -748,10 +747,9 @@ def _fix(r):
 def _fixes(r):
     """The check of the fixes, and the second look when the fixes reach a new risk."""
     s, turn = r.s, r.s["turns"]
-    listed = [f for f in s["findings"] if f["id"] in s["listed"]]
+    listed = [_whole(s, f) for f in s["findings"] if f["id"] in s["listed"]]
     key = "fixes-%d" % turn
-    pairs = answers.pair([_whole(s, f) for f in listed], s["answers"])
-    prompt = prompts.fixes_check(_names(r), "refs/heads/before", pairs,
+    prompt = prompts.fixes_check(_names(r), "refs/heads/before", answers.pair(listed, s["answers"]),
                                  [_view(x, _RULED) for x in s["rulings"]], s["args"]["focus"])
     check = _job(r, key, "fixes-check", "checks", prompt, asked=False, before=s["fixFrom"])
     root, risk = s["ctx"]["repoRoot"], s["cal"]["riskAreas"]
@@ -990,7 +988,11 @@ def _record(r):
                            writer=r.seam("write_record", review_record.write))
         if not out["ok"]:
             return {"action": "record-refused", "reason": out["reason"], "detail": out["detail"]}
-    _name_findings(s)
+        _name_findings(s)
+        # axis: a ruling taken back while the record was being written is seen before the review ends, and posted anew
+        if _recheck_rulings(r):
+            s["pass"] += 1
+            return None
     s.update(recordUrl=out.get("url"), recordStatus=out.get("status"), posted=out["ending"], step="done")
     return None
 

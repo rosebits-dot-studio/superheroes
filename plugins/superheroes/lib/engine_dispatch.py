@@ -7915,6 +7915,17 @@ def _attempts_cost(run_dir_real, state):
         return None
 
 
+def _attempts_seconds(state):
+    """The wall time of every attempt summed, whatever the engine, or None when an attempt has none. Never raises."""
+    try:
+        secs = [slot["ended"]["wallSeconds"] for slot in state["attempts"].values()]
+        # axis: an attempt with no usable time leaves the run without one, never with a part of it
+        ok = secs and all(type(one) in (int, float) and 0 <= one < float("inf") for one in secs)
+        return sum(secs) if ok else None
+    except Exception:
+        return None
+
+
 def _calibration_capture_truncated(ended, stdout):
     """True when the stdout the calibration grade reads lost its head to the capture cap (so an earlier read may be gone).
 
@@ -8043,6 +8054,7 @@ def run_execution_record(run_dir):
             "recordDigest": record_digest,
             "observation": observation,
             "attemptsCost": _attempts_cost(run_dir_real, state),
+            "attemptsSeconds": _attempts_seconds(state),
             "promptSha256": prompt_sha256,
             "orderPromptSha256": opened.get("basePromptSha256"),
             "runKind": run_kind,

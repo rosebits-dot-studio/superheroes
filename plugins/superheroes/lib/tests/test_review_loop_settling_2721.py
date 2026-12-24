@@ -5,7 +5,7 @@ import pytest
 
 import review_loop_looks as looks
 import review_loop_state as rls
-from review_loop_fakes import LINK, WORDS, World, entry, finding, kept, listed, look, settled
+from review_loop_fakes import FAILS, LINK, WORDS, World, entry, finding, kept, listed, look, settled
 from test_review_loop import left_open, next_session, ruling, with_finding
 
 LEAVE = "leave-for-owner"
@@ -141,6 +141,24 @@ def test_a_word_taken_back_before_the_record_leaves_nothing_with_the_owner(tmp_p
     assert rls.load(world.session)["findings"][0]["ruling"] is None
 
 
+def test_a_word_taken_back_while_the_record_is_written_is_seen_before_the_review_ends(tmp_path):
+    # axis: the time the writer takes; a hold whose word went in it left standing in the last record
+    world = with_finding(tmp_path)
+    assert world.run()["action"] == "fix"
+    ruling(world, "LA1-1", ruling=LEAVE)
+    write = world.seams["write_record"]
+
+    def taken_back_then(*args, **kwargs):
+        out = write(*args, **kwargs)
+        world.comment = dict(world.comment, body="taken back")
+        return out
+
+    world.seams["write_record"] = taken_back_then
+    out = world.drive(world.call("next"))
+    assert out["ending"] == "reviewed, with these open problems", out
+    assert (world.records(), open_ids(world.record()), world.record()["ending"]["held"]) == (2, ["LA1-1"], [])
+
+
 # one fix
 
 
@@ -249,6 +267,15 @@ def test_an_ordered_choice_held_for_the_owner_goes_to_the_builder(tmp_path):
     assert world.fix(out)["ending"] == "reviewed"
 
 
+def test_a_key_that_names_nothing_stops_no_other_order(tmp_path):
+    # axis: a mistyped key in another receipt; a valid order refused for it, or the mistyped one not said
+    world, record = ended_open(tmp_path)
+    order(world, marker(record, key="rr1:mistyped"))
+    order(world, marker(record))
+    out = world.run("--one-fix")
+    assert problems_of(out) == ["E-LA1-1"] and "rr1:mistyped" in out["fault"], out
+
+
 def refused(world):
     out = world.run("--one-fix")
     assert (out["action"], out.get("reason")) == ("refused", "one-fix-not-ordered"), out
@@ -332,3 +359,14 @@ def test_a_review_that_ended_as_not_reviewed_is_read_again(tmp_path):
     world.seams["read_record"] = lambda pr, repo: stopped
     assert world.start()["action"] != "refused"
     assert rls.load(world.session)["read"] == "full"
+
+
+def test_a_review_whose_check_failed_is_read_again_with_its_findings(tmp_path):
+    # axis: a finding left open by a check that did not run; the head read as covered, with only the finding looked at
+    world = with_finding(tmp_path)
+    world.engine.answers["check-1"] = FAILS
+    assert world.run()["ending"] == "not reviewed"
+    next_session(world)
+    out = world.run()
+    assert rls.load(world.session)["read"] == "full"
+    assert problems_of(out) == ["E-LA1-1"]

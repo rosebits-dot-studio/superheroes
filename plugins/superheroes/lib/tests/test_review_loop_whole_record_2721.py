@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+import engine_dispatch
 import review_loop_answers as answers
 import review_loop_looks as looks
 import review_loop_state as rls
@@ -48,6 +49,22 @@ def test_a_run_with_no_figure_or_part_of_one_is_never_a_whole_cost():
     assert (got["tokens"], got["runs"], got["runsWithoutFigure"], got["runsPartial"], got["complete"]) == (
         12, 3, 1, 1, False)
     assert rrs.cost_of_folders({"a": ["x"]}, lambda folder: (None, "gone"))["runsWithoutFigure"] == 1
+
+
+def test_an_engine_that_gives_no_tokens_still_gives_its_minutes():
+    # axis: a run with a time and no tokens; its minutes lost, or its tokens read as measured
+    records = {"a": {"attemptsCost": cost(5, 60)}, "b": {"attemptsCost": None, "attemptsSeconds": 120}}
+    got = rrs.cost_of_folders({name: [name] for name in records}, lambda folder: (records[folder], None))
+    assert (got["minutes"], got["tokens"], got["runsWithoutFigure"], got["runsPartial"], got["complete"]) == (
+        3.0, 5, 0, 1, False)
+
+
+@pytest.mark.parametrize("seconds, total", [([60, 30.5], 90.5), ([60, None], None), ([60, True], None), ([], None)])
+def test_a_runs_time_is_that_of_every_attempt(seconds, total):
+    # axis: an attempt with no time; left out of the sum, so part of a run reads as all of it
+    state = {"attempts": {n: {"ended": {"wallSeconds": one}} for n, one in enumerate(seconds, 1)}}
+    assert engine_dispatch._attempts_seconds(state) == total
+    assert engine_dispatch._attempts_seconds({"attempts": {1: {}}}) is None
 
 
 def test_a_finding_no_check_answered_holds_the_change_beside_one_for_the_owner(tmp_path):
@@ -108,8 +125,29 @@ def test_what_a_merged_finding_said_reaches_the_builder_and_the_check(tmp_path):
     reports = listed(out["prompt"], "The problems:\n")[0]["mergedReports"]
     assert [(x["title"], x["line"], x["situation"]) for x in reports] == want
     world.fix(out)
-    pair = listed(world.engine.call("fixes-1")["prompt"], "`git diff refs/heads/before HEAD`.\n\n")[0]
-    assert [(x["title"], x["line"], x["situation"]) for x in pair["problem"]["mergedReports"]] == want
+    pairs = listed(world.engine.call("fixes-1")["prompt"], "`git diff refs/heads/before HEAD`.\n\n")
+    assert [x["problem"]["id"] for x in pairs] == ["LA1-1", "LA1-2"] and pairs[0]["answer"] == pairs[1]["answer"]
+    assert [(x["title"], x["line"], x["situation"]) for x in [pairs[1]["problem"]]] == want
+
+
+def verdict(ident, ok, severity=None, why="users.py:1 holds"):
+    return {"id": ident, "settled": ok, "why": why, "severityNow": severity, "tried": None if ok else "a guard",
+            "wouldFail": "none"}
+
+
+@pytest.mark.parametrize("rows, severity, why", [
+    ([verdict("A", True)], "Important", "the check gave no answer"),
+    ([verdict("A", True), verdict("B", False, "Minor", "the other place")], "Minor", "the other place"),
+    ([verdict("B", False, "Minor", "small"), verdict("A", False, "Critical", "worse")], "Critical", "worse"),
+])
+def test_a_merged_finding_needs_its_own_answer(rows, severity, why):
+    # axis: one verdict for several findings; a part nobody answered for, or one found not fixed, read as settled
+    problem = {"id": "A", "severity": "Important", "mergedReports": [{"id": "B"}]}
+    payload = {"settled": rows, "findings": [], "unasked": []}
+    out = answers.check_fixes([problem], payload, 1)
+    assert out["settled"] == [] and [(x["severity"], x["why"]) for x in out["open"]] == [(severity, why)]
+    payload["settled"] = [verdict("A", True), verdict("B", True)]
+    assert len(answers.check_fixes([problem], payload, 1)["settled"]) == 1
 
 
 # rulings handed to `start`
