@@ -25,6 +25,30 @@ Do what `next` returns, until its action is `terminal`:
 - sending seats out, and applying the fixes yourself at `apply-fixes`: [auto-fix-loop.md](auto-fix-loop.md);
 - the verifier seats: [verification-pass.md](verification-pass.md).
 
+A hand fold echoes `phase`, `attempt` and `expectedStateHash` from `next`:
+
+```bash
+python3 -B <plugin root>/lib/round_driver.py submit --session-dir <session dir> --phase "<phase>" --attempt <attempt> --state-hash "<expectedStateHash>" --artifact "<session dir>/round-<N>/<phase>-artifact.json"
+```
+
+## The round diff
+
+Make every round's diff against the base commit the session pinned, with exactly this block (`$SESSION_DIR` is the session folder). Do not use `gh pr diff`: it misses the local fix commits.
+
+```bash
+git diff --no-ext-diff --no-textconv --no-color -M -U3 --src-prefix=a/ --dst-prefix=b/ "$BASE_REF"...HEAD > "$SESSION_DIR/round-<round>/diff.txt.tmp" || { echo "review-code: git diff against $BASE_REF FAILED — refusing to review the artifact it left behind (#637)" >&2; exit 1; }
+mv "$SESSION_DIR/round-<round>/diff.txt.tmp" "$SESSION_DIR/round-<round>/diff.txt" || { echo "review-code: git diff against $BASE_REF FAILED — refusing to review the artifact it left behind (#637)" >&2; exit 1; }
+[ -s "$SESSION_DIR/round-<round>/diff.txt" ] || { echo "review-code: round diff against $BASE_REF is EMPTY — an empty review surface is never certifiable-clean; halt and investigate (#637)" >&2; exit 1; }
+```
+
+The flags are the review diff's fixed shape (`REVIEW_DIFF_ARGS` in `lib/review_diff_bytes.py`). A `.tmp` file a failed step leaves is never read, and no delete rides a compound command (the delete rule, `DELETE_RULE` in `lib/command_refusals.py`, and the stop-and-delete rule, `STOP_AND_DELETE_RULE`, same home, bind this recipe).
+
+If `$BASE_REF` is not in your shell, restore the pin from the session record and never derive it again: `BASE_REF=$(jq -r '.baseRef // empty' "$SESSION_DIR/meta.json")`, then `BASE_REF=$(git rev-parse --verify --quiet "$BASE_REF^{commit}") || exit 1`.
+
+## PR-body honesty check
+
+For a pull request, at compile time, check the body against the issue: the `superheroes:dod-table` table has one row for each Definition-of-Done bullet, `done` with evidence or `deferred` with a filed issue and a reason. A missing or hollow table or row, a **missing** `<!-- superheroes:build-record -->` marker or a **missing** `<!-- superheroes:degradations -->` section (absent is not **None**) is an **Important** finding, `tradeoff: true`, resolved by the author. So is a gap in the **omission floor** under `## What we're accepting`, above the build-record marker: enumerate (1) each deferred DoD row, (2) each blocking or important dispositions-table finding not fixed (by severity, not disposition label), and (3) each costly disclosed degradation under `<!-- superheroes:degradations -->` (bullets, or **None** when empty), each with a matching consequence line. A bullet labelled [harmless] needs none; an unlabelled one reads costly (CONVENTIONS §10.7, `rubric/review-discipline.md`).
+
 ## Finish it
 
 1. On `terminal`, read `payload.certification` and `round-receipt.json`.
@@ -41,6 +65,7 @@ Do what `next` returns, until its action is `terminal`:
    ```
 
 4. For a pull request, on every verdict, write the review record: [review-record.md](review-record.md) § The full lane writes it from the session. Put the record's URL in your summary. A branch review writes none.
+5. Report the verdict, rounds, commits, findings fixed by severity, the receipt's `certification` block, the seat map and `scriptRan`. Verifier verdicts are CONFIRMED, PLAUSIBLE or REFUTED: list the findings verification dropped (REFUTED), flag every `was_blocking_tagged` drop and every finding downgraded from blocking to non-blocking (`downgrades`, from → to), and list each PLAUSIBLE Critical kept as `advisory`, the `unmatched`, `unverified` and `ambiguous` ids, and what the fix steps listed `unfixed`. Push only when the user confirms.
 
 ## A folder with no saved state
 
@@ -50,7 +75,7 @@ Do what `next` returns, until its action is `terminal`:
 python3 -B <plugin root>/lib/review_loop.py start --session-dir <session dir> --repo-root <the build worktree> --maker <value> --pr <N>
 ```
 
-Here `<session dir>` is the new folder and `<the build worktree>` the checkout that holds the change. `<value>` is a model family that wrote it; give `--maker` once for each. `<N>` is the pull request number; leave out `--pr` for a branch review. The review-code skill gives the rest.
+Here `<session dir>` is the new folder and `<the build worktree>` the checkout that holds the change. `<value>` is a model family that wrote it; give `--maker` once for each. `<N>` is the pull request number; without `--pr` the program finds the pull request of the checked-out branch, and it needs an open one. The review-code skill gives the rest.
 
 ## When the saved review cannot go on
 

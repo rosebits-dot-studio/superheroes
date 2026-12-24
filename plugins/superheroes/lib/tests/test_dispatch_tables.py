@@ -1,15 +1,8 @@
-"""Structural guard: per-agent dispatch tables and prose enumerations stay in
-sync with the bundled agents and the rubric's dimension list.
+"""Structural guard: the old loop's reviewer roster stays in sync with the bundled agents.
 
-- review-code dispatches every bundled REVIEWER agent: its substitution table
-  has exactly one row per `*-reviewer` file in agents/, and its "Specialists to
-  dispatch" prose enumeration names every reviewer slug.
-- Every dimension label used in a table row appears backticked in the rubric's
-  Dimensions declaration.
-- The reviewer roster re-typed in code (`round_driver` DIMENSIONS and AGENT_SUFFIX)
-  matches the same
-  agents/ home — a CONVENTIONS §11 single-source-of-truth drift guard, fail-closed
-  so a renamed literal cannot pass vacuously.
+The roster re-typed in code (`round_driver` DIMENSIONS and AGENT_SUFFIX) matches the
+agents/ home — a CONVENTIONS §11 single-source-of-truth drift guard, fail-closed
+so a renamed literal cannot pass vacuously.
 """
 import ast
 import os
@@ -30,12 +23,6 @@ SPEC_ONLY = {"grounding-reviewer"}
 # is not derivable from the slug, so `round_driver.AGENT_SUFFIX` is its one home — read, never
 # restated here.
 TEST_ROLE_SEAT = "test-role"
-# A panel seat slug: a `*-reviewer` agent, or the test role's agent.
-_SEAT_SLUG = r"(?:[a-z][a-z-]*-reviewer|%s)" % TEST_ROLE_SEAT
-
-ROW_RE = re.compile(
-    r"^\|\s*(%s)\s*\|\s*([a-z-]+)\s*\|\s*([A-Za-z-]+)\s*\|" % _SEAT_SLUG,
-    re.M)
 
 
 def _read(rel):
@@ -44,7 +31,7 @@ def _read(rel):
 
 
 def _agent_slugs():
-    # The review dispatch tables/prose enumerate the review SPECIALISTS — the panel of
+    # The roster copies enumerate the review SPECIALISTS — the panel of
     # `*-reviewer` agents plus the test role. Internal non-reviewer leaf agents (e.g. `courier`)
     # live in agents/ too but are never a review dimension, so scope this to the panel.
     adir = os.path.join(PLUGIN, "agents")
@@ -59,10 +46,6 @@ def _findings_stem(slug):
         return round_driver.AGENT_SUFFIX[TEST_ROLE_SEAT]
     assert slug.endswith(_REVIEWER_SUFFIX), "unexpected seat slug %r" % slug
     return slug[:-len(_REVIEWER_SUFFIX)]
-
-
-def _table_rows(rel):
-    return ROW_RE.findall(_read(rel))
 
 
 def _parse_js_const_str_list(text, name, label):
@@ -149,57 +132,14 @@ def test_js_const_str_list_fails_closed(text, name, match):
 _REVIEWER_SUFFIX = "-reviewer"
 
 
-def test_agent_suffix_values_are_derivable_and_match_skill_tables():
-    """CONVENTIONS §11: the `AGENT_SUFFIX` values (and the SKILL.md findings-filename
-    column) are NOT an independent cross-boundary home — each is the reviewer slug minus
-    the `-reviewer` suffix, derivable from the roster keys already guarded above. Pin the
-    derivation so a hand-edited value (or doc column) that diverges from
-    `slug - '-reviewer'` fails, and the values stay single-homed in the keys.
+def test_agent_suffix_values_are_derivable():
+    """CONVENTIONS §11: the `AGENT_SUFFIX` values are NOT an independent cross-boundary
+    home — each is the reviewer slug minus the `-reviewer` suffix, derivable from the
+    roster keys already guarded above. Pin the derivation so a hand-edited value that
+    diverges from `slug - '-reviewer'` fails, and the values stay single-homed in the keys.
     """
     import round_driver
     for slug, suffix in round_driver.AGENT_SUFFIX.items():
         assert suffix == _findings_stem(slug), (
             "round_driver.AGENT_SUFFIX[%r] = %r is not the derivable slug-minus-'-reviewer' "
             "(the test role's stem is read from AGENT_SUFFIX itself)" % (slug, suffix))
-
-    # The SKILL.md dispatch tables' middle column (the findings filename stem) is the
-    # same derived suffix — guard the doc copy too (test_full_crew_table already pins the
-    # slug column; this pins the previously-unasserted findings column).
-    for skill in ["review-code"]:
-        for slug, findings_stem, _dim in _table_rows(os.path.join("skills", skill, "SKILL.md")):
-            assert findings_stem == _findings_stem(slug), (
-                "%s: findings-column %r != %r (slug minus '-reviewer')"
-                % (skill, findings_stem, _findings_stem(slug)))
-
-
-def _rubric_dimensions():
-    text = _read(os.path.join("rubric", "review-base.md"))
-    m = re.search(r"\*\*Dimensions\*\*.*?:\s*(`[A-Za-z-]+`(?:,\s*`[A-Za-z-]+`)*)", text, re.S)
-    assert m, "rubric Dimensions declaration not found"
-    return set(re.findall(r"`([A-Za-z-]+)`", m.group(1)))
-
-
-def test_full_crew_table_has_one_row_per_agent():
-    rows = _table_rows(os.path.join("skills", "review-code", "SKILL.md"))
-    # review-code's table is the 5-seat CODE_ROSTER (grounding-reviewer is spec-only).
-    expected_set = _agent_slugs() - SPEC_ONLY
-    slugs = [slug for slug, _, _ in rows]
-    assert sorted(slugs) == sorted(expected_set)
-
-
-@pytest.mark.parametrize("skill,expected_slugs", [
-    ("review-code", "CODE"),
-])
-def test_specialists_to_dispatch_prose_enumeration(skill, expected_slugs):
-    text = _read(os.path.join("skills", skill, "SKILL.md"))
-    # review-code enumerates the 5-seat CODE_ROSTER.
-    want = {"CODE": _agent_slugs() - SPEC_ONLY}[expected_slugs]
-    enumerated = set(re.findall(r"^\s*-\s*`(%s)`\s*→" % _SEAT_SLUG, text, re.M))
-    assert enumerated == want
-
-
-@pytest.mark.parametrize("skill", ["review-code"])
-def test_table_dimensions_exist_in_rubric(skill):
-    dims = _rubric_dimensions()
-    for slug, _findings, dimension in _table_rows(os.path.join("skills", skill, "SKILL.md")):
-        assert dimension in dims, f"{skill}: {slug} row uses unknown dimension {dimension}"

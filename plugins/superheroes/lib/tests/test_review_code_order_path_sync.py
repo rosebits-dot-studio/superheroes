@@ -1,7 +1,6 @@
 """§11 drift guard: review-code path tables ↔ round_records / round_driver builders.
 
 Doc surfaces whose path tables name each builder's output (identifier presence where code and doc both need it):
-  - plugins/superheroes/skills/review-code/SKILL.md — emitted-order path table
   - plugins/superheroes/skills/review-code/reference/round-driver.md — order + landing +
     durable-record tables
 Authoritative homes (code builders, derived at runtime — never retyped as literals):
@@ -24,7 +23,6 @@ import round_records as RR
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PLUGIN_ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
-_SKILL = os.path.join(_PLUGIN_ROOT, "skills", "review-code", "SKILL.md")
 _REF = os.path.join(_PLUGIN_ROOT, "skills", "review-code", "reference", "round-driver.md")
 
 _TEST_SESSION = "/tmp/review-code-order-path-sync"
@@ -35,26 +33,10 @@ _TEST_ATTEMPT = 0
 _TEST_VENDOR = "codex"
 
 # Binding only — path strings come from docs (parsed) or builders (called).
-_BUILDER_KEYS = frozenset({
-    "order",
-    "envelope_stub",
-    "manifest",
-    "landing_engine",
-    "landing_host",
-})
-
 _DURABLE_BUILDER_KEYS = frozenset({
     "dispatch_manifest",
     "store",
 })
-
-_SKILL_ARTIFACT_TO_BUILDER = {
-    "Order (dispatch this)": "order",
-    "Envelope stub (header fields the seat must copy verbatim)": "envelope_stub",
-    "Orders manifest (every slot's `orderPath`, `envelopeStubPath`, hashes)": "manifest",
-    "Landing — **engine** seat (`codex`/`cursor`)": "landing_engine",
-    "Landing — **host** seat (`claude` native subagent)": "landing_host",
-}
 
 _REF_ORDER_ARTIFACT_TO_BUILDER = {
     "Order": "order",
@@ -165,20 +147,6 @@ def _parse_durable_record_table(text):
     return rows
 
 
-def _strip_path_prose(path_cell):
-    """Drop trailing em-dash prose from a SKILL path cell."""
-    return path_cell.split(" — ")[0].strip().strip("`")
-
-
-def _instantiate_skill_pattern(pattern, session, rnd, phase, skey, attempt):
-    path = _strip_path_prose(pattern)
-    return (path.replace("$SESSION_DIR", session)
-                .replace("<N>", str(rnd))
-                .replace("<phase>", phase)
-                .replace("<skey>", skey)
-                .replace("<K>", str(attempt)))
-
-
 def _instantiate_ref_order_pattern(pattern, session, rnd, phase, skey, attempt):
     path = pattern.strip().strip("`")
     return (path.replace("$SESSION_DIR", session)
@@ -242,29 +210,6 @@ def _round_suffix(path, session, rnd):
     prefix = RR.round_dir(session, rnd)
     assert path.startswith(prefix), "path %r not under round dir %r" % (path, prefix)
     return path[len(prefix):]
-
-
-def test_skill_path_table_matches_code_builders():
-    """SKILL.md emitted-order table ↔ path builders (both directions, fail-closed)."""
-    skill_rows = _parse_two_column_table(
-        _read(_SKILL), "**Where the files are (round `<N>`, phase `<phase>`")
-    mapped_builders = set()
-    homes = _code_paths()
-    for artifact, pattern in skill_rows.items():
-        builder_key = _SKILL_ARTIFACT_TO_BUILDER.get(artifact)
-        assert builder_key is not None, (
-            "SKILL.md path table row %r has no builder binding — add mapping or remove row"
-            % artifact)
-        mapped_builders.add(builder_key)
-        expected = _instantiate_skill_pattern(
-            pattern, _TEST_SESSION, _TEST_RND, _TEST_PHASE, _TEST_SKEY, _TEST_ATTEMPT)
-        actual = homes[builder_key]
-        assert actual == expected, (
-            "SKILL.md %r drifted from %s\n  documented: %r\n  code home:   %r"
-            % (artifact, builder_key, expected, actual))
-    unmapped = _BUILDER_KEYS - mapped_builders
-    assert not unmapped, (
-        "code builder(s) with no SKILL.md table row: %s" % sorted(unmapped))
 
 
 def test_round_driver_order_table_matches_code_builders():
