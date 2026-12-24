@@ -246,6 +246,13 @@ def test_every_range_of_a_file_named_twice_counts(entry, left):
     assert out["files"] == (["notes.md"] if left else [])
 
 
+@pytest.mark.parametrize("line, holds", [("0000000001", True), ("\u0660" * 9 + "\u0661", True), ("0" * 12, False),
+                                         ("\u0660" * 12, False)])
+def test_a_cited_line_is_read_whole(line, holds):
+    # axis: a line number with many zeros before it; read as zero, or a run of zeros read as a line
+    assert answers.cites("users.py:%s checks it" % line) is holds
+
+
 def undone(tmp_path, *steps):
     """A returning review whose look skipped `extra.py`, new or changed since, before a fix ran the git `steps`."""
     world = World(tmp_path, base={"extra.py": "x = 0\n"}, change={"users.py": "a = 2\n", "extra.py": "x = 1\n"})

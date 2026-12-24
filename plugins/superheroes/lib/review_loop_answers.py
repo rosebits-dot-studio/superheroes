@@ -12,7 +12,7 @@ from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OP
                                 RULING_KINDS, WAITING)
 
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
-_FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(\d{1,9})(?:-\d+)?")
+_FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(\d+)(?:-\d+)?")
 
 # Line ranges right after a path, with nothing but a remark in brackets behind them.
 _SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
@@ -30,7 +30,7 @@ _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "pr
 
 def cites(text):
     """Whether `text` names a file and a line from 1, in the digits of any script."""
-    return any(int(line) for line in _FILE_LINE.findall(text))
+    return any(int(digit) for line in _FILE_LINE.findall(text) for digit in line)
 
 
 def _sift(findings, prefix):

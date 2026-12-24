@@ -1,12 +1,15 @@
+import pytest
+
 import review_loop_answers as answers
 from test_review_loop_answers import _drop, _raised
 
 
-def test_drop_requires_a_positive_line_number():
+@pytest.mark.parametrize("zero", ["0", "\u0660"])
+def test_drop_requires_a_positive_line_number(zero):
     # axis: citing line zero leaves a raised finding for the findings check to answer again
     raised = _raised(1)
     invalid = answers.check_findings(raised, {
-        "findings": [], "dropped": [_drop("The existing guard is at users.py:0")],
+        "findings": [], "dropped": [_drop("The existing guard is at users.py:" + zero)],
     })
     assert invalid["dropped"] == []
     assert invalid["ask"] == ["L1-1"]
