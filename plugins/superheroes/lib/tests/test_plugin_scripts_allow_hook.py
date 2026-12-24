@@ -691,8 +691,8 @@ def test_hook_never_prints_deny_or_ask():
 _LOOP = f"python3 -B {os.path.join(LIB, 'review_loop.py')}"
 
 
-def test_the_review_loop_approves_its_three_verbs_and_not_tests(fresh):
-    # axis: `start`, `next` and `abandon` are approved; `tests` runs the project's own command line and is not
+def test_the_review_loop_approves_its_verbs_and_tests_only_when_asked(fresh):
+    # axis: `start`, `next` and `abandon` are approved; `tests` with no saved review asking for a run gets no decision
     for verb in ("start", "next", "abandon"):
         assert _decide(_payload(f"{_LOOP} {verb} --session-dir {fresh}")) is True, verb
     assert _decide(_payload(f"{_LOOP} tests --session-dir {fresh}")) is False
