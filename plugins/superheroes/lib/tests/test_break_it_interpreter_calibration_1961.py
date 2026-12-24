@@ -46,6 +46,7 @@ CV = _load("configure_view")
 MR = _load("mode_registry")
 
 import break_it  # noqa: E402
+import leftover_review_settings  # noqa: E402
 import review_code_config  # noqa: E402
 import round_driver  # noqa: E402
 
@@ -320,7 +321,7 @@ def test_c3_view_shows_the_set_value(tmp_path):
     repo, store = _setup_repo(tmp_path, extra_block={_KEY: "uv run python"})
     lines = _section(CV.render(repo, root=store)).splitlines()
     assert lines[:-1] == ["### Break-it interpreter", "set: uv run python"]
-    assert _KEY in lines[-1] and lines[-1].endswith("--clear")
+    assert _KEY in lines[-1] and lines[-1].endswith("--clear. " + leftover_review_settings.INTERPRETER_NOTE)
 
 
 def test_c3_view_flags_a_malformed_value(tmp_path):
@@ -328,7 +329,7 @@ def test_c3_view_flags_a_malformed_value(tmp_path):
     repo, store = _setup_repo(tmp_path, extra_block={_KEY: 5})
     lines = _section(CV.render(repo, root=store)).splitlines()
     assert lines[:-1] == ["### Break-it interpreter", "⚠ malformed: 5"]
-    assert _KEY in lines[-1] and lines[-1].endswith("--clear")
+    assert _KEY in lines[-1] and lines[-1].endswith("--clear. " + leftover_review_settings.INTERPRETER_NOTE)
 
 
 def test_c3_view_read_failure_names_the_reason(tmp_path, monkeypatch):
