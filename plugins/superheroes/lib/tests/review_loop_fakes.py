@@ -45,7 +45,7 @@ def kept(**over):
 def settled(ok=True, severity=None, findings=(), unasked=()):
     """A fixes check that answers for every problem it was given."""
     def answer(prompt):
-        pairs = listed(prompt, "`git diff heads/before HEAD`.\n\n")
+        pairs = listed(prompt, "`git diff refs/heads/before HEAD`.\n\n")
         return {"settled": [{"id": p["problem"]["id"], "settled": ok, "why": "users.py:1 holds",
                              "severityNow": severity, "tried": None if ok else "a guard",
                              "wouldFail": "none"} for p in pairs],

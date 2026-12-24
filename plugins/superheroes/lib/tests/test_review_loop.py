@@ -251,7 +251,7 @@ AT_100 = LONG.replace("x100 = 1", "x100 = 2")
 
 @pytest.mark.parametrize("entry_, asked, ending", [
     ("notes.md:70-87, 101-240 (unchanged release history)", False, "reviewed"),
-    ("notes.md (unchanged portions)", True, "reviewed"),
+    ("notes.md (unchanged portions)", False, "reviewed"),
     ("notes.md:70-100, 120-240 (long)", True, "not reviewed"),
     ("notes.md", True, "not reviewed"),
     ("notes.md:70-87, the rest", True, "not reviewed")])

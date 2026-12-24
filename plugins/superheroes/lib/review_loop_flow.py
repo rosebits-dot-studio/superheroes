@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import posixpath
 import shlex
 import time
 
@@ -90,8 +91,9 @@ class Review:
 
 def is_result_file(path):
     """Whether `path` may be written as a result file: absent, or already holding a result."""
-    got, ours = review_result.read_result(path), review_result._GATE
-    # axis: only the whole shape the writer gives; another tool's file may name an action too
+    ours = review_result._GATE
+    got = review_result.read_result(path) if os.path.isfile(path) else ours
+    # axis: only the whole shape the writer gives; another tool's file may name an action too, and a pipe is never opened
     return not os.path.lexists(path) or (got != ours and set(got) == set(ours) and type(got["round"]) is int
                                          and isinstance(got["reason"], str))
 
@@ -105,6 +107,11 @@ def write_result_file(path, action, rnd, reason):
             # axis: a result that cannot be written takes the earlier one away, so no old pass stands for this review
             with contextlib.suppress(OSError):
                 os.unlink(path)
+
+
+def _spot(x):
+    """What tells one finding from another at the same line, however its path is written."""
+    return posixpath.normpath(x["file"]), x["line"], x["title"]
 
 
 def _those(s, *became):
@@ -228,14 +235,14 @@ def _tests_of(s, start, files):
     return [f for f in files if f in s["testFiles"]] if start == "A" and s["cal"]["testRules"] else []
 
 
-def _unread(s, answer, start, files, delta, final=False):
+def _unread(s, answer, start, files, delta):
     """What one look's answer says it left of `files`: the one place its `notRead` is read."""
     # axis: a look at what changed since the last review leaves unread what that change touched, not only the PR's lines
     lines, binary = (s["sinceLines"], s["sinceBinary"]) if delta else (s["now"]["touched"], s["now"]["binary"])
     # axis: a binary file holds nothing to read only where the look's own patch shows no text of it; a file whose mode
     # or name alone changed has to be read
     files = [path for path in files if path not in binary or lines.get(path)]
-    return answers.unread(answer["payload"], files, _tests_of(s, start, files), lines, final)
+    return answers.unread(answer["payload"], files, _tests_of(s, start, files), lines)
 
 
 def _looks(r, starts, groups, delta, alongside=(), last=True):
@@ -319,7 +326,7 @@ def _take_looks(s, parts, missed, got, delta):
         last = _unread(s, got[key], start, files, delta)
         left, other, again = missed.get(key, []), last["other"], got.get(key + "-again")
         if again and again["ok"]:
-            last = _unread(s, again, start, left, delta, final=True)
+            last = _unread(s, again, start, left, delta)
             left, other = last["files"], other + last["other"]
         _lines(s, "untold", last["untold"])
         if start:  # the last look over the groups reads for how they fit, so it reads no file for the others
@@ -454,10 +461,11 @@ def _check(r):
                 return {"action": "again"}
             if rest[second]["ok"]:
                 # axis: the second answer counts for what the first one left out, and changes or repeats nothing it settled
-                more, known_at = rest[second]["payload"], {(x["file"], x["line"]) for x in raised + payload["findings"]}
+                more, known_at = rest[second]["payload"], {_spot(x) for x in raised + payload["findings"]}
+                settled = {x["id"] for x in raised} - set(missing)
                 payload = {"findings": payload["findings"] + [
-                    x for x in more["findings"] if set(x["from"]) <= set(missing)
-                    and (x["from"] or (x["file"], x["line"]) not in known_at)],
+                    x for x in more["findings"] if not settled & set(x["from"])
+                    and (set(x["from"]) & set(missing) or _spot(x) not in known_at)],
                     "dropped": payload["dropped"] + [x for x in more["dropped"] if x["id"] in missing]}
             else:
                 _failed(s, second, rest[second]["why"])
@@ -686,7 +694,7 @@ def _fixes(r):
     s, turn = r.s, r.s["turns"]
     listed = [f for f in s["findings"] if f["id"] in s["listed"]]
     key = "fixes-%d" % turn
-    prompt = prompts.fixes_check(_names(r), "heads/before", answers.pair(listed, s["answers"]),
+    prompt = prompts.fixes_check(_names(r), "refs/heads/before", answers.pair(listed, s["answers"]),
                                  [_view(x, _RULED) for x in s["rulings"]], s["args"]["focus"])
     check = _job(r, key, "fixes-check", "checks", prompt, asked=False, before=s["fixFrom"])
     root, risk = s["ctx"]["repoRoot"], s["cal"]["riskAreas"]
@@ -746,7 +754,7 @@ def _tests(r):
     if s["read"] == "changed":
         # axis: a file put back as the base has it is no part of the change, but what a returning look got of it is
         code, since = returning_review.production_git(s["ctx"]["repoRoot"])(
-            ["diff", "--no-renames", "--name-only", "-z", s["reviewed"] or "", s["head"]])
+            ["diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", s["reviewed"] or "", s["head"], "--"])
     left = s["now"]["files"] + (since.split("\0") if s["read"] == "changed" else [])
     s["unreadFiles"] = [path for path in s["unreadFiles"] if path in left or (s["read"] == "changed" and code != 0)]
     if not s["notRun"]:
@@ -823,7 +831,8 @@ def _record_data(s, session, relisted):
     word, not_run, _, _ = _ending(s)
     let = ["%s: the owner let the review go on (%s)" % (x["reviewer"], x["where"]) for x in s["goAheads"]
            if x["reviewer"].startswith(UNREAD)]
-    let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]]
+    let += ["%s was not read: git marks it as binary" % path for path in s["now"]["binary"]
+            if not (s["now"]["touched"].get(path) or (s["read"] == "changed" and s["sinceLines"].get(path)))]
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
@@ -884,7 +893,7 @@ def _record(r):
         _name_findings(s)
     relisted = record.relist(posted, s["findings"]) if posted.get("ok") else []
     # axis: a finding only the record lists, from an earlier review, holds a posted pass by its ruling like any other
-    gone = [x for x in relisted if mine and _inherited_fault(r, {"inherited": x}, [x])]
+    gone = [x for x in relisted if mine and x.get("decidedBy") and _inherited_fault(r, {"inherited": x}, [x])]
     changed = _recheck_rulings(r) or s["otherBase"] != before or gone
     out = posted
     if changed or not mine:

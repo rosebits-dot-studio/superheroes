@@ -55,13 +55,13 @@ _FINDING = {
     "situation": _S, "effect": _S, "proof": _S, "fix": _S,
 }
 
+TEST_FIELDS = {"tests": _nullable_list(_object({"file": _S, "catches": _S})), "missingTest": _SN,
+               "needsProof": _nullable_list(_S)}  # answered only where the look's text asks
 _PAYLOADS = {
     "look": _object({
         "findings": _list(_object(_FINDING)),
         "notRead": _list(_S),
-        "tests": _nullable_list(_object({"file": _S, "catches": _S})),
-        "missingTest": _SN,
-        "needsProof": _nullable_list(_S),
+        **TEST_FIELDS,
     }),
     "findings-check": _object({
         "findings": _list(_object(dict(

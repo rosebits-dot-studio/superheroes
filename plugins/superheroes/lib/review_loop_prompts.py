@@ -6,6 +6,8 @@ Pure: strings in, strings out. Each constant equals one fenced block of the appr
 import json
 import re
 
+import review_loop_shapes
+
 LOOK = """You are reviewing one change to a real project before it merges. You did not write it, and nobody else has reviewed it for you.
 
 - The project, with the change applied, is your working folder. The code before the change is `git show main:<path>`.
@@ -37,7 +39,7 @@ TEST_RULES_LOOK = """This project has written rules for its tests that this revi
 
 TEST_RULES_JSON = '"tests": [{"file": "each changed test file", "catches": "the mistake its changed tests are there to catch, or the problem found with them"}], "missingTest": "a required test that is missing, or none", "needsProof": ["rule name"], '
 
-TEST_FIELDS = tuple(json.loads("{%s}" % TEST_RULES_JSON.rstrip(", ")))  # the answer fields only that text asks for
+TEST_FIELDS = tuple(review_loop_shapes.TEST_FIELDS)  # the answer fields only that text asks for
 
 TEST_RULES_CHECK = """A finding that names one of the project's written test rules stands when the change breaks the rule as written, even if no user would notice."""
 

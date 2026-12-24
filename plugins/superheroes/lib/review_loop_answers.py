@@ -15,13 +15,10 @@ from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OP
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
 _FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(\d+)(?:-\d+)?")
 
-# Line ranges right after a path, with nothing but a remark in brackets behind them.
-_SPAN = r"\d+(?:\s*[-\u2013]\s*\d+)?"
-_SPANS = (r"(?:\s*:\s*|[\s,(]+lines?\s+)(" + _SPAN + r"(?:\s*(?:,|and)\s*" + _SPAN + r")*)"
-          r"(?=\s*(?:\)|\([^()\d]*\))?\s*\.?\s*$)")
-# An entry that names unchanged parts of a file and nothing else.
-_UNCHANGED = re.compile(r"[\s(:,-]*(?:(?:only|just|the|its|all)\s+)*unchanged"
-                        r"(?:\s+(?!(?:and|or|but|except|plus|with|also|new|added|changed)\b)[\w-]+){0,4}[\s).]*", re.I)
+# What `notRead` says of a file it names: only unchanged parts were left, or perhaps more than those.
+_UNCHANGED = re.compile(r"\bunchanged\b", re.I)
+_MORE = re.compile(r"\b(?:changed|changes|new|newly|added|adds|edited|modified|rewritten|rewrite|moved|removed|deleted"
+                   r"|but|except|plus|with|also)\b", re.I)
 _NOTHING = ("none", "nothing", "n/a")
 _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
@@ -60,41 +57,26 @@ def raise_findings(label, payload):
     return {"raised": raised, "refused": refused}
 
 
-def _names(text, path, then=""):
-    """The match of `path` in `text` as a whole path, not inside a longer one, with `then` right after it."""
-    return re.search(r"(?<![\w./-])(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)" + then, text)
+def _around(text, path):
+    """`text` split at each mention of `path` as a whole path, not inside a longer one; one part when it names none."""
+    return re.split(r"(?<![\w./-])(?:\./)?" + re.escape(path) + r"(?![\w/-]|\.\w)", text)
 
 
-def _leaves(entry, path, lines, final):
-    """Whether a `notRead` entry says the look left a changed part of `path`; `lines` are its changed lines."""
-    entry = entry if "`" in path else entry.replace("`", "")
-    # axis: a second range that names the file again is one more range of it
-    entry = re.sub(r"(\d)\s*(?:,|;|,?\s+and)\s+(?:\./)?" + re.escape(path) + r"(?:\s*:\s*|\s+lines?\s+)(?=\d)", r"\1, ", entry)
-    named = _names(entry, path)
-    if not named:
-        return False
-    # axis: ranges stand for the whole entry only when it names the file once
-    spans = _names(entry, path, _SPANS) if not _names(entry[named.end():], path) else None
-    if spans and lines is not None:
-        # axis: line ranges that hold no changed line leave nothing of the change unread
-        ends = [re.findall(r"\d+", span) for span in re.split(r",|and", spans.group(1))]
-        return any(int(end[0]) <= line <= int(end[-1]) for end in ends for line in lines)
-    # axis: a second try that names only unchanged parts has read what changed
-    return not (final and _UNCHANGED.fullmatch(entry[:named.start()] + " " + entry[named.end():]))
-
-
-def unread(payload, files, test_files=(), touched=None, final=False):
+def unread(payload, files, test_files=(), touched=None):
     """The files a look left unread, those of them that are test files it gave no account of (`untold`), and what
-    else it said it did not read. `touched` has each file's changed
-    lines; `final` is for the second try."""
+    else it said it did not read. `touched` has each file's changed lines."""
     missed, other, untold, touched = set(), set(), set(), touched or {}
     for entry in payload["notRead"]:
-        left = [path for path in files if _leaves(entry, path, touched.get(path), final)]
-        missed.update(left)
-        if not left and entry.strip() and entry.strip().lower() not in _NOTHING:
+        named, said = [path for path in files if len(_around(entry, path)) > 1], entry
+        for path in named:
+            said = " ".join(_around(said, path))
+        # axis: line numbers never decide it; only words that say no more than unchanged parts were left clear a file
+        if _MORE.search(said) or not _UNCHANGED.search(said):
+            missed.update(named)
+        if not named and entry.strip() and entry.strip().lower() not in _NOTHING:
             other.add(entry)
     for path in [path for path in test_files if touched.get(path) != []]:
-        rows = [row for row in payload.get("tests") or [] if _names(row["file"], path)]
+        rows = [row for row in payload.get("tests") or [] if len(_around(row["file"], path)) > 1]
         if not rows or any(not row["catches"].strip() for row in rows):
             untold.add(path)
     return {"files": sorted(missed | untold), "other": sorted(other), "untold": sorted(untold)}
@@ -219,7 +201,7 @@ def check_fixes(problems, payload, turn):
 
 def take_hits(problem, payload, touched, number):
     """The search's hits: raised findings on lines the change `touched`, the places of all others."""
-    seen = {"%s:%s" % (problem["file"], problem["line"]), *problem.get("places", ())}
+    seen = {posixpath.normpath(spot) for spot in ("%s:%s" % (problem["file"], problem["line"]), *problem.get("places", ()))}
     raised, outside = [], []
     for hit in payload["hits"]:
         # axis: a path written another way, such as with a leading ./, is the same file

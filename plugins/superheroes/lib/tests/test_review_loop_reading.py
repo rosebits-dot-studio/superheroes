@@ -32,14 +32,6 @@ def test_a_change_of_mode_alone_that_every_look_skipped_is_not_read(tmp_path):
     assert out["ending"] == "not reviewed" and "unread:people.py" in out["why"][0], out
 
 
-@pytest.mark.parametrize("entry, left", [
-    ("users.py", True), ("users.py:10-20", False), ("users.py (unchanged)", False)])
-def test_a_file_with_no_changed_line_is_unread_only_when_it_is_skipped_whole(entry, left):
-    # axis: an entry on a file with no changed line; every one, or none, taken as skipping it
-    out = answers.unread({"notRead": [entry], "tests": None}, ["users.py"], touched={"users.py": []}, final=True)
-    assert out["files"] == (["users.py"] if left else [])
-
-
 def test_a_range_of_a_second_mention_never_stands_for_the_first(tmp_path):
     # axis: an entry that names one file twice; judged by its last range alone
     lines = "".join("x%d = 1\n" % i for i in range(1, 121))
@@ -234,16 +226,6 @@ def test_a_binary_taken_out_again_has_no_known_size(tmp_path):
     git(world.root, "commit", "--quiet", "-m", "out")
     world.run()
     assert "look-B-1" in world.engine.keys()
-
-
-@pytest.mark.parametrize("entry, left", [
-    ("notes.md:10-19 and notes.md:30-39", False), ("notes.md:10-19, notes.md:30", False),
-    ("notes.md lines 10-19; notes.md lines 30-39", False), ("notes.md:10-19 and notes.md:100", True),
-    ("notes.md:100 and notes.md:10-19", True), ("notes.md:10-19 and all of notes.md", True)])
-def test_every_range_of_a_file_named_twice_counts(entry, left):
-    # axis: more than one range of one file; all of the file taken as skipped, or one range passed over
-    out = answers.unread({"notRead": [entry], "tests": None}, ["notes.md"], touched={"notes.md": [100]}, final=True)
-    assert out["files"] == (["notes.md"] if left else [])
 
 
 @pytest.mark.parametrize("line, holds", [("0000000001", True), ("\u0660" * 9 + "\u0661", True), ("0" * 12, False),

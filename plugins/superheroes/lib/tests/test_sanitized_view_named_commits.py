@@ -148,7 +148,7 @@ def test_no_stripped_path_in_any_commit(tmp_path):
     )
     assert _all_paths(view["path"]) == {"app.py", ".claude/superheroes/core.md"}
     assert _git(view["path"], "show", "main:.claude/superheroes/core.md") == b"old\n"
-    assert _git(view["path"], "status", "--porcelain") == b""
+    assert _git(view["path"], "status", "--porcelain", "--untracked-files=all") == b""
 
 
 def test_escaping_symlink_left_out_of_named_commit(tmp_path):
@@ -311,7 +311,7 @@ def test_status_is_clean_with_patch_and_extra_file(tmp_path):
     )
     assert view["extraFiles"] == ["CLAUDE.md", "odd [1]*.md"]
     assert os.path.isfile(os.path.join(view["path"], view["diffPath"]))
-    assert _git(view["path"], "status", "--porcelain") == b""
+    assert _git(view["path"], "status", "--porcelain", "--untracked-files=all") == b""
 
 
 def test_odd_names_survive_in_a_named_commit(tmp_path):
@@ -326,7 +326,7 @@ def test_odd_names_survive_in_a_named_commit(tmp_path):
     assert _all_paths(view["path"]) == set(names)
     for name in names:
         assert _git(view["path"], "show", "main:" + name) == name.encode("utf-8")
-    assert _git(view["path"], "status", "--porcelain") == b""
+    assert _git(view["path"], "status", "--porcelain", "--untracked-files=all") == b""
 
 
 def test_a_large_file_reaches_a_named_commit_in_small_pieces(tmp_path, monkeypatch):

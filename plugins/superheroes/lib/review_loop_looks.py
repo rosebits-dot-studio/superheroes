@@ -89,8 +89,9 @@ def change(repo_root, base, head, proof=None):
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
             "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
             # axis: a binary file has no known size, deleted or not, whatever else its section shows
-            "unsized": bins + [row["file"] for row in counted["unsettled"] if row["file"] not in bins
-                               and row["reason"] in _UNSIZED and "\n@@ " not in by_file.get(row["file"], "")],
+            # and a file that could not be read has none either, unless it is a link, whose text git shows
+            "unsized": bins + [row["file"] for row in counted["unsettled"] if row["file"] not in bins and row["reason"]
+                               in _UNSIZED and " 120000\n" not in by_file.get(row["file"], "").split("\n@@ ")[0] + "\n"],
             "binary": bins}
 
 

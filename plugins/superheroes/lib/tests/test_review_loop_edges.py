@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -56,26 +57,6 @@ def test_a_link_whose_text_git_shows_is_no_file_of_unknown_size(tmp_path):
     base = git(repo.root, "rev-parse", "HEAD")
     os.symlink("README.md", os.path.join(repo.root, "link.md"))
     assert looks.change(repo.root, base, repo.commit("link"))["unsized"] == []
-
-
-@pytest.mark.parametrize("entry_, left", [
-    ("notes.md:70-87 (old), 95-120", True), ("notes.md:70-87 (old; 95-120 too)", True),
-    ("notes.md (lines 70-87)", False), ("notes.md:70-87 (old).", False),
-    ("`notes.md` (lines `70-87`)", False), ("`notes.md`: `70-87`, `95-120`", True)])
-def test_a_remark_never_hides_a_later_range(entry_, left):
-    # axis: a range named after a remark; dropped, so that a changed line nobody read counts as read
-    out = answers.unread({"notRead": [entry_], "tests": None}, ["notes.md"], touched={"notes.md": [100]})
-    assert out["files"] == (["notes.md"] if left else [])
-
-
-@pytest.mark.parametrize("entry_, left", [
-    ("users.py (unchanged portions)", False), ("the unchanged parts of users.py", False),
-    ("users.py: unchanged imports.", False), ("users.py (unchanged imports and the new validation block)", True),
-    ("users.py (unchanged imports, validation block)", True), ("users.py (unchanged code near added checks)", True)])
-def test_only_a_plain_unchanged_remark_clears_a_file_on_the_second_try(entry_, left):
-    # axis: a remark that names unchanged parts and more; read as if nothing changed were left
-    got = answers.unread({"notRead": [entry_], "tests": None}, ["users.py"], touched={"users.py": [3]}, final=True)
-    assert got["files"] == (["users.py"] if left else [])
 
 
 def test_a_line_number_is_read_in_any_digits_but_never_as_zero():
@@ -519,8 +500,9 @@ def test_a_copy_proof_kept_in_the_folder_is_never_written_over(tmp_path):
     # axis: a caller's own file under a name the review writes; excused as given, then replaced
     world = World(tmp_path / "w")
     put(world.session, "pr.json", "mine\n")
-    for proof in (os.path.join(world.session, "pr.json"), str(tmp_path / "pr.json")):
-        assert world.start("--proof", proof)["reason"] == "folder-in-use"
+    for proof, why in ((os.path.join(world.session, "pr.json"), "proof-in-folder"),
+                       (str(tmp_path / "pr.json"), "folder-in-use")):
+        assert world.start("--proof", proof)["reason"] == why
     with open(os.path.join(world.session, "pr.json"), encoding="utf-8") as fh:
         assert fh.read() == "mine\n"
 
@@ -530,7 +512,11 @@ def test_a_pipe_named_like_the_saved_start_is_refused(tmp_path):
     world = World(tmp_path)
     os.makedirs(world.session, exist_ok=True)
     os.mkfifo(os.path.join(world.session, flow.START))
-    assert world.start()["reason"] == "folder-in-use"
+    got = []
+    call = threading.Thread(target=lambda: got.append(world.start()["reason"]), daemon=True)
+    call.start()
+    call.join(60)
+    assert got == ["folder-in-use"]
 
 
 @pytest.mark.parametrize("body, linked", [

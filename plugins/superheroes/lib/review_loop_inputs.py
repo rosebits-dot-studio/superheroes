@@ -112,19 +112,20 @@ def _md_lines(text):
 
 
 def _plain_lines(body):
-    """The lines of `body`, blank wherever GitHub reads a line as code or HTML and not as text."""
-    lines = _md_lines(body)
+    """The lines of `body`, blank wherever GitHub reads a line as code or HTML and not as text, or hides it."""
+    body = (body or "").removeprefix("\ufeff")
+    lines, states = _md_lines(body), [state for _, state in md_hidden.scan(body).lines]
     parser = md_hidden._Parser([0] * len(lines), [line.expandtabs(4) for line in lines])
     parser.run()
     shown = {block.first + k for block in parser.paras for k in range(len(block.lines))}
-    return [line if k in shown else "" for k, line in enumerate(lines)]
+    return [line if k in shown and states[k] != md_hidden.HIDDEN else "" for k, line in enumerate(lines)]
 
 
 def _issues(body, raw_view, repo):
     """Issue numbers: the body's closing lines, then GitHub's own closing links in this repository."""
     found = []
     # axis: a closing line inside a code fence or a comment is an example, and one after it still counts
-    for line in review_record._markdown_prose("\n".join(_plain_lines(body))).split("\n"):
+    for line in _plain_lines(body):
         match = stack_check.CLOSING_REF_RE.match(line)
         if match:
             slug = match.group("slug") or match.group("uslug")
@@ -202,8 +203,8 @@ def what_and_dod(body):
     for line, fenced in zip(lines, md_fence.scan(lines).inert):
         heading = None if fenced else _HEADING.match(line)
         label = None if fenced or heading else _LABEL.match(line)
-        # axis: a label ends only a section that a label began
-        if (label and not level) or (heading and level and len(heading.group(1)) <= level):
+        # axis: a label that is neither What nor DoD may be part of what is asked, so it ends no section
+        if heading and level and len(heading.group(1)) <= level:
             level = None
         if heading or label:
             text = heading.group(2) if heading else label.group(1)

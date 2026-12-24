@@ -90,8 +90,10 @@ def _again(session, why):
 
 def _foreign(session, state, *given):
     """A file in the folder that no earlier review left there and that is not one the caller `given`, or None."""
-    given = {os.path.realpath(os.path.join(session, name)) for name in (rls.LOCK_NAME, *given) if name}
-    names = [name for name in os.listdir(session) if os.path.realpath(os.path.join(session, name)) not in given]
+    # axis: excused by its own name; a link is never excused for what it points at
+    home = os.path.realpath(session)
+    given = {os.path.join(home, name) for name in (rls.LOCK_NAME, *given) if name}
+    names = [name for name in os.listdir(session) if os.path.join(home, name) not in given]
     # axis: only a state or saved arguments that can be read show that a review made the folder
     return None if state is not None or _saved_args(session) is not None else min(names, default=None)
 
@@ -110,7 +112,10 @@ def _open(args, session):
         why = str(exc)
     # axis: every file of the review has a fixed name, so a folder in use for something else is refused before a write
     foreign = _foreign(session, state, flow.ANSWERS, flow.RULINGS, result)
-    if foreign:
+    if args.proof and os.path.realpath(args.proof).startswith(os.path.join(os.path.realpath(session), "")):
+        # axis: also in a folder a review made, whose files are written again
+        out = _refused("proof-in-folder", "Keep the copy proof outside %s; the review writes its files there." % session)
+    elif foreign:
         out = _refused("folder-in-use", "%s holds %s and no review; give a new or an empty folder." % (session, foreign))
     elif not args.maker:
         out = _refused("makers-unknown", "Name the model family of every maker with --maker.")
@@ -118,7 +123,8 @@ def _open(args, session):
         out = _refused("already-started", "This folder holds a review already; go on with `next`.")
     if out:
         # axis: a refused start leaves the result of the review that ended in this folder, while HEAD is what it read
-        if not (state and state["step"] == "done" and state["args"]["resultFile"] == result
+        ended = state and state["step"] == "done" and state["args"]["resultFile"]
+        if not (ended and result and os.path.exists(ended) and os.path.exists(result) and os.path.samefile(ended, result)
                 and rls._git_head(state["args"]["repoRoot"]) == state["head"]):
             flow.write_result_file(result, "halt", 0, out["detail"])
         return out, state or {}
