@@ -47,9 +47,9 @@ and read as a clean batch. The accounting lives in the **durable batch record**,
 **Inspect** means re-reading a sample of that batch's park and vet receipts, not merely noticing the
 zero. It is standing accounting you keep, not a machine count.
 
-Why these two and not the panel: **review panels check the diff against the brief, never the brief
-against the world**, so a bad advisor premise is invisible to them. A third guard, the **panel
-confirmation-rate line**, inspects the verifiers' agreeableness the same way and lives in
+Why these two and not the review: **a review checks the diff against the brief, never the brief
+against the world**, so a bad advisor premise is invisible to it. A third guard, the **finding-check
+line**, inspects the reviewers' agreeableness the same way and lives in
 `skills/showrunner/reference/vet-receipt.md`.
 
 Standing accounting makes the effect of written work orders measurable over time, and tells
@@ -99,7 +99,7 @@ posted or left behind is a finding you clear before you vet.
 
 Spend vet time on the adversarial probes the suite does not contain: does the guard actually fire when its target breaks? does the test assert what its name claims? does the behavior actually behave?
 
-A review seat's claim about what the code does when it runs is a hand trace until it is executed: a lead, not a receipt. The vet treats it as proven only when a run shows it: the builder's re-run, the vet's own probe, or a break-it test the test role wrote and the orchestrator ran.
+A reviewer's claim about what the code does when it runs is a hand trace until it is executed: a lead, not a receipt. The vet treats it as proven only when a run shows it: the builder's re-run or the vet's own probe.
 
 **A union probe is worth recording.** When a PR waits on its base or on a PR about to land in it, and a later bring-current merge is likely, the vet's union probe (merge, test) is worth recording as a tested-union proof, as [the vet receipt's head-coverage paragraph](vet-receipt.md#the-review-record-checks) says. A later bring-current whose tree is that probe's tree then keeps the owner's merge word without a re-sign; any other bring-current still goes back unsigned.
 
@@ -386,7 +386,7 @@ the cost of a full multi-round review.
 
 ## Vet-time escalation
 
-**You may escalate a full or light PR to a full panel before merge.** This turns a wrong lane call
+**You may escalate a full or light PR to a full-lane review before merge.** This turns a wrong lane call
 from a shipped defect into a late review, and it covers a known blind spot: thin tests on large,
 visibly-working code are invisible at routing and obvious at vet.
 
@@ -403,7 +403,7 @@ lane as moved up, never "light holds", because the lane rule in `rubric/review-d
 quiet-failure path to the full lane at any size.
 
 **Proportionality:** where the doubt is narrow, dispatch **one independent reviewer given the
-doubt** rather than a full panel: a reviewer from outside every maker's family, with the doubt stated
+doubt** rather than a full-lane review: a reviewer from outside every maker's family, with the doubt stated
 in its dispatch, whose reading the review record shows. **The vet is the backstop for lane calls in
 both directions.**
 

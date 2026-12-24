@@ -22,6 +22,7 @@ plugins/superheroes/lib/tests/test_presence_flag_retired.py
 plugins/superheroes/lib/tests/test_review_code_recipes_no_compound_delete.py
 plugins/superheroes/lib/tests/test_review_only_removed_c1l3.py
 plugins/superheroes/lib/tests/test_review_record_awaits_owner_2136.py
+plugins/superheroes/lib/tests/test_review_skill_page_2721.py
 plugins/superheroes/lib/tests/test_round_orders.py
 plugins/superheroes/lib/tests/test_seams_check_c2.py
 plugins/superheroes/lib/tests/test_seat_tool_grants.py

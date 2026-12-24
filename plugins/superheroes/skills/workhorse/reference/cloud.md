@@ -37,7 +37,7 @@ A cloud builder never merges and never changes calibration. The calibration it r
 setup placed, and the plugin refuses a calibration write. It has no owner to ask. When it needs an
 answer from the advisor before it can go on, it asks through the builder note (§ Asking the
 advisor). Its other comments report state and ask nothing: a refusal, a park, a lapsed-review
-notice, a review receipt.
+notice, a review's outcome.
 
 ## A headless session
 
@@ -94,9 +94,10 @@ directory: no host worktree-entering tool, and no `cd` into the worktree. Addres
 absolute path in every command, the review included: `git -C <worktree>`, `--repo-root <worktree>`,
 `--cwd <worktree>`, and the worktree's path for every file you read or edit. Where a skill's block
 runs a bare `git` or `gh` command against the current directory, run it with `git -C <worktree>`
-or the helper's path flag instead. Pass `--repo-root <worktree>` on every `round_driver.py next`
-call (only `next` takes it; the other verbs read the root the session recorded): without it `next`
-checks the session's own directory against that root and refuses `base-repo-root-mismatch`.
+or the helper's path flag instead. Pass `--repo-root <worktree>` to the review's `start`; its `next`
+reads it back. A review started on the old loop takes it on every `round_driver.py next` call:
+without it `next` checks the session's own directory against the recorded root and refuses
+`base-repo-root-mismatch`.
 
 Why: the host asks for approval before a worktree-entering tool moves the session into a worktree
 outside its working directory, in auto mode too, and a headless session cannot answer, so the lane
@@ -313,7 +314,7 @@ Then end your turn. Do not push, comment further, or remind anyone about the pro
 
 ## Review
 
-Every independent review seat runs through the reviewer pass. The runner removes the pass from what
+Every independent reviewer runs through the reviewer pass. The runner removes the pass from what
 its children can see; there is nothing to do by hand. Run the review exactly as the charter's
 `## Review` says.
 
@@ -329,23 +330,33 @@ advisor recovers the review by adopting the pushed branch in a fresh session. An
 whose PR carries such a park (lapsed or rejected) runs the review only: the build is done, so
 re-verify, review and hand back.
 
+In the full lane, a look or check that did not run for either reason ends the review as
+`not reviewed`, and the record says so. Park the same way.
+
+An open problem that must be fixed, or a held Critical, is asked of the advisor with a builder note
+(§ Asking the advisor) that names the record and the findings.
+
 A cloud build hands back only with its review record written, as the charter's `## Review` and
 `rubric/review-discipline.md` (the driver mandate) say; there is no cloud exception. In a cloud session
 the record writer reads the repository, the PR and its issue through REST, and takes the issues the
 PR closes from the closing keywords on the body's plain prose lines (a line near code, a quote,
 markup or an indent is skipped, so a close link there is missed; in rare HTML or whitespace shapes it
 can take an extra issue, which never supplies the lane call (that is read only from the issues the description's first line closes) and only takes part in the build-lane marker match; a link to another
-repository's issue never counts). Write the close link on the first line, on its own (`skills/workhorse/reference/handback.md` § The owner half). The record is not written when the writer refuses with `review-record-gh-failed`, or when it returns `ok` but its
-final commit was reported by the session rather than read from the PR (`whatIsMissing` names an
-unreadable PR). In either case the builder does not hand back. It posts the review receipt on the PR
-as a comment naming the head it reviewed, leaves the PR not ready, and parks, naming the review
-record as missing. The park is also posted on the issue with `terminal --kind park` (§ Terminal
-comments). Each comment posted on this path (the lapsed or rejected notice, the receipt, the park)
-takes the read-back check in § Text changed in transit. A record that was written and reads `not-reviewed` or `awaits-owner` for any other reason, such as
-an owner-authorized go-ahead covering a missing review, is a written record: handback follows
-`skills/review-code/reference/review-record.md`.
+repository's issue never counts). Write the close link on the first line, on its own (`skills/workhorse/reference/handback.md` § The owner half). The record is not written when the writer refuses with `review-record-gh-failed` (in the full lane the program answers
+`record-refused`), or when it returns `ok` but its final commit was reported by the session rather
+than read from the PR (`whatIsMissing` names an unreadable PR). In either case the builder does not
+hand back. It posts the review's outcome and open findings on the PR as a comment naming the head it
+reviewed, leaves the PR not ready, and parks, naming the review record as missing. The park is also
+posted on the issue with `terminal --kind park` (§ Terminal comments). Each comment posted on this
+path (the lapsed or rejected notice, the outcome, the park) takes the read-back check in
+§ Text changed in transit. A written record that reads `not-reviewed` or `awaits-owner`, such as one
+with an owner-authorized go-ahead covering a missing review, is a written record: handback follows
+`skills/review-code/reference/review-record.md`, and the handback check refuses one that is not
+settled (`review-not-settled`).
 
-After each review round, render that round's whole raw findings file through `render_raw` in
+A full-lane review posts every look's and check's full answer with its record.
+
+**The light lane, and a review started on the old loop.** After each review round, render that round's whole raw findings file through `render_raw` in
 `lib/review_record.py` (the credential check runs on the whole file) and post it as one comment on
 the build's pull request when one exists, otherwise on the build's issue, naming the round and the
 head it reviewed, before starting the next round. For a round with no findings, post a short "no
@@ -361,7 +372,7 @@ raw-output comment or the record's summary prose can still show a URL in backtic
 those.
 
 When the record writer refuses, follow `skills/review-code/reference/review-record.md` § When it
-refuses.
+refuses. In the full lane, then call `next` again.
 
 ## The cloud container
 
@@ -396,7 +407,8 @@ refuses.
   that kind at runtime from pieces (for example `"sk-" + "a" * 48`) rather than writing it whole, and
   describe such text in a finding or a comment rather than quote it. An order that seeds a
   credential-like test value spells it as pieces too. Implementers get the rule from
-  `agents/implementer.md` and review seats from `rubric/review-base.md` and the dispatch preamble. A
+  `agents/implementer.md` and reviewers from the dispatch preamble (a light-lane reviewer from
+  `rubric/review-base.md` too). A
   review record field that arrives redacted is flagged as `transitDamage.redactedFields` with a
   `Transit damage:` summary line (`skills/review-code/reference/review-record.md`).
 
@@ -433,7 +445,7 @@ Write the comment's text to a file. Run
 Post the result's `comment` on the issue as it is. The cloud harness adds its own footer; the readers
 allow it. Then run the read-back check in § Text changed in transit on the posted comment.
 
-A park on the PR (the lapsed-review comment, the review receipt) is still posted where § Review says.
+A park on the PR (the lapsed-review comment, the review's outcome) is still posted where § Review says.
 The builder also posts a park comment on the issue, because the watch and recovery read the issue.
 
 The refusal at intake keeps its own header (§ Intake). It is not one of these.
@@ -452,8 +464,8 @@ the result also carries a `transitLine`.
 
 After a write made through the session's GitHub tools, run
 `python3 -B <plugin root>/lib/cloud_builder.py readback --repo <o>/<r> --comment-id <id> --sent-file <file>`
-(or `--pr <n>` for a PR body) with the file you sent. Do this for the handback, every park, the review
-receipt and the PR body at least.
+(or `--pr <n>` for a PR body) with the file you sent. Do this for the handback, every park, the review's
+outcome comment and the PR body at least.
 
 Copy every `transitLine` into the build record's Disclosed degradations and into the handback
 comment, as it is. A line names what changed, so the vet grades that text from your committed file
@@ -480,11 +492,10 @@ off a cloud build's path:
 
 | Where | Call | On a cloud build |
 |---|---|---|
-| `skills/review-code/SKILL.md`, PR mode setup | `gh pr list --head`, `gh pr view --json`, `gh repo view --json nameWithOwner` | the stand-ins in § GitHub reads |
+| `lib/review_loop.py`, the PR, its issues and base changes | `gh pr list`, `gh pr view`, `gh issue view` | `gh api` (REST) in a cloud session |
 | `skills/workhorse/reference/handback.md`, § The build record | `gh pr view --json body` | `gh api repos/<o>/<r>/pulls/<n> --jq .body` |
 | `lib/vet_slot.py`, `--pr <n> --repo <owner/name>` | the PR body through `gh api repos/<o>/<r>/pulls/<n>` (REST); `write` also edits it with `gh pr edit` | the body read works; `write` is the advisor's, not a builder's path |
 | `lib/review_record.py`, repo, PR and issue reads | `gh repo view`, `gh pr view`, `gh issue view` | `gh api` (REST) in a cloud session; the closing issues come from the closing keywords on the PR body's plain prose lines |
-| `lib/pr_body_stage.py publish` (review-code, after a `converged` terminal) | `gh api repos/{owner}/{repo}/pulls/<n>` (REST) to read the body, `gh api -X PATCH repos/{owner}/{repo}/pulls/<n>` to edit it | works |
 | `lib/stack_check.py` | `gh repo view`, `gh pr view` | the advisor's: § GitHub reads |
 | `rubric/native-stacks.md`, linking a layer | `gh stack link` | the advisor's, at handback: § Workspace, "A stack layer" |
 | `lib/pr_comment.py`, `lib/cloud_builder.py` | `gh api` (REST) | works |

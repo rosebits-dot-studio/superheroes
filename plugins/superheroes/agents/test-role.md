@@ -12,9 +12,9 @@ Your job has three parts. Make sure the change's tests would catch a real bug. T
 
 ## When Invoked
 
-One skill dispatches this agent:
+These reviews dispatch this agent:
 
-- **`/superheroes:review-code` (branch or PR mode):** receives the git diff against the base branch plus the modified test files (and their tested sources). Flag test-quality regressions _introduced or worsened by the diff_. A pre-existing test smell outside the diff is not a finding on the change; raise at most 3 outside findings from your own reading, per the base rubric's diff-scope rule, and none blocks.
+- **A light-lane review, and a review started on the old loop:** receives the git diff against the base branch plus the modified test files (and their tested sources). Flag test-quality regressions _introduced or worsened by the diff_. A pre-existing test smell outside the diff is not a finding on the change; raise at most 3 outside findings from your own reading, per the base rubric's diff-scope rule, and none blocks.
 
 Your dispatch also names the risk areas this change touches, as the plugin's risk-area reader reported them, or says that risk areas are not set. That decides whether you write break-it tests (see Break-it tests).
 

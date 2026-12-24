@@ -1033,10 +1033,18 @@ def test_a_ci_project_is_asked_to_push_and_then_waits_for_its_run(tmp_path):
 def test_max_wait_returns_again(tmp_path):
     # axis: --max-wait; a call that waits on past its time
     world = World(tmp_path)
-    ticks = iter(range(10000))
-    world.seams["clock"] = lambda: next(ticks)
-    world.seams["dispatch"] = lambda **job: {"ok": False, "terminal": False}
+    now, waits = [0], []
+    world.seams["clock"] = lambda: now[0]
+
+    def dispatch(**job):
+        waits.append(job["max_wait"])
+        now[0] += job["max_wait"] or 1
+        return {"ok": False, "terminal": False}
+
+    world.seams["dispatch"] = dispatch
     assert world.start("--max-wait", "3")["action"] == "again"
+    # axis: the waits handed to the reviewer runs add up to the time the caller gave, no more
+    assert sum(waits) == 3, waits
 
 
 def test_start_refusals(tmp_path):

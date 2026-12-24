@@ -158,7 +158,7 @@ def test_cost_comes_only_from_a_complete_session_cost():
     assert got["tokens"]["total"] == 250 and got["minutes"]["total"] == 3.5
     got = _pr_cost(_rec(1, sc=_sc(250, 3.5, runs=2, without=1)))  # the same figures, but `complete` is false
     assert got["tokens"] == U and got["minutes"] == U
-    # no sessionCost: the reviewer rows' `cost` and `observation` and the record-level `cost` are never read
+    # no sessionCost: a `cost` that does not say it was built from engine records is never read, nor the rows' figures
     rows = [dict(_row("security-reviewer (round 1)"), observation={"tokens": 100, "wallSeconds": 90})]
     old = dict(_rec(1, rows=rows, sc=None), cost={"tokens": 999, "minutes": 9, "notCounted": []})
     got = _pr_cost(old)
@@ -629,10 +629,12 @@ def test_a_damaged_cap_receipt_makes_the_cap_choices_unmeasured():
     row = RM.compute(_full(vetReceipts=[vet]), FROM, UNTIL)
     assert row["measures"]["vetSendBacksOnCleanLoops"] == U and row["measures"]["capChoices"] == U
     assert _why(row)["vetSendBacksOnCleanLoops"] == _why(row)["capChoices"] == "incomplete-evidence"
-    torn = "\n".join([_cap("rethink"), "<!-- superheroes:cap-choice choice=rethink vet=7 -->"])
-    row = RM.compute(_full(vetReceipts=[_vet(torn)]), FROM, UNTIL)
-    assert row["measures"]["capChoices"] == U and _why(row)["capChoices"] == "incomplete-evidence"
-    assert row["measures"]["vetSendBacksOnCleanLoops"] != U  # only the cap choices lose their evidence
+    # a marker with words or another marker beside it orders nothing, as the review reads it, so it is no choice either
+    for bad in ("<!-- superheroes:cap-choice choice=rethink vet=7 -->", _cap("narrower-fix") + " please proceed",
+                _cap("narrower-fix") + " " + _cap("rethink", "k2")):
+        row = RM.compute(_full(vetReceipts=[_vet("\n".join([_cap("rethink"), bad]))]), FROM, UNTIL)
+        assert row["measures"]["capChoices"] == U and _why(row)["capChoices"] == "incomplete-evidence"
+        assert row["measures"]["vetSendBacksOnCleanLoops"] != U  # only the cap choices lose their evidence
 
 
 @pytest.fixture

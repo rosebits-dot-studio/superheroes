@@ -33,7 +33,10 @@ degradation bullet whose text appears in no line under What we're accepting, by 
 ``pr_sheet.costly_unlisted``), ``leftover-not-accepted`` and ``review-record-unreadable`` (``handback``
 over an open PR, and ``write`` of a READY verdict: a finding the latest review record leaves for the owner is not
 named, by record id and title, under What we're accepting, or that record cannot be read; the rule's one home is
-``leftover_accepting.py``), ``fixed-above-not-in-stack`` and ``fixed-above-unverified`` (both callers of the leftover
+``leftover_accepting.py``), ``review-not-settled`` (``handback`` over an open PR, and ``write`` of a READY verdict: the
+latest review record's ``ending`` block says the change was not reviewed, or that the review was abandoned, leaves a
+must-fix problem open, or cannot be read; the rule's one home is ``review_loop_answers.unsettled``),
+``fixed-above-not-in-stack`` and ``fixed-above-unverified`` (both callers of the leftover
 rule: an acceptance carries ``fixed-above #<PR> <commit>`` and the named PR is not a higher member of this PR's own
 stack, or the stack cannot be read so the disposition is not accepted), ``calibration-disclosure-contradicted``, ``calibration-disclosure-unknown-seat`` and
 ``calibration-disclosure-unmarked`` (``handback`` over an open PR: a calibration marker in a degradation bullet that the
@@ -74,6 +77,7 @@ import md_hidden  # noqa: E402
 import mention_guard  # noqa: E402
 import pr_body_regions  # noqa: E402
 import pr_sheet  # noqa: E402
+import review_loop_answers  # noqa: E402
 import review_record  # noqa: E402
 import stack_check  # noqa: E402
 
@@ -850,6 +854,16 @@ def check_leftovers(pr, repo, body, comments, run=None, membership_reader=None):
         _check_fixed_above(pr, repo, claims, run, membership_reader)
 
 
+def check_settled(pr, repo, comments):
+    """Refuse while the ``ending`` block of the latest review record among ``comments`` leaves something unsettled
+    (``review_loop_answers.unsettled``, the rule's one home). A record that cannot be read is ``check_leftovers``'s to
+    refuse."""
+    record = _latest_record(pr, repo, comments)
+    lines = review_loop_answers.unsettled(record)
+    if lines:
+        raise _Refusal(review_loop_answers.NOT_SETTLED, "%s (%s)" % ("; ".join(lines), record.get("url")))
+
+
 def reads_ready(slot_text):
     """Whether the slot's verdict line (its first non-empty line) opens with a READY token of the canonical verdict
     form (``rubric/vet-verdict-form.json``, read through ``stack_check``). A form that cannot be read reads READY, so
@@ -1141,6 +1155,8 @@ def _run_verb(verb, pr, repo, slot_file, run):
         if result["ok"]:
             comments = _read_comments(run, pr, repo)
             check_leftovers(pr, repo, body, comments, run)
+            # axis: a builder never marks a PR ready over a review that is not settled
+            check_settled(pr, repo, comments)
             # axis: a disclosed calibration degradation the record grades read refuses calibration-disclosure-contradicted — see bite-proof record i2364_calibration_disclosure
             check_calibration_disclosures(pr, repo, body, comments)
             check_costly_accepted(body)
@@ -1172,6 +1188,8 @@ def _run_verb(verb, pr, repo, slot_file, run):
     if reads_ready(slot_text):
         # axis: the READY check reads the body the write will publish, never the old slot text it replaces
         check_leftovers(pr, repo, result["newBody"], comments, run)
+        # axis: READY is never written over a review that is not settled
+        check_settled(pr, repo, comments)
     new_body = result.pop("newBody")
     if _read_body(run, pr, repo) != body:
         raise _Refusal("write-failed", "PR body changed between the read and the push")

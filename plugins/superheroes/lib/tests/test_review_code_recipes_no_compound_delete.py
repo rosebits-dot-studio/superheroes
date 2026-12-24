@@ -1,21 +1,17 @@
 """review-code's own recipes never put a delete inside a compound command (#2314, WO-E).
 
-Three tests: a census over every .md under skills/review-code/, and two halt-behaviour tests that run the
-rewritten SKILL.md recipes (the per-round diff write and the meta.json write) in a real bash against real
-failures. Bite-proof record: bite_proofs/wo_e_2314_recipes.md.
+Two tests: a census over every .md under skills/review-code/, and a halt-behaviour test that runs the old
+loop's per-round diff recipe (reference/old-loop.md) in a real bash against real failures. Bite-proof
+record: bite_proofs/wo_e_2314_recipes.md.
 """
-import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
-
-import pytest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REVIEW_CODE = os.path.normpath(os.path.join(_HERE, "..", "..", "skills", "review-code"))
-_SKILL = os.path.join(_REVIEW_CODE, "SKILL.md")
+_OLD_LOOP = os.path.join(_REVIEW_CODE, "reference", "old-loop.md")
 
 _DELETE_WORDS = {"rm", "rmdir", "unlink"}
 _DELETE_PAIRS = (("git", "rm"), ("git", "clean"), ("git", "worktree", "remove"))
@@ -85,8 +81,8 @@ def _review_code_markdown():
                 yield os.path.join(root, name)
 
 
-def _skill_fence(needle):
-    with open(_SKILL, encoding="utf-8") as handle:
+def _old_loop_fence(needle):
+    with open(_OLD_LOOP, encoding="utf-8") as handle:
         text = handle.read()
     fences = re.findall(r"```bash\n(.*?)```", text, flags=re.DOTALL)
     return next(block for block in fences if needle in block)
@@ -168,7 +164,7 @@ def _diff_repo(tmp_path):
 
 def test_the_diff_recipe_halts_on_each_failure(tmp_path):
     # axis: each step of the rewritten diff recipe halts (exit 1, its own message, nothing after) on its own failure — bite-proof record wo_e_2314_recipes
-    script = _skill_fence("diff.txt.tmp").replace("<round>", "1")
+    script = _old_loop_fence("diff.txt.tmp").replace("<round>", "1")
     root, first, head = _diff_repo(tmp_path)
     session = tmp_path / "session"
     (session / "round-1").mkdir(parents=True)
@@ -206,58 +202,3 @@ def test_the_diff_recipe_halts_on_each_failure(tmp_path):
     assert empty.returncode == 1, (empty.returncode, empty.stderr)
     assert "is EMPTY" in empty.stderr
     assert "REACHED-END" not in empty.stdout
-
-
-def test_the_meta_json_recipe_halts_on_each_failure(tmp_path):
-    # axis: each step of the rewritten meta.json recipe halts (exit 1, its own message, nothing after) on its own failure — bite-proof record wo_e_2314_recipes
-    if shutil.which("jq") is None:
-        pytest.skip("jq not installed")
-    script = _skill_fence("meta.json.tmp")
-    session = tmp_path / "session"
-    session.mkdir()
-
-    def run(session_dir, path=None):
-        extra = {
-            "MODE": "pr", "BRANCH": "b", "HEAD_SHA": "a" * 40, "BASE_REF": "b" * 40, "BASE_BRANCH": "main",
-            "REPO": "o/r", "REPO_ROOT": str(tmp_path), "BASE_FETCH": "fetched", "VERIFY_CMD": "none",
-            "PR_NUMBER": "1", "SESSION_DIR": str(session_dir),
-        }
-        if path is not None:
-            extra["PATH"] = path
-        return _run(script, _clean_env(**extra), tmp_path)
-
-    # (a) success: meta.json is written and parses
-    good = run(session)
-    assert good.returncode == 0, good.stderr
-    assert "REACHED-END" in good.stdout
-    with open(session / "meta.json", encoding="utf-8") as handle:
-        assert json.load(handle)["mode"] == "pr"
-    (session / "meta.json").unlink()
-
-    # (b) the producer fails: the > redirection cannot open a file under a directory that does not exist
-    broken = run(tmp_path / "no-such-parent" / "session")
-    assert broken.returncode == 1, (broken.returncode, broken.stderr)
-    assert "could not write meta.json" in broken.stderr
-    assert "REACHED-END" not in broken.stdout
-
-    # (c) mv fails (a PATH shim whose mv only exits 1)
-    moved = run(session, path=_failing_mv_path(tmp_path))
-    assert moved.returncode == 1, (moved.returncode, moved.stderr)
-    assert "could not write meta.json" in moved.stderr
-    assert "REACHED-END" not in moved.stdout
-    assert not (session / "meta.json").exists()
-    (session / "meta.json.tmp").unlink(missing_ok=True)
-
-    # (d) the producer fails after its redirection opened the file: the session directory exists (so the > and the
-    # mv would both succeed) and a PATH shim named jq only exits 1; only the producer's own guard can halt here
-    jq_shim = tmp_path / "jq-shim"
-    jq_shim.mkdir()
-    jq = jq_shim / "jq"
-    jq.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    os.chmod(jq, 0o755)
-    produced = run(session, path=str(jq_shim) + os.pathsep + os.environ["PATH"])
-    assert produced.returncode == 1, (produced.returncode, produced.stderr)
-    assert "could not write meta.json" in produced.stderr
-    assert "REACHED-END" not in produced.stdout
-    assert not (session / "meta.json").exists()
-    assert (session / "meta.json.tmp").exists()

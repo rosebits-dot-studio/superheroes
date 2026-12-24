@@ -74,6 +74,7 @@ class Project:
                    "baseRefName": "main", "url": "https://github.example/owner/name/pull/7", "state": "OPEN",
                    "body": "BODY-SENTINEL", "closingIssuesReferences": []}
         self.listed = [{"number": 7}]
+        self.others = {}  # number -> another pull request's view
         self.issues = {}
         self.raw = None
         self.offline = False
@@ -94,9 +95,17 @@ class Project:
             if self.raw is not None:
                 return 0, self.raw, ""
             if argv[1:3] == ["pr", "list"]:
-                return 0, json.dumps(self.listed), ""
+                # axis: a lookup that asks for no branch, or another one; as `gh`, `--head` keeps only that branch's
+                head = argv[argv.index("--head") + 1] if "--head" in argv else self.pr["headRefName"]
+                return 0, json.dumps(self.listed if head == self.pr["headRefName"] else []), ""
             if argv[1:3] == ["pr", "view"]:
-                return 0, json.dumps(self.pr), ""
+                # axis: a field the program reads but does not ask for; as `gh`, only the asked fields come back
+                # axis: another pull request asked for than the one meant; as `gh`, the number decides
+                view = {str(self.pr["number"]): self.pr, **self.others}.get(argv[3])
+                if view is None:
+                    return 1, "", "no pull request found"
+                asked = argv[argv.index("--json") + 1].split(",")
+                return 0, json.dumps({k: v for k, v in view.items() if k in asked}), ""
             issue = self.issues.get(int(argv[3]))
             return (0, json.dumps(issue), "") if issue else (1, "", "not found")
         if argv[1] == "fetch":
@@ -105,8 +114,8 @@ class Project:
             argv = [self.bare if a == "origin" else a for a in argv]
         return inputs.run(argv, cwd)
 
-    def start(self):
-        return inputs.start(self.root, self.session, run=self.run)
+    def start(self, pr=None):
+        return inputs.start(self.root, self.session, pr=pr, run=self.run)
 
     def calibration(self):
         return inputs.calibration(self.start(), self.session, run=self.run)
@@ -169,7 +178,9 @@ def test_guard_refuses_another_branch(tmp_path):
     # axis: a branch that is neither named nor tracking the pull request's head is refused
     project = Project(tmp_path)
     project.pr["headRefName"] = "someone-else"
-    assert project.refusal().reason == "not-this-branch"
+    # axis: without a number, only a pull request from this branch is found
+    assert project.refusal().reason == "no-pull-request"
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
 
 
 def test_guard_refuses_an_adopted_branch_with_an_old_head(tmp_path):
@@ -178,10 +189,47 @@ def test_guard_refuses_an_adopted_branch_with_an_old_head(tmp_path):
     git(project.root, "branch", "--quiet", "-m", "adopted")
     git(project.root, "config", "branch.adopted.remote", "origin")
     git(project.root, "config", "branch.adopted.merge", "refs/heads/feature")
-    ctx = project.start()
+    ctx = project.start(pr=7)
     assert (ctx["branch"], ctx["prBranch"]) == ("adopted", "feature")
     project.pr["headRefOid"] = "1" * 40
-    assert project.refusal().reason == "not-this-branch"
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
+
+
+@pytest.mark.parametrize("changes", [
+    pytest.param([("config", "branch.adopted.remote", "fork")], id="another-remote"),
+    pytest.param([("config", "branch.adopted.remote", ".")], id="this-repository"),
+    pytest.param([("config", "branch.adopted.merge", "refs/heads/other")], id="another-branch"),
+    pytest.param([("config", "--unset", "branch.adopted.remote"),
+                  ("config", "--unset", "branch.adopted.merge")], id="no-tracking"),
+    pytest.param([("checkout", "--quiet", "--detach"),
+                  ("config", "branch..remote", "origin"),
+                  ("config", "branch..merge", "refs/heads/feature")], id="detached-empty-name"),
+    pytest.param([("checkout", "--quiet", "--detach"),
+                  ("config", "branch.HEAD.remote", "origin"),
+                  ("config", "branch.HEAD.merge", "refs/heads/feature")], id="detached"),
+    pytest.param([("tag", "adopted"),
+                  ("symbolic-ref", "HEAD", "refs/tags/adopted")], id="tag"),
+])
+def test_guard_refuses_a_checkout_that_only_looks_like_the_branch(tmp_path, changes):
+    # axis: one change to an accepted adopted checkout, at the same commit, is enough to refuse it
+    project = Project(tmp_path)
+    git(project.root, "branch", "--quiet", "-m", "adopted")
+    git(project.root, "config", "branch.adopted.remote", "origin")
+    git(project.root, "config", "branch.adopted.merge", "refs/heads/feature")
+    assert project.start(pr=7)["branch"] == "adopted"
+    for change in changes:
+        git(project.root, *change)
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
+
+
+def test_a_pull_request_with_no_branch_or_head_is_refused(tmp_path):
+    # axis: an empty head on the pull request's own branch, or an empty branch name on a detached HEAD, is refused
+    project = Project(tmp_path)
+    project.pr["headRefOid"] = ""
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
+    project.pr["headRefOid"], project.pr["headRefName"] = project.head, ""
+    git(project.root, "checkout", "--quiet", "--detach")
+    assert project.refusal(lambda: project.start(pr=7)).reason == "not-this-branch"
 
 
 def test_base_is_the_remote_commit_not_a_stale_local_branch(tmp_path):

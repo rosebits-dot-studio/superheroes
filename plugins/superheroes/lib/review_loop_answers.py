@@ -9,8 +9,8 @@ import re
 
 from loop_plan_common import BLOCKING
 from review_findings_schema import OUTCOMES
-from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, OPEN_PROBLEMS, OUT_OF_SCOPE,
-                                RULING_KINDS, WAITING)
+from review_loop_shapes import (ENDED_NOT_REVIEWED, ENDED_REVIEWED, GUIDANCE, LEAVE_FOR_OWNER, OPEN_PROBLEMS,
+                                OUT_OF_SCOPE, RULING_KINDS, WAITING)
 
 # A path-like token with a letter in it, a colon and a line number; never a clock time or a URL port.
 _FILE_LINE = re.compile(r"(?<![\w./:-])(?=[\w./-]*[A-Za-z_])[\w./-]+:(\d+)(?:-\d+)?")
@@ -134,8 +134,9 @@ def must_fix(problem):
             or problem.get("unanswered") is True)
 
 
-def sort_problems(problems, rulings=()):
-    """Each problem into exactly one of fix, held, leftover, ruled or inherited."""
+def sort_problems(problems, rulings=(), ordered=()):
+    """Each problem into exactly one of fix, held, leftover, ruled or inherited. `ordered` are the ids of those the
+    advisor ordered a fix for: one is held only by a ruling."""
     latest = {}
     for ruling in rulings:
         if ruling["ruling"] not in RULING_KINDS:
@@ -148,11 +149,15 @@ def sort_problems(problems, rulings=()):
         if kind == OUT_OF_SCOPE:
             row["ruling"] = dict(ruling)
             bucket = "ruled"
+        elif kind == LEAVE_FOR_OWNER:
+            # axis: a problem the advisor leaves for the owner is held, in the advisor's words, and never fixed
+            row.update(ruling=dict(ruling), why="%s (%s)" % (ruling["note"], ruling["link"]))
+            bucket = "held"
         elif "inherited" in row:
             bucket = "inherited"
-        elif row.get("choice") and kind != GUIDANCE:
+        elif row.get("choice") and kind != GUIDANCE and row["id"] not in ordered:
             bucket = "held"
-        elif must_fix(row) or row.get("choice"):
+        elif must_fix(row) or row.get("choice") or row["id"] in ordered:
             bucket = "fix"
             if kind == GUIDANCE:
                 row["guidance"] = ruling["note"]
@@ -182,25 +187,43 @@ def builder_answers(payload, ids):
 
 
 def pair(problems, answers):
-    """Each problem beside the builder's answer to it."""
-    return [{"problem": {key: p[key] for key in _PAIRED if key in p}, "answer": dict(answers[p["id"]])}
-            for p in problems]
+    """Each problem, and each finding merged into it, beside the builder's answer to the problem."""
+    return [{"problem": {key: one[key] for key in _PAIRED if key in one}, "answer": dict(answers[p["id"]])}
+            for p in problems for one in (p, *p.get("mergedReports", ()))]
+
+
+def _worst(rows):
+    """The first of the rows with the worst severity a finding can carry; one that is none of these ranks as None. Never raises."""
+    order = ("Critical", None, "Important", "Minor", "Nit")
+    return min(rows, key=lambda row: order.index(row.get("severity") if row.get("severity") in order else None))
+
+
+def _own_answer(one, severity, rows):
+    """What the check's rows for this one finding say of it; with none to use, it is open at the group's `severity`."""
+    own = [row for row in rows if row["id"] == one["id"]]
+    failed = [{"severity": row["severityNow"] or severity, "tried": row["tried"], "why": row["why"]}
+              for row in own if row["settled"] is False]
+    if failed:
+        return _worst(failed)
+    if own and all(row["settled"] is True and row["why"].strip() for row in own):
+        return {"settledWhy": "; ".join(row["why"] for row in own), "wouldFail": own[0]["wouldFail"]}
+    return {"severity": severity, "why": "the check gave no answer"}
 
 
 def check_fixes(problems, payload, turn):
     """What the check of the fixes settled, left open and newly found."""
     settled, still = [], []
     for problem in problems:
-        rows = [row for row in payload["settled"] if row["id"] == problem["id"]]
-        if rows and all(row["settled"] is True and row["why"].strip() for row in rows):
-            settled.append(dict(problem, settledWhy=rows[0]["why"], wouldFail=rows[0]["wouldFail"]))
-            continue
-        failed = next((row for row in rows if row["settled"] is False), None)
-        if failed:
-            still.append(dict(problem, severity=failed["severityNow"] or problem["severity"],
-                              tried=failed["tried"], why=failed["why"]))
+        # axis: a finding merged into the problem is judged by its own answer, so none is settled by another's
+        own = [_own_answer(one, problem["severity"], payload["settled"]) for one in (problem, *problem.get("mergedReports", ()))]
+        left = [one for one in own if "settledWhy" not in one]
+        if left:
+            # axis: of several findings not settled, the worst one gives the problem its severity
+            still.append(dict(problem, **_worst(left)))
         else:
-            still.append(dict(problem, why="the check gave no answer"))
+            whys = [one["settledWhy"] for one in own]
+            settled.append(dict(problem, settledWhy="; ".join(whys), cited=all(map(cites, whys)),
+                                wouldFail=own[0]["wouldFail"]))
     fit, refused = _sift(payload["findings"], "F%s" % turn)
     new = [_unmarked(row, True, [], unanswered=False) for row in fit]
     return {"settled": settled, "open": still, "new": new, "refused": refused,
@@ -240,3 +263,35 @@ def ending(not_run, held, still_open):
     if any(must_fix(problem) for problem in still_open):
         return OPEN_PROBLEMS
     return ENDED_REVIEWED
+
+
+NOT_SETTLED = "review-not-settled"  # the reason every reader gives for a record `unsettled` names something of
+
+
+def unsettled(record):
+    """What a review record's `ending` block leaves unsettled, as plain lines: none when it is settled or the record has
+    no block. Never raises."""
+    from review_loop_shapes import ENDINGS
+    if not isinstance(record, dict) or "ending" not in record:
+        return []
+    block = record["ending"]
+    # axis: a block whose word or item lists cannot be read is never settled
+    if not (isinstance(block, dict) and block.get("ending") in ENDINGS and all(
+            isinstance(block.get(key), list) and all(isinstance(item, dict) for item in block[key])
+            for key in ("open", "held"))):
+        return ["the review's ending cannot be read"]
+    lines, not_run = [], block.get("notRun")
+    # axis: a change nobody reviewed, or an abandoned review, is never settled
+    if block["ending"] == ENDED_NOT_REVIEWED or record.get("abandoned"):
+        why = ": %s" % not_run[0] if isinstance(not_run, list) and not_run else ""
+        lines.append("not reviewed, or the review was abandoned" + why)
+    # axis: an open must-fix problem is never settled, whatever the ending word; one with no severity counts as must-fix
+    lines += ["open and must be fixed: %s · %s · %s" % (item.get("id"), item.get("severity"), item.get("title"))
+              for item in block["open"] if item.get("severity") is None or must_fix(item)]
+    # axis: a Critical held for the owner is never settled
+    lines += ["held for the owner: %s · %s · %s" % (item.get("id"), item.get("severity"), item.get("title"))
+              for item in block["held"] if item.get("severity") == "Critical"]
+    # axis: open problems the items do not mark, such as one no check answered, are never settled
+    if block["ending"] == OPEN_PROBLEMS and not lines:
+        lines.append("the review ended with open problems")
+    return lines

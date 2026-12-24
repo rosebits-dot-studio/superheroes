@@ -10,6 +10,8 @@ import subprocess
 
 import calibration_pin
 import core_md
+import gh_pages
+import review_loop_inputs as inputs
 
 _PR_QUERY = (
     "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){"
@@ -195,7 +197,7 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
                 return line, "push"
             if pr["mergeable"] == "CONFLICTING":
                 return _end(line, "stopped", "the pull request conflicts with its base")
-            if pr["mergeable"] == "MERGEABLE":
+            if pr["mergeable"] == "MERGEABLE" and not pr.get("eventsUnread"):
                 entries = _kept_runs(ctx, cal, line["head"], pr, ci)
         now = ci.clock()
         # A poll counts unless CI's own queue holds every unfinished kept run, at least one; so an
@@ -222,7 +224,8 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if entries is None:
                 return _end(line, "unknown", "the pull request or its runs could not be read")
             return _end(line, "unknown", "the re-run did not start" if entries
-                        else "no run of %s appeared" % cal["ciWorkflow"])
+                        else "no run of %s that the pull request started, against the base branch it has now, appeared"
+                        % cal["ciWorkflow"])
         if now - start >= max_wait:
             return line, "wait"
         ci.sleep(min(round_driver.CI_VERIFY_POLL_SECONDS, max_wait - (now - start)))
@@ -251,7 +254,7 @@ def _kept_runs(ctx, cal, head, pr, ci):
 
 
 def _counts(run, ctx, cal, head, pr):
-    """True for a `pull_request` run of the named workflow on `head` against the base as it is now."""
+    """True for a `pull_request` run of the named workflow on `head` against the base branch the pull request has now."""
     if not isinstance(run, dict):
         return False
     if run.get("name") != cal["ciWorkflow"] or run.get("head_sha") != head:
@@ -266,7 +269,37 @@ def _counts(run, ctx, cal, head, pr):
 
 
 def _read_pull_request(ctx):
-    """The pull request's five values from one GraphQL read, or None when `gh` answers an error."""
+    """The pull request's five values, or None when `gh` answers an error."""
+    return inputs.by_session(_read_graphql, _read_rest)(ctx)
+
+
+def _read_rest(ctx):
+    """The five values over REST, or None when the pull request or any page of its events cannot be read."""
+    import round_driver
+    ci = round_driver._VerifyCi()
+
+    def fetch(endpoint):
+        done = ci._run(["gh", "api", endpoint], ctx["repoRoot"])
+        return done.stdout if done.returncode == 0 else None
+
+    number = int(ctx["pr"])
+    answer = fetch("repos/%s/pulls/%d" % (ctx["repo"], number))
+    events = gh_pages.read(fetch, "repos/%s/issues/%d/events" % (ctx["repo"], number))
+    if answer is None:
+        return None
+    pull = json.loads(answer)
+    state = inputs.rest_state(pull)
+    if state is None:
+        return None
+    changes = [event["created_at"] for event in events or [] if event.get("event") == "base_ref_changed"]
+    # axis: with a page of its events unread, the pull request's base is still known, and no CI run counts
+    return {"state": state, "mergeable": inputs.rest_mergeable(pull), "headRefOid": pull["head"]["sha"],
+            "baseRefName": pull["base"]["ref"], "baseChangedAt": max(changes, default=None),
+            **({"eventsUnread": True} if events is None else {})}
+
+
+def _read_graphql(ctx):
+    """The five values from one GraphQL read, or None when `gh` answers an error."""
     import round_driver
     owner, _, name = ctx["repo"].partition("/")
     done = round_driver._VerifyCi()._run(

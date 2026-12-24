@@ -107,13 +107,15 @@ still produced by The Architect.
   review, and the spec checks discovery runs on a spec
   (`skills/architect-discovery/reference/spec-checks.md`). The **spec checks' reviewer labels
   its findings with six doc-native lenses** (Clarity, Verifiability, Failure-Mode, Coherence,
-  Safety & access, Grounding) while `review-code` composes its panel from its five code reviewers by the lane call — the honest doc-native identities that
-  replaced the "five code costumes" (#514 D1). (#34 proposed merging the code and test seats
+  Safety & access, Grounding) — the honest doc-native identities that
+  replaced the "five code costumes" (#514 D1). `review-code` gives a change one or two
+  independent looks, one check of their findings and one of its fixes
+  (`plugins/superheroes/rubric/review-discipline.md` § Review lanes). (#34 proposed merging the code and test seats
   as the weakest, on ~70% zero-finding early small-N data; at N=37 those are the two
   strongest seats — Verifiability has the most blocking findings of any seat — and the
-  genuinely weak seat was architecture, since recast as Coherence.) Panel composition is
-  **composed to complement** the builder's vendor so the maker's vendor never dominates its
-  own checking.
+  genuinely weak seat was architecture, since recast as Coherence.) Reviewers are
+  **chosen to complement** the builder's vendor, so no model checks its own family's
+  work.
 - **Test-Pilot** — browser-evidence verification: plans derived from the spec/issue,
   executed for real. Observe-and-report only — a bug it finds goes back to the build session,
   which fixes it or hands it to a helper; it never fixes.
@@ -642,14 +644,15 @@ Two postures are held strictly separate, mirroring `model_tier`:
   hard-fails on engine choice.
 - **A completed external *result* fails closed.** A build or fix that fails or can't run
   verify stops; an unauditable run stops; an unreadable or incomplete review is never accepted as
-  green. A full-lane panel seat is re-run on another live reviewer outside every maker's family, never
-  on the host model when the host's family is a maker's (with none live, the seat counts as not run).
+  green. A full-lane reviewer run with no usable answer counts as not run, and the review ends as not
+  reviewed unless the owner lets it go on; no host model stands in when the host's family is a maker's.
   On a single-reviewer lane (light, micro; on light, the test reviewer `test-role` sits beside the
   one reviewer when the change touches a test) nothing stands in for any seat: without the owner's word for that
   change, the review did not happen, and the change goes up to the full lane or parks
   (`rubric/review-discipline.md`). A review seat that returns a well-formed empty result
-  **without a verifiable investigation record** is incomplete, not clean — a named **vacuous**
-  forfeit on the same fall-open path (`review-code` reference: `auto-fix-loop.md`, `round-driver.md`).
+  **without a verifiable investigation record** is incomplete, not clean — a run that did not
+  happen; on the old loop, a named **vacuous** forfeit (`review-code` reference: `auto-fix-loop.md`,
+  `round-driver.md`).
   Engine telemetry corroborates engagement but never substitutes for that record. This reuses the
   existing gates — no new safety logic.
 
@@ -668,7 +671,7 @@ access (network domains, loopback ports, Unix sockets in the sandbox's temp dir,
 paths) through `sandboxAccess` in its calibration, set through configure; see
 `skills/workhorse/reference/dispatch-mechanics.md` § The claude write sandbox. The same implementer template is inlined verbatim (minus its frontmatter)
 for every engine, so all paths carry identical instructions by construction.
-`review-code`'s panel seats route the same way, resolved via `engine_adapter.py`. The
+`review-code`'s reviewers route the same way, resolved via `engine_adapter.py`. The
 engine axis is orthogonal to the model tier: `model_tier` still governs *which Claude
 model* runs when the engine is `claude`; when the engine is external,
 `engine_pref.resolve_effort` governs the engine's depth. Every external dispatch also
@@ -680,7 +683,8 @@ Codex tier map: each Claude tier that has a codex peer runs the codex model that
 An optional per-role `enginePreferences.codexModels` pin may select `gpt-6.2-sol` (the
 default), the pin-only `gpt-5.6-sol`, `gpt-6-sol` or `gpt-6.1-sol` (valid only for a role
 with a codex cell, at that role's own effort), or `gpt-6.2-astra` or the pin-only
-`gpt-6-astra` for `reviewer-deep` only (at effort `high`); a pinned model runs at the
+`gpt-6-astra` for `reviewer-deep` only (at effort `high`), or the pin-only `gpt-6.3-astra`
+for `reviewer-deep` or `reviewer` (at effort `high`); a pinned model runs at the
 effort of its own registry rung, not the role's configured effort. A pin to the retired
 `gpt-5.6-terra` is refused by name
 (`model-retired: gpt-5.6-terra is retired; use gpt-6.2-sol`), never falling back silently.
@@ -714,7 +718,7 @@ When git cannot be run and the repository root is unknown, the accessor reports
 remains a clean create. A gate that treats an unreadable config as "no config"
 **fails open**, which is the failure this closes. The
 registry names a minimum Codex CLI version for the models the codex defaults use; the
-preflight and the composition-liveness check review-code runs before seating a panel
+preflight and the composition-liveness check review-code runs before seating its reviewers
 both run `codex --version` first, and a CLI below that floor is refused by name,
 `codex-cli-too-old`, telling the owner to upgrade the Codex CLI to that version or later
 (an unparseable version is refused `codex-cli-version-unknown`). A cached liveness
@@ -732,21 +736,24 @@ Anthropic/OpenAI models. But its **two first-party models — the token-efficien
 proximity; correlated errors from one roof get harder to detect over time, and
 claude/codex are at least as likely to catch what grok catches). The `xai` key is an
 **independence-accounting label**, not a dispatch input and not vendor-attribution
-machinery — **panel behaviour is unchanged** by this affiliation update. So
+machinery — **reviewer choice is unchanged** by this affiliation update. So
 **independence is never satisfied between two cursor first-party models** — a
 cursor-grok reviewer is NOT independent of a cursor-composer fix, and the
 composer→grok audit lane is closed. Because a gateway CLI still spans
-families, **panel independence keys on a model's family, not on
-the dispatch CLI** (consumed by the seat map, `lib/seat_map.py`, #510; owners supply
-per-seat pins via `enginePreferences.seatPins`, which the seat map reads). The seat map
-**bars the maker's model family from rotation onto every panel seat** — all five lens seats
+families, **review independence keys on a model's family, not on
+the dispatch CLI** (consumed by the seat map, `lib/seat_map.py`, #510). Owners' per-seat pins
+(`enginePreferences.seatPins`) are read only where a seat map is composed (`seat_map.py compose`) and
+for a review on the old loop: `light-seats`, the light lane's usual step, reads none, and a full-lane review's models are set by `reviewLooksModel` and
+`reviewChecksModel`. The seat map
+**bars the maker's model family from rotation onto every reviewer seat**, on the old loop all five lens seats
 (#670, owner-ratified 2026-07-26), including seats that are neither
 strong-tier nor critical (closing the `test-reviewer` hole after #651 unified cursor's
-first-party models under one `xai` family). A pin cannot seat the maker family on a panel
-seat: the seat is recorded unfilled, with a `pin-breaks-constraint` degradation naming it. Where an
+first-party models under one `xai` family). A pin cannot seat the maker family:
+the seat is recorded unfilled, with a `pin-breaks-constraint` degradation naming it. Where an
 alternative family is live, the maker family never seats through rotation. Where **no** reviewer
 outside the makers' families is live for a seat, the seat is recorded **`unfilled`** (a
-`seat-unfilled` degradation) and counts as not run; nothing stands in for it. Only the owner's
+`seat-unfilled` degradation) and counts as not run, and the full lane's review program does not
+start; nothing stands in for it. Only the owner's
 word, for that one change, lets a reviewer from a maker's family run, and the review record then
 says the review was not independent (`rubric/review-discipline.md`). For a hand-built or replayed
 map that does seat the maker, `verify()` treats a maker-family seat as a **violation** when an
@@ -778,15 +785,15 @@ so a stalled external CLI is killed well before the ceiling; the ceiling is neve
 disabled, and these limits are not owner-configurable through `enginePreferences`
 (that channel was retired as dead surface).
 
-Panel independence is that every seat sits outside every maker's family. The critical seats'
+Review independence is that every reviewer sits outside every maker's family. On the old loop, the critical seats'
 two-family spread (`critical-diversity`) is a composition preference: a seat map whose seats are all
 outside the makers' families carries no `critical-diversity` violation or degradation and certifies
 in its normal shape. A seat from a maker's family, an unknown author family, malformed maker
 evidence, an unresolvable seat family or no filled critical seat is judged as before.
 
 **Seat-map preflight economics** (#610, #795): the composition preflight that decides which
-**(vendor, model, effort)** cells are live for the panel is **gated, cached, and pin-scoped**. It
-runs only on panel-dispatching entries; a compose within the TTL rides a **short-TTL
+**(vendor, model, effort)** cells are live for a review is **gated, cached, and pin-scoped**. It
+runs only on reviewer-dispatching entries; a compose within the TTL rides a **short-TTL
 machine-readable liveness receipt** instead of re-probing (the workhorse intake preflight can seed
 it); and only **pin-reachable** models are probed. The vendors composition considers are every cross-vendor engine whose CLI is installed plus any a calibration role names, so review independence does not depend on which engine an unrelated role (implementation, brief-check, pilot) names. There is no longer a receipt-only entry to
 select — the `cache-only` probe mode that reused a receipt or fell open to the host model lost its last
@@ -794,10 +801,10 @@ caller when `--post` was removed (#1121) and was reaped in #1138. The **fail-dir
 drops **that cell** loudly (disclosed degradation), not the whole vendor; the cache only ever skips
 re-proving recent liveness, and never converts a failure into a pass. The receipt carries two
 deliberately distinct pools: **`liveVendors`** — the pessimistic rollup of vendors live at every
-needed cell (unchanged from today); this is the **audit vendor pool** that `review-code` reads for
+needed cell (unchanged from today); this is the **audit vendor pool** that the old loop reads for
 `round_driver --vendors`, so a vendor with a dead cell is never selected for a later audit cell the
 panel preflight never probed — and **`liveCells`**, the per-cell verdicts that are the **seating**
-currency (a panel seat may take a cell only if that exact cell probed live). A vendor can therefore
+currency (a reviewer may take a cell only if that exact cell probed live). A vendor can therefore
 be absent from `liveVendors` while some of its cells remain in `liveCells`, and that divergence is
 correct, not a bug. `liveCells` is the cell list itself (`[vendor, model, effort]` entries);
 provenance is the separate top-level **`liveCellsSource`** field (`probed`, `synthesized`, or
@@ -909,9 +916,10 @@ live probe does. That probe is `lib/conformance_probe.py`; its result is recorde
 
 The deterministic per-phase gates (§10.1–10.6) that used to seed and park on these
 markers as part of the v1 build/ship legs retired with the execution spine (#478) — only
-the PR-body convention below survives, and only as a review-seat check, not a code gate.
+the PR-body convention below survives, and only as a check the vet makes (in micro, the review
+seat), not a code gate.
 
-### 10.7 PR-body honesty markers (survive as a review-seat convention)
+### 10.7 PR-body honesty markers (checked at the advisor's vet)
 
 PR-body markers from the retired execution spine survive independently of it:
 
@@ -925,8 +933,8 @@ PR-body markers from the retired execution spine survive independently of it:
   this table (`pr_entry.py`/`dod_gate.py`) retired with the execution spine (#478); the
   table now survives as the convention `rubric/review-discipline.md` documents —
   `skills/workhorse/reference/handback.md` § The DoD disposition table mandates authoring it and
-  **review-code**'s review seat verifies it in PR mode (the deterministic gate is not
-  reinstated; the mandate and the seat are the enforcement).
+  the advisor's vet verifies it, or in micro the review seat (the deterministic gate is not
+  reinstated; the mandate and that check are the enforcement).
 - **Build-record boundary** (`<!-- superheroes:build-record -->`) — everything **above**
   this marker in the PR body is the *owner half*; everything **below** it is the *build
   record*. The marker sits immediately above the opening `<details>` that wraps the build
@@ -986,7 +994,7 @@ PR-body markers from the retired execution spine survive independently of it:
   against the markers.
 - **Cap-choice lines** — the vet receipt's `**Cap choices.**` field carries one `superheroes:cap-choice`
   marker line per choice, written by the advisor at vet in the receipt comment: `choice=` is
-  `leftover` or `rethink` (a marker carrying `extra-audit-round` is read; no new choice writes it),
+  `narrower-fix`, `leftover` or `rethink` (a marker carrying `extra-audit-round` is read; no new choice writes it),
   then `vet=` (the vet's ordinal), `record=` (the review
   record the choice was made against) and `key=` (the finding's `findingKey`, to the end of the line).
   The gardening pass counts them. A posted line is never rewritten; a later choice is a new line.
@@ -1008,10 +1016,10 @@ A **missing** `<!-- superheroes:build-record -->` boundary marker or a **missing
 **Important** / `tradeoff` / author-resolved shape as the DoD-table check, not a silent
 pass. An empty degradation list is only clean when the section body is the literal word
 **None**; marker absence and **None** are different states. Every copy-holder of this
-floor — `rubric/review-discipline.md` (Ship-phase honesty),
-`skills/workhorse/reference/handback.md`, and `skills/review-code/SKILL.md` step 7 — restates it as an inline enumerated
+floor — `rubric/review-discipline.md` (Ship-phase honesty) and
+`skills/workhorse/reference/handback.md` — restates it as an inline enumerated
 triple in order after the omission-floor anchor, with the marker literals byte-identical
-across all three copy-holders; that enumerated shape is what makes per-row drift
+across both copy-holders; that enumerated shape is what makes per-row drift
 mechanically detectable rather than a judgment call, because a copy that merges the three
 rows into prose can silently lose one.
 
@@ -1019,20 +1027,11 @@ The hook is **severity, not disposition status**: keying on "parked" misses a ge
 **Important**-severity race dispositioned "Deferred — follow-up"; severity is already
 carried by every dispositions table, and keying on it keeps craft nits below the bar.
 
-No new machinery, and no waiting: the home is `skills/review-code/SKILL.md` step 7, the
-existing *PR-body honesty check (PR mode only)* — already PR-gated, already reads the
-`superheroes:dod-table` marker, already emits an **Important** / `tradeoff` /
-author-resolved finding. The floor is the **same check emitting the same finding shape**.
-There is no read-only review: a full-lane build's pre-handback `review-code` run is in PR mode on
-the draft PR the builder opens first and writes its review record against it (workhorse charter
-`## Review`), and it runs the driver-owned auto-fix loop, which does not run step 7
-(`skills/review-code/reference/auto-fix-loop.md`). So the **advisor's vet** is the ratified
-independent checker for the principle in every case (do not add a new body-aware pass here).
-
-The principle-level checker is the **advisor's vet**, not step 7 — step 7 runs in the same
-session that wrote the body, so it is the author checking whether the author forgot: fine
-for presence-matching, weak for judgment. Adopted for the vet: scoped to the **principle
-only** (the vet does not re-run the floor's presence match); lands as a **mandatory receipt
+The checker of the floor's presence and of the principle, in the full and light lanes, is the
+**advisor's vet** (`plugins/superheroes/skills/showrunner/reference/vet-receipt.md`, field 4):
+an independent reader, where the session that wrote the body would be the author checking whether
+the author forgot. No review seat checks the body there (do not add a body-aware pass to a
+review); in micro, which has no vet, the review seat does. It lands as a **mandatory receipt
 field with an explicit `None`**.
 
 The PR's self-claims — the DoD table, the degradations list, the receipts claimed — are
@@ -1130,9 +1129,9 @@ section; (6) the spine's own waiver sentence is not separately pinned. The waive
 copy-holders are the **showrunner** charter only, because micro is the showrunner's lane.
 
 *Worked example 2 — the reviewer roster (sanctioned-subset invariant).* The set of
-`agents/*-reviewer` files plus `agents/test-role.md` (the one panel seat not named `-reviewer`)
+`agents/*-reviewer` files plus `agents/test-role.md` (the one reviewer agent not named `-reviewer`)
 is the single home of the **sanctioned reviewer universe** — now six, including
-`grounding-reviewer`. The one dispatching leg, the **code leg**, runs a
+`grounding-reviewer`. The one dispatching leg, the old loop's **code leg**, runs a
 **sanctioned subset** of that universe, not the whole of it: its roster homes in
 `round_driver.DIMENSIONS` and the same roster re-keyed as `round_driver.AGENT_SUFFIX`, and is the
 five code reviewers. `grounding-reviewer` stays a **spec-only** agent — the doc-provenance seat

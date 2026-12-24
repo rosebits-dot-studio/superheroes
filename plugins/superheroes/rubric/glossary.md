@@ -422,7 +422,27 @@ The owner's word that the spec may go to the advisor's vet. It is not approval, 
 
 ### Review record
 
-The plain account of one PR's review, written when the review ends on any lane. It holds what was checked, which reviewers ran, every finding and what happened to it, CI on the final commit, and what is left. Each review session adds its own record comment to the PR and never edits an earlier one; each reviewer's raw output is kept in its own comment that the record links. The rule for writing it is in [the review record reference](../skills/review-code/reference/review-record.md).
+The plain account of one PR's review, written when the review ends on any lane. It holds what was checked, which reviewers ran, every finding and what happened to it, CI or the test run on the final commit, and what is left. Each review session adds its own record comment to the PR and never edits an earlier one, except that a full-lane review with nothing left to read or to check again posts none: the latest record stands, and the new test result is in the review's own answer; each reviewer's raw output is kept in its own comment that the record links. The rule for writing it is in [the review record reference](../skills/review-code/reference/review-record.md).
+
+### Look
+
+One independent reviewer's reading of the change in a full-lane review, from outside every [maker](#maker)'s family. A change that came back is read for what changed since the last [review record](#review-record), or whole when that record cannot be built on. It gets two looks when it touches a [risk area](#risk-area), its risk or a file's size is unclear, it is large, or the builder answered the replay question with yes or not at all; otherwise it gets one. One look starts from what the change is meant to do, the other from everything that uses what it alters. A change with very many files is read in groups, with one more look at how they fit together. The limits are `MANY_LINES` and `MANY_FILES` in `lib/review_loop_looks.py`.
+
+### Check of the findings
+
+The one reviewer that goes through everything the [looks](#look) raised at once. It keeps a finding, drops it with a file and line that proves it wrong, or merges it with another. In the review program only it and the [check of the fixes](#check-of-the-fixes) can close a finding as wrong.
+
+### Check of the fixes
+
+The one reviewer that reads the fix commits after each turn of fixes and settles each problem or leaves it open. A problem it finds new is open too. A full-lane review has at most two turns of fixes.
+
+### Review ending
+
+The one word a full-lane review ends with, in the record's `ending` block: `reviewed` (everything ran and nothing that must be fixed is open), `reviewed, with these open problems` (everything ran and a problem that must be fixed is still open), `waiting for the owner` (a finding needs the owner's choice, or was left for the owner), or `not reviewed` (something did not run, a changed file was not read, or the review was abandoned). A finding must be fixed when it is Critical or Important, when it is a security problem of any severity, or when no check gave an answer about it; settling an open problem (§ Settling an open problem in [the review skill](../skills/review-code/SKILL.md)) is the only exception. The test run is a separate line and no part of the ending.
+
+### Narrower fix
+
+One turn of fixes with its own [check](#check-of-the-fixes), for named findings only, that the advisor orders at the vet on a review that left them open. The record that follows ends the order, so one order never buys a second fix. It is one of the ways of settling an open problem (§ Settling an open problem in [the review skill](../skills/review-code/SKILL.md)).
 
 ### Maker
 
@@ -430,7 +450,7 @@ Any model that built or fixed the product's code under review. The build session
 
 ### Leftover
 
-A finding with a real consequence that the review left unfixed, and that no on-record decision settles. It comes to the owner as a card on the PR's [sheet](#sheet), or as a line under a card on that sheet that asks the same decision (a leftover, item or list-item card), unless the [review record](#review-record) lists it for the merge verdict (the rule is [in the review record reference](../skills/review-code/reference/review-record.md#what-reviewed-means)). Its outcome in the review record is `left-for-owner`.
+A finding with a real consequence that the review left unfixed, and that no on-record decision settles. In a full-lane review these are the findings held for the owner; an open problem that must be fixed is settled first (see [review ending](#review-ending)). It comes to the owner as a card on the PR's [sheet](#sheet), or as a line under a card on that sheet that asks the same decision (a leftover, item or list-item card), unless the [review record](#review-record) lists it for the merge verdict (the rule is [in the review record reference](../skills/review-code/reference/review-record.md#what-reviewed-means)). Its outcome in the review record is `left-for-owner`.
 
 ### Listed finding
 
@@ -438,15 +458,15 @@ A finding the [review record](#review-record) lists for the merge verdict instea
 
 ### Test role
 
-The review panel's test seat. For each changed test it asks whether the test would fail if the code were wrong, and it reports tests that check nothing, pass by chance, or bloat the change. It asks for no coverage outside the project's risk areas and raises no test-style findings. Its method is in [the test role's agent file](../agents/test-role.md).
+The test reviewer (`test-role`): the light lane's second reviewer when a change touches a test file, and the test seat of the old loop's panel. For each changed test it asks whether the test would fail if the code were wrong, and it reports tests that check nothing, pass by chance, or bloat the change. It asks for no coverage outside the project's risk areas and raises no test-style findings. Its method is in [the test role's agent file](../agents/test-role.md).
 
 ### Break-it test
 
-A test written only by the [test role](#test-role), to try to break a change on a named risky scenario: either attached to one of its findings or as a finding of its own for a risk area. The build session runs it once, in its own working copy, on the unfixed code. The run judges nothing: its result is saved with the finding and handed to the [verifier](#verifier), and a passing run does not drop the finding. The test stays with the change once its finding is fixed. The shape is in [the test role's agent file](../agents/test-role.md).
+A full-lane review has none; the light lane's test reviewer and the old loop use it. A test written only by the [test role](#test-role), to try to break a change on a named risky scenario: either attached to one of its findings or as a finding of its own for a risk area. The build session runs it once, in its own working copy, on the unfixed code. The run judges nothing: its result is saved with the finding and handed to the [verifier](#verifier), and a passing run does not drop the finding. The test stays with the change once its finding is fixed. The shape is in [the test role's agent file](../agents/test-role.md).
 
 ### Verifier
 
-The independent reviewer that grades each finding on its own as confirmed, plausible or wrong,
+Part of the old loop. The independent reviewer that grades each finding on its own as confirmed, plausible or wrong,
 with its reason, using the output of the finding's [break-it tests](#break-it-test) where there
 are any. It is the only one that closes a finding as wrong (`shown-wrong` in the
 [review record](#review-record)); the build session, the other reviewers and every filter may
@@ -457,36 +477,36 @@ more test, and then the verifier decides; no third test is written. The pass is 
 
 ### Fix auditor
 
-The reviewer that, in every round after the first, checks each fix the build session applied: that it is right, that it broke nothing next to it, and that a test would fail if it were wrong. It also checks that the fix's committed [break-it test](#break-it-test) is the one the [test role](#test-role) wrote. It is from a different model family than every [maker](#maker). The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md).
+Part of the old loop. The reviewer that, in every round after the first, checks each fix the build session applied: that it is right, that it broke nothing next to it, and that a test would fail if it were wrong. It also checks that the fix's committed [break-it test](#break-it-test) is the one the [test role](#test-role) wrote. It is from a different model family than every [maker](#maker). The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md).
 
 ### Scoped finder
 
-The reviewer that, in every round after the first, looks for new problems only in the code the fixes touched, never in the rest of the change. It is given the fixes' own diff and nothing else of the change, and a copy proven identical to its source is left out of it. What it raises is graded by the [verifier](#verifier) like a first-round finding. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md).
+Part of the old loop. The reviewer that, in every round after the first, looks for new problems only in the code the fixes touched, never in the rest of the change. It is given the fixes' own diff and nothing else of the change, and a copy proven identical to its source is left out of it. What it raises is graded by the [verifier](#verifier) like a first-round finding. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md).
 
 ### Bounded pass
 
-The review loop's own finish, begun on its own by one of two triggers: the cap round's applied work (reported fixes, fix commits, a changed PR-body fix or a head diff that changed in the cap round), or a fix that keeps failing its audit after its one self-recovery, below the cap. It has at most one fix step and, after it, audit rounds: for the cap trigger, one audit of the cap round's unaudited fixes, then the one fix step and its audit; for the stall trigger, the one fix step for the stuck finding and its audit. It runs no panel and no new search. It ends converged `bounded-pass`, with each finding it could not clear left for the owner as a card that says what the loop tried; handed back for a held owner choice (`owner-choice-open`); or handed back for a fault of its own (`bounded-pass-open`). The [review record](#review-record) labels it and does not count the rounds it runs past the cap in its rounds. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#the-bounded-pass).
+Part of the old loop. Its own finish, begun on its own by one of two triggers: the cap round's applied work (reported fixes, fix commits, a changed PR-body fix or a head diff that changed in the cap round), or a fix that keeps failing its audit after its one self-recovery, below the cap. It has at most one fix step and, after it, audit rounds: for the cap trigger, one audit of the cap round's unaudited fixes, then the one fix step and its audit; for the stall trigger, the one fix step for the stuck finding and its audit. It runs no panel and no new search. It ends converged `bounded-pass`, with each finding it could not clear left for the owner as a card that says what the loop tried; handed back for a held owner choice (`owner-choice-open`); or handed back for a fault of its own (`bounded-pass-open`). The [review record](#review-record) labels it and does not count the rounds it runs past the cap in its rounds. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#the-bounded-pass).
 
 ### Extra audit round
 
-Retired: no order begins one, and the [bounded pass](#bounded-pass) replaces it. A session whose state holds one finishes it: the round audits only the fixes the cap round applied, runs no panel and no new search, and the [review record](#review-record) labels it and does not count it in its rounds. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#the-extra-audit-round).
+Part of the old loop, and retired: no order begins one, and the [bounded pass](#bounded-pass) replaces it. A session whose state holds one finishes it: the round audits only the fixes the cap round applied, runs no panel and no new search, and the [review record](#review-record) labels it and does not count it in its rounds. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#the-extra-audit-round).
 
 ### Slice
 
-One of the parts a change over the countable-lines bar is cut into for round-1 code review, cut by size and never by folder. A slice stays at or under the bar, and a copy proven identical to its source is in no slice. Each slice has its own code reviewer and test reviewer, and a security reviewer when the panel seats security and the slice touches a risk area or its risk is unclear. Every part a slice reviewer was given and did not read becomes a new slice, in up to two further waves. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#big-changes-slices-unread-parts-and-the-seams-check).
+Part of the old loop. One of the parts a change over the countable-lines bar is cut into for round-1 code review, cut by size and never by folder. A slice stays at or under the bar, and a copy proven identical to its source is in no slice. Each slice has its own code reviewer and test reviewer, and a security reviewer when the panel seats security and the slice touches a risk area or its risk is unclear. Every part a slice reviewer was given and did not read becomes a new slice, in up to two further waves. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#big-changes-slices-unread-parts-and-the-seams-check).
 
 ### Seams check
 
-The one reviewer that reads a whole sliced change for problems between its [slices](#slice): a caller in one slice and its callee in another, a contract changed on one side only, a half-applied rename. It runs once per sliced change, in round 1 only, after the slices and before the [verifier](#verifier), and its findings go through the same checks as the panel's. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#big-changes-slices-unread-parts-and-the-seams-check).
+Part of the old loop. The one reviewer that reads a whole sliced change for problems between its [slices](#slice): a caller in one slice and its callee in another, a contract changed on one side only, a half-applied rename. It runs once per sliced change, in round 1 only, after the slices and before the [verifier](#verifier), and its findings go through the same checks as the panel's. The rules are in [the round driver reference](../skills/review-code/reference/round-driver.md#big-changes-slices-unread-parts-and-the-seams-check).
 
 ### Outside finding
 
-A finding a reviewer raises on lines the change did not touch. It goes to the [review record](#review-record)'s "Outside this PR" list, never into the review's findings. A reviewer may raise at most 3 from its own reading, and every one raised is kept. A sweep's hits are not counted against any reviewer and stay together under the sweep's entry. It is never fixed, never blocks the merge, and never becomes an owner card. At the vet the advisor sorts each into a proposed follow-up filing, which waits on the owner's word, or a dismissal with its reason. The rule is in [the base rubric](review-base.md) (Verification rule 2); the sort is in [the vet receipt reference](../skills/showrunner/reference/vet-receipt.md#the-outside-list).
+A finding a reviewer raises on lines the change did not touch. It goes to the [review record](#review-record)'s "Outside this PR" list, never into the review's findings. A reviewer may raise at most 3 from its own reading, and every one raised is kept. A sweep's hits are not counted against any reviewer and stay together under the sweep's entry. A full-lane review's reviewers raise none; its list holds the search's hits outside the change. It is never fixed, never blocks the merge, and never becomes an owner card. At the vet the advisor sorts each into a proposed follow-up filing, which waits on the owner's word, or a dismissal with its reason. The rule is in [the base rubric](review-base.md) (Verification rule 2); the sort is in [the vet receipt reference](../skills/showrunner/reference/vet-receipt.md#the-outside-list).
 
 ### Kind of mistake
 
-The class a finding belongs to, in a few plain words, such as "a retry with no cap" or "a path joined from user input without a check", together with every other place in the change that makes the same mistake. The reviewer that raises the finding names both. The [fix auditor](#fix-auditor) answers every named place, and a fix that leaves one unfixed is not accepted. A place on a line the change did not touch is an [outside finding](#outside-finding) instead. The [review record](#review-record) shows it on the finding as "also in this PR". The rule is in [the base rubric](review-base.md) (Findings output format).
+The class a finding belongs to, in a few plain words, such as "a retry with no cap" or "a path joined from user input without a check", together with every other place in the change that makes the same mistake. In a full-lane review the [check of the findings](#check-of-the-findings) names both, and the [check of the fixes](#check-of-the-fixes) settles the finding only when the harm is gone wherever the change touches it. Otherwise the reviewer that raises the finding names both, and on the old loop the [fix auditor](#fix-auditor) answers every named place and accepts no fix that leaves one unfixed. A place on a line the change did not touch is an [outside finding](#outside-finding) instead. The [review record](#review-record) shows it on the finding as "also in this PR". The rule is in [the base rubric](review-base.md) (Findings output format).
 
 ### Search description
 
-What the independent reviewer that raised a finding writes so the mistake can be found elsewhere in the repository: the kind of mistake, what it looks like in code, and short examples. It is never written by the build session. It is used for one repository-wide search when the finding is confirmed as Important or Critical. The rule is in [the base rubric](review-base.md) (Findings output format). The repository-wide search runs once per such finding, by cheap searchers over the whole repository; a hit on a touched line goes to the verifier before any fix, and a hit elsewhere goes on the outside list under that search's own entry.
+What an independent reviewer writes so a mistake can be found elsewhere in the repository: the kind of mistake and what it looks like in code. It is never written by the build session. In a full-lane review the [check of the findings](#check-of-the-findings) writes it, and one search over the whole repository runs for each Critical or Important mistake that check is sure of, in the first pass of a full review, unless turned off; a hit in the change becomes a finding, and a hit elsewhere goes on the outside list. Otherwise the reviewer that raised the finding writes it, with short examples, as [the base rubric](review-base.md) says (Findings output format); on the old loop the search runs once per finding confirmed as Important or Critical, and a hit on a touched line goes to the verifier before any fix.

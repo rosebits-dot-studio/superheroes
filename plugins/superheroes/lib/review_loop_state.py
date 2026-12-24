@@ -24,9 +24,9 @@ import session_contract
 STATE_NAME = "review-loop.json"
 SCHEMA = "review-loop/3"
 LOCK_NAME = "review-loop.lock"
-AT_ONCE = 6
-LAUNCH_SLICE = 20
-POLL_SLICE = 30
+AT_ONCE = 12
+LAUNCH_SLICE = 5
+POLL_SLICE = 3
 RUN_TIMEOUT = 1800
 _KEY = re.compile(r"[A-Za-z0-9-]+")
 _SEAT = ("vendor", "model", "effort", "role")

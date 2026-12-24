@@ -90,7 +90,7 @@ def passed(argv, flag):
 
 def test_a_helpers_family_reaches_the_seat_map():
     # axis: the families the dispatch page tells the builder to name are the ones compose receives — see bite-proof record wo_2717_slim_builder
-    assert "`MAKER_FAMILIES`" in _section(_MECHANICS, "Supervised write dispatch")
+    assert "`--maker`" in _section(_MECHANICS, "Supervised write dispatch")
     argv = compose_argv(MAKER_FAMILIES="openai cursor")
     assert passed(argv, "--maker-family") == ["openai", "cursor"]
     assert passed(compose_argv(), "--maker-family") == []

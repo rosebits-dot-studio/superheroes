@@ -83,7 +83,7 @@ recorded)** — that label does not hold. When `CHANGELOG.md` exists but a cross
 section cannot be read, mark **unresolved** and carry why to step 8.
 
 Read `retiredSeatPins` from `plan` (pins checked in `pinsProject`): each seat listed is a core.md
-seat pin for a seat a crossed release retired; the panel never seats it and nothing removes it, so
+seat pin for a seat a crossed release retired; no review seats it and nothing removes it, so
 carry each to step 8 as "remove the `<seat>` seat pin with `/superheroes:configure`" (it never
 holds adoption). When `retiredSeatPins` is `null`, carry "could not check seat pins against
 retired seats" with `pinsProject` to step 8.

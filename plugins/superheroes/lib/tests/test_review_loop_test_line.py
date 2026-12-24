@@ -209,7 +209,7 @@ def test_running_time_is_counted():
 # axis: a green run of a workflow with another name is no run of the named one
 def test_a_green_run_of_another_workflow_does_not_count():
     line, want = wait_ci(FakeCi([ci_run(name="Lint")]), max_wait=90, timeout=60)
-    assert (line["result"], line["why"], want) == ("unknown", "no run of CI appeared", None)
+    assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against the base branch it has now, appeared", None)
 
 
 # axis: a green run of the right workflow from a `push` event does not count
@@ -248,7 +248,7 @@ def test_a_rerun_that_never_starts_is_unknown():
     line, _ = wait_ci(FakeCi([ci_run(conclusion="failure")]))
     line, want = wait_ci(FakeCi([ci_run()]), line, pr=pull_request(baseChangedAt="2026-01-03T00:00:00Z"),
                          max_wait=90, timeout=60)
-    assert (line["result"], line["why"], want) == ("unknown", "no run of CI appeared", None)
+    assert (line["result"], line["why"], want) == ("unknown", "no run of CI that the pull request started, against the base branch it has now, appeared", None)
 
 
 # axis: a pull request that cannot be read, or stays unsettled, ends as no result
@@ -317,8 +317,11 @@ def test_the_interval_between_two_calls_starts_again():
     ci.now = 540
     after, _ = wait_ci(ci, behind)
     assert (line["spent"], want, after["spent"], after["countedAt"]) == (500, "push", 500, 540)
-    queued, _ = wait_ci(FakeCi([running("queued")]), after)
-    assert queued["countedAt"] is None
+    held = FakeCi([running("queued")])
+    held.now = 580
+    queued, _ = wait_ci(held, after)
+    # axis: the time up to a poll that finds the run still queued is not counted
+    assert (queued["spent"], queued["countedAt"]) == (500, None)
     old = {key: value for key, value in queued.items() if key != "countedAt"}
     for saved in (queued, old, dict(after, countedAt=9000)):
         got, want = wait_ci(ci, saved)

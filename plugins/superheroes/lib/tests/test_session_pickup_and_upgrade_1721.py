@@ -415,11 +415,11 @@ def test_u8_the_refusal_leads_to_a_fresh_session_that_starts_round_one(tmp_path,
 # U9 — axis: the shipped prose names the refusal token and the marker file.
 def test_u9_the_skill_and_the_reference_name_the_token_and_the_marker():
     skill = os.path.join(_PLUGIN, "skills", "review-code")
-    with open(os.path.join(skill, "SKILL.md"), encoding="utf-8") as fh:
-        skill_text = fh.read()
+    with open(os.path.join(skill, "reference", "old-loop.md"), encoding="utf-8") as fh:
+        old_loop_text = fh.read()
     with open(os.path.join(skill, "reference", "round-driver.md"), encoding="utf-8") as fh:
         reference_text = fh.read()
-    assert TOKEN in skill_text
+    assert TOKEN in old_loop_text
     assert TOKEN in reference_text
     assert MARKER in reference_text
 

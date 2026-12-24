@@ -18,6 +18,7 @@ _SHOWRUNNER = os.path.join(_PLUGIN_ROOT, "skills", "showrunner")
 _VET_RECEIPT = os.path.join(_SHOWRUNNER, "reference", "vet-receipt.md")
 _VETTING = os.path.join(_SHOWRUNNER, "reference", "vetting.md")
 _SKILL = os.path.join(_SHOWRUNNER, "SKILL.md")
+_ROUND_DRIVER = os.path.join(_PLUGIN_ROOT, "skills", "review-code", "reference", "round-driver.md")
 
 _TRIGGERED = "## Triggered fields — the artifacts raise them, not your memory"
 _OPEN_FINDINGS = "## A handback with open findings"
@@ -34,12 +35,10 @@ _ELEMENTS = (
     ("spelling-rethink", _VET_RECEIPT, _OPEN_FINDINGS, ("`rethink`",), ()),
     ("marker-template", _VET_RECEIPT, _OPEN_FINDINGS, ("<!-- superheroes:cap-choice choice=",), ()),
     ("key-is-finding-key", _VET_RECEIPT, _OPEN_FINDINGS, ("key=<findingKey> -->",), ()),
-    ("link-bounded-pass", _VET_RECEIPT, _OPEN_FINDINGS,
-     ("(../../review-code/reference/round-driver.md#the-bounded-pass)",), ()),
-    ("choice-spellings-two", _VET_RECEIPT, _OPEN_FINDINGS, ("`choice` is `leftover` or `rethink`",), ()),
-    ("open-critical-rethink", _VET_RECEIPT, _OPEN_FINDINGS,
-     ("**An open Critical is never a leftover.** It goes to a rethink.",), ()),
-    ("offer-round-cap", _VET_RECEIPT, _OPEN_FINDINGS, ("`round-cap`",), ()),
+    ("heading-bounded-pass", _ROUND_DRIVER, None, ("## The bounded pass",), ()),
+    ("choice-spellings-three", _VET_RECEIPT, _OPEN_FINDINGS, ("`leftover`, `narrower-fix` or `rethink`",), ()),
+    ("open-critical-rethink", _VET_RECEIPT, _OPEN_FINDINGS, ("**An open Critical is never a leftover.**",), ()),
+    ("offer-round-cap", _VET_RECEIPT, _OPEN_FINDINGS, ("**The light and micro lanes**",), ()),
     ("row-proven-copies", _VET_RECEIPT, _RECORD_CHECKS, ("**The proven copies match their source**",), ()),
     ("row-proven-copies-field", _VET_RECEIPT, _RECORD_CHECKS, ("`provenCopies`",), ()),
     ("field-cap-choices", _VET_RECEIPT, _OPEN_FINDINGS, ("`**Cap choices.**`",), ()),

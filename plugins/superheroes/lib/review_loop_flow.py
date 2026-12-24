@@ -25,10 +25,10 @@ import review_loop_record as record
 import review_loop_state as rls
 import review_loop_tests as test_line
 import review_record
+import review_record_session
 import review_result
 import round_phases
 import sanitized_view
-import size_count
 
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_loop.py")
 TURNS = 2
@@ -50,7 +50,7 @@ Report each place in those files that makes the described mistake. Report every 
 End your reply with one JSON object in a ```json block, and nothing after it:
 {"hits": [{"file": "repo-relative path", "line": 123, "what": "the mistake at this place, one line"}]}"""
 _ASKED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "fix")
-_TO_FIX = (*_ASKED, "places", "tried", "why", "guidance")
+_TO_FIX = (*_ASKED, "places", "tried", "why", "guidance", "mergedReports")
 _RULED = ("id", "ruling", "by", "note", "link")
 _SETTLED = ("fixed", "dropped", "merged", "leftover", "ruled", "inherited")
 
@@ -60,7 +60,10 @@ def new_state(args):
     lists = ("findings", "refused", "needsProof", "unread", "unreadFiles", "filesRead", "untold", "unasked", "notRun", "rows",
              "raw", "fixCommits", "outside", "goAheads", "rulings", "ruleFaults", "goFaults", "returning", "earlier",
              "sinceBinary")
+    # axis: an order for one fix allows one turn
+    allowed = 1 if args.get("oneFix") else TURNS
     return rls.new(dict({name: [] for name in lists}, step="plan", args=args, turns=0, checks=0, searched=False,
+                        turnsAllowed=allowed, oneFixKeys=[], candidates=None,
                         secondLook=False, looked=False, lookFailed=False, abandoned=None, missingTest=None, line=None,
                         lastAnswers=None, testsSaid=None, testsPassed=False, joined={}, otherBase=None, sinceLines={},
                         **{"pass": 0}))
@@ -155,6 +158,39 @@ def _rounds(s):
 def _merged(s, finding):
     """The finding with every one merged into it: the record settles them all by the one decision."""
     return [finding, *(f for f in _those(s, "merged") if f["into"] == finding["id"])]
+
+
+def _turn(s, problems):
+    """Those of `problems` a fix turn is for: all of them, or in a review ordered for one fix the named ones."""
+    named = set(s.get("oneFixKeys") or ())
+    # axis: a problem gets the ordered turn only when it, or a finding merged into it, was named
+    return [p for p in problems if not named or any(f.get("key") in named for f in _merged(s, p))]
+
+
+def _sorted(s):
+    """Every unsettled problem in its bucket."""
+    rows = _those(s, "open", "held")
+    # axis: a problem the order for one fix names goes to the builder, held for the owner or not, while it has its turn
+    turn = s.get("oneFixKeys") and s["turns"] < s.get("turnsAllowed", TURNS)
+    return answers.sort_problems(rows, s["rulings"], {f["id"] for f in _turn(s, rows)} if turn else ())
+
+
+def _whole(s, problem):
+    """The problem with what each finding merged into it said, so no place one of them names is lost."""
+    reports = [_view(f, _ASKED) for f in _merged(s, problem)[1:]]
+    return dict(problem, mergedReports=reports) if reports else problem
+
+
+def _name_raisers(problem, by, check):
+    """Name on a problem of the findings check every reviewer that raised a finding it holds, from `by`, {id: names}.
+    `check` is named for a problem that holds no raised finding, unless the entry already names its own."""
+    added = problem.pop("raisedBy", check)
+    # axis: a problem several findings were merged into names every reviewer that raised one, each once
+    names = dict.fromkeys(name for i in problem["from"] if by.get(i) for name in by[i].split(" + "))
+    if names:
+        problem["raisedBy"] = " + ".join(names)
+    elif not problem["from"]:
+        problem["raisedBy"] = added
 
 
 def _inherited_fault(r, finding, members):
@@ -309,7 +345,8 @@ def _take_looks(s, parts, missed, got, delta):
         out = answers.raise_findings(key[len("look-"):].replace("-", ""), payload)
         for finding in out["raised"]:
             if not any(f["id"] == finding["id"] for f in s["findings"]):
-                _keep(s, finding, became="raised")
+                # axis: a finding a look raised names that look
+                _keep(s, finding, became="raised", raisedBy=key)
         for finding in out["refused"]:
             row = dict(finding, title=finding["title"] or "(no title)")
             if row not in s["refused"]:
@@ -381,6 +418,10 @@ def _plan(r):
         proof = _proof(args)
         changed = looks.change(ctx["repoRoot"], ctx["main"], ctx["head"], proof)
         earlier = r.seam("read_record", review_record.read)(ctx["pr"], ctx["repo"])
+        if args.get("oneFix"):
+            s["oneFixKeys"], s["orderFault"] = record.one_fix_keys(ctx, earlier, r.seam("readers"))
+            if not s["oneFixKeys"]:
+                raise inputs.Refused("one-fix-not-ordered", "No narrower fix is ordered: %s." % s["orderFault"])
         back = looks.coming_back(ctx, earlier, cal["riskAreas"], proof=proof)
         read, returning = back["read"], {"open": [], "earlier": []}
         if earlier.get("ok") and read != "none":
@@ -402,7 +443,7 @@ def _plan(r):
             sections = returning_review._sections_by_file(back["delta"]) or {}
             s.update(sinceLines=looks.touched_lines(sections), sinceBinary=looks.binary(sections))
             planned = {"files": files, "counted": back["counted"] or 0, "movedFrom": changed["movedFrom"],
-                       "testFiles": [f for f in files if size_count.is_test_path(f)],
+                       "testFiles": [f for f in files if looks.owes_test_account(f)],
                        "unsized": [f for f in files if f in changed["unsized"] + s["sinceBinary"]]}
             text = back["delta"].encode("utf-8", "surrogateescape").decode("utf-8", "replace")
             rls.write_file(r.dir, DELTA, text or "(no text changed)\n")
@@ -463,7 +504,7 @@ def _check(r):
                 more, known_at = rest[second]["payload"], {_spot(x) for x in raised + payload["findings"]}
                 settled = {x["id"] for x in raised} - set(missing)
                 payload = {"findings": payload["findings"] + [
-                    x for x in more["findings"] if not settled & set(x["from"])
+                    dict(x, raisedBy=second) for x in more["findings"] if not settled & set(x["from"])
                     and (set(x["from"]) & set(missing) or _spot(x) not in known_at)],
                     "dropped": payload["dropped"] + [x for x in more["dropped"] if x["id"] in missing]}
             else:
@@ -472,7 +513,9 @@ def _check(r):
         _failed(s, key, got[key]["why"])
     out = answers.check_findings(raised, payload, known, final=True, prefix=prefix)
     ids = {problem["id"] for problem in out["problems"]}
+    by = {f["id"]: f.get("raisedBy") for f in pending}
     for problem in out["problems"]:
+        _name_raisers(problem, by, key)
         # axis: an earlier ruling settles a repeat only while it holds for it and for each finding merged into it
         if "inherited" in problem and _inherited_fault(r, problem, [problem, *(
                 f for f in pending if f["id"] in problem["from"] and f["id"] not in ids)]):
@@ -492,12 +535,15 @@ def _check(r):
 def _search(r):
     """In the first pass of a full review, search the whole project for each serious mistake found."""
     s = r.s
-    off = s["args"]["noSweep"] or s["cal"]["settings"].get(calibration_pin.NO_SWEEP)
     chosen, parts = [], []
-    if s["turns"] == 0 and s["read"] == "full" and not off:
-        chosen = [p for p in answers.sort_problems(_those(s, "open"), s["rulings"])["fix"]
-                  if p["severity"] in answers.BLOCKING and p.get("sure") is True
+    if s["turns"] == 0 and s["read"] == "full":
+        chosen = [p for p in _sorted(s)["fix"] if p["severity"] in answers.BLOCKING and p.get("sure") is True
                   and str(p.get("search") or "").strip()]
+    off = s["cal"]["settings"].get(calibration_pin.NO_SWEEP)
+    if off:
+        # axis: a search the project's setting turned off is named in the record, for the gardening pass
+        s["candidates"] = record.sweep_candidates(chosen)
+    chosen = [] if off or s["args"]["noSweep"] else chosen
     if chosen:
         try:
             parts = looks.search_parts(s["ctx"]["repoRoot"], s["head"], round_phases.SWEEP_PARTS)
@@ -523,7 +569,8 @@ def _search(r):
         kind = problem.get("kind") or problem["title"]
         out = answers.take_hits(dict(problem, kind=kind), {"hits": hits}, s["now"]["touched"], i)
         for finding in out["raised"]:
-            _keep(s, finding, became="raised")
+            # axis: a place a search found names the check that asked for the search
+            _keep(s, finding, became="raised", raisedBy="check-%d" % s["checks"])
         if out["outside"]:
             s["outside"].append(dict(out["outside"], **{"from": problem["id"]}))
     s.update(searched=True, step="check")
@@ -542,10 +589,18 @@ def _read_rulings(r):
     return (got, None) if isinstance(got, list) else ([], "rulings.json is not a list")
 
 
+def _by_id(s, entry):
+    """A ruling with its finding's id in this review, when it names the finding by the key of an earlier record."""
+    key = entry.get("id") if isinstance(entry, dict) else None
+    found = next((f for f in s["findings"] if key and f.get("key") == key), None)
+    return dict(entry, id=found["into"] if found["became"] == "merged" else found["id"]) if found else entry
+
+
 def _take_rulings(r):
     """Accept each new ruling that is on record; returns the ids of the findings newly ruled on."""
     s = r.s
     entries, fault = _read_rulings(r)
+    entries = [_by_id(s, e) for e in entries]
     new = [e for e in entries if not (isinstance(e, dict) and "goAhead" in e) and e not in s["rulings"]]
     settled = [f["id"] for f in _those(s, *_SETTLED)]
     live = [e for e in new if not (isinstance(e, dict) and e.get("id") in settled)]
@@ -562,12 +617,16 @@ def _rule(r):
     """Sort every unsettled problem, and give the builder a turn when one is left."""
     s = r.s
     _take_rulings(r)
-    out = answers.sort_problems(_those(s, "open", "held"), s["rulings"])
+    out = _sorted(s)
     for bucket, became in (("fix", "open"), ("held", "held"), ("leftover", "leftover"), ("ruled", "ruled"),
                            ("inherited", "inherited")):
         for problem in out[bucket]:
             _keep(s, problem, became=became)
-    if out["fix"] and s["turns"] < TURNS:
+    turn = _turn(s, out["fix"])
+    for problem in out["fix"]:
+        if problem not in turn and answers.must_fix(problem):
+            _keep(s, {"id": problem["id"]}, why="the order for one fix does not name it")
+    if turn and s["turns"] < s.get("turnsAllowed", TURNS):
         s.update(fixFrom=s["head"], step="fix")
         return None
     for problem in out["fix"]:
@@ -579,9 +638,9 @@ def _rule(r):
 
 def _fix_action(r, fault):
     s = r.s
-    faults = [text for text in [fault, *s["ruleFaults"]] if text]
+    faults = [text for text in [fault, s.get("orderFault"), *s["ruleFaults"]] if text]
     return {"action": "fix", "turn": s["turns"] + 1,
-            "prompt": prompts.fix([_view(f, _TO_FIX) for f in _those(s, "open")]),
+            "prompt": prompts.fix([_view(_whole(s, f), _TO_FIX) for f in _turn(s, _those(s, "open"))]),
             "answersFile": r.path(ANSWERS), "answersShape": prompts.FIX_REPLY, "rulingsFile": r.path(RULINGS),
             "fault": "; ".join(faults) or None, "held": [_view(f, _ASKED) for f in _those(s, "held")]}
 
@@ -644,12 +703,12 @@ def _fix(r):
     """The builder's turn: ask for it, or take its answers."""
     s = r.s
     ruled = _take_rulings(r) & {f["id"] for f in _those(s, "open", "held")}
-    left = answers.sort_problems(_those(s, "open", "held"), s["rulings"])["fix"]
+    left = _turn(s, _sorted(s)["fix"])
     # axis: when rulings settle all that was left, commits already made for it are still taken and checked first
     if (ruled and left) or (not left and r.head() == s["fixFrom"]):
         s["step"] = "rule"
         return None
-    ids = [f["id"] for f in _those(s, "open")]
+    ids = [f["id"] for f in _turn(s, _those(s, "open"))]
     try:
         with open(r.path(ANSWERS), "rb") as fh:
             raw = fh.read()
@@ -688,7 +747,7 @@ def _fix(r):
 def _fixes(r):
     """The check of the fixes, and the second look when the fixes reach a new risk."""
     s, turn = r.s, r.s["turns"]
-    listed = [f for f in s["findings"] if f["id"] in s["listed"]]
+    listed = [_whole(s, f) for f in s["findings"] if f["id"] in s["listed"]]
     key = "fixes-%d" % turn
     prompt = prompts.fixes_check(_names(r), "refs/heads/before", answers.pair(listed, s["answers"]),
                                  [_view(x, _RULED) for x in s["rulings"]], s["args"]["focus"])
@@ -710,12 +769,15 @@ def _fixes(r):
             answer, said = s["answers"][problem["id"]], problem["settledWhy"]
             if answer["done"] == "fixed":
                 _keep(s, problem, became="fixed", confirmedAt=s["head"])
-            elif answers.cites(said) or answers.cites(answer["how"]):
+            elif problem["cited"] or answers.cites(answer["how"]):
                 _keep(s, problem, became="dropped", why="the check: %s; the builder: %s" % (said, answer["how"]))
             else:
                 _keep(s, problem, became="open", why="no file and line proves it wrong")
-        for problem in out["open"] + out["new"]:
+        for problem in out["open"]:
             _keep(s, problem, became="open")
+        for problem in out["new"]:
+            # axis: a problem the check of the fixes found names that check
+            _keep(s, problem, became="open", raisedBy=key)
         for finding in out["refused"]:
             s["refused"].append(dict(finding, title=finding["title"] or "(no title)"))
         _lines(s, "unasked", out["unasked"])
@@ -790,6 +852,19 @@ def run_tests(state, session_dir, seams=None):
         return {"action": "refused", "reason": "tests-not-asked", "detail": "`next` has not asked for a test run."}
     if r.head() != state["head"]:
         return _moved(state)
+    try:
+        command = inputs.read_core(state["ctx"], r.seam("run", inputs.run))[0]["verifyCommand"]
+    except inputs.Refused as exc:
+        # axis: a command that cannot be read from its source runs nothing, and the saved one is no stand-in
+        return {"action": "refused", "reason": exc.reason,
+                "detail": "%s Start a new review in a new folder." % exc.detail}
+    # axis: a command other than the one the review was planned with runs nothing
+    if command != state["cal"]["verifyCommand"]:
+        return {"action": "refused", "reason": "tests-command-changed",
+                "detail": "The project's test command is not the one this review was planned with. Start a new "
+                          "review in a new folder."}
+    # axis: what runs is what was just read
+    state["cal"] = dict(state["cal"], verifyCommand=command)
     state["wantRun"] = False
     _test_step(r, may_run=True)
     return {"action": "again"}
@@ -815,9 +890,10 @@ def _account_rows(s):
     for finding in s["findings"]:
         row = dict(finding)
         if row["became"] == "raised":
-            row.update(became="open", why="no check was run on it")
+            row.update(became="open", why="no check was run on it", unanswered=True)
         if row["became"] in ("open", "merged") and not row.get("why"):
-            row["why"] = "merged into %s" % row["into"] if row["became"] == "merged" else "not fixed in this review"
+            row["why"] = (record.merged_reason(row["into"]) if row["became"] == "merged"
+                          else "not fixed in this review")
         rows.append(row)
     return rows
 
@@ -834,8 +910,10 @@ def _record_data(s, session, relisted):
         "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
         "makers": [dict({"family": m}, **({"fromStep": s["joined"][m]} if m in s["joined"] else {}))
                    for m in s["args"]["maker"]],
-        "cap": TURNS, "riskAreas": cal["riskAreas"], "residuals": cal["residuals"], "settings": cal["settings"],
+        "cap": s.get("turnsAllowed", TURNS),
+        "riskAreas": cal["riskAreas"], "residuals": cal["residuals"], "settings": cal["settings"],
         "seats": s["rows"], "raw": s["raw"], "findings": _account_rows(s) + relisted, "refused": s["refused"],
+        "proven": s["now"]["proven"], "candidates": s.get("candidates"),
         "outside": s["outside"], "goAheads": s["goAheads"], "abandoned": s["abandoned"],
         "ending": {"ending": word, "notRun": not_run,
                    "codeRead": s["looked"] and not s["lookFailed"] and not s["unreadFiles"] and not s["otherBase"],
@@ -844,17 +922,23 @@ def _record_data(s, session, relisted):
 
 
 def _recheck_rulings(r):
-    """Hold for the owner each ruled finding whose ruling is not on record any more; whether there was one."""
-    s, before = r.s, len(_those(r.s, "held"))
-    for finding in _those(s, "ruled"):
-        each = [dict(finding["ruling"], id=f["id"]) for f in _merged(s, finding)]
+    """Take each ruling that is not on record any more off its finding; whether there was one."""
+    s, gone = r.s, []
+    for finding in _those(s, "ruled", "held"):
+        # axis: a problem held by the advisor's word alone is open again without it; one that was settled is held
+        left = finding["became"] == "held" and not finding.get("choice")
+        became = "held" if not left else "open" if answers.must_fix(finding) else "leftover"
+        each = [dict(finding["ruling"], id=f["id"]) for f in _merged(s, finding)] if finding.get("ruling") else []
         for x in record.verify_rulings(s["ctx"], each, s["findings"], s["cal"]["residuals"], r.seam("readers"))[1]:
-            _keep(s, {"id": finding["id"]}, became="held", why="its ruling is not on record any more: %s" % x["why"])
+            gone.append(finding)
+            _keep(s, {"id": finding["id"]}, became=became, ruling=None,
+                  why="its ruling is not on record any more: %s" % x["why"])
     for finding in _those(s, "inherited"):
         why = _inherited_fault(r, finding, _merged(s, finding))
         if why:
+            gone.append(finding)
             _keep(s, {"id": finding["id"]}, became="held", why="its ruling is not on record any more: %s" % why)
-    return len(_those(s, "held")) > before
+    return bool(gone)
 
 
 def _check_base(r):
@@ -897,11 +981,18 @@ def _record(r):
             s["pass"] += 1
             session = "%s-%d" % (s["generation"], s["pass"])
         rls.save(r.dir, s)
-        out = record.write(_record_data(s, session, relisted), r.dir,
+        cost = review_record_session.cost_of_folders(
+            {key: [os.path.join(r.dir, one["dir"]) for one in run["tries"]] for key, run in s["runs"].items()},
+            review_record._readers(r.seam("readers"))["engine_run"])
+        out = record.write(dict(_record_data(s, session, relisted), cost=cost), r.dir,
                            writer=r.seam("write_record", review_record.write))
         if not out["ok"]:
             return {"action": "record-refused", "reason": out["reason"], "detail": out["detail"]}
-    _name_findings(s)
+        _name_findings(s)
+        # axis: a ruling taken back while the record was being written is seen before the review ends, and posted anew
+        if _recheck_rulings(r):
+            s["pass"] += 1
+            return None
     s.update(recordUrl=out.get("url"), recordStatus=out.get("status"), posted=out["ending"], step="done")
     return None
 

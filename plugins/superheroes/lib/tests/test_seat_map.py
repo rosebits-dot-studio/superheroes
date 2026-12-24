@@ -575,7 +575,7 @@ def _compose_line(setup):
     return setup[compose_at:setup.index("\n", compose_at)]
 
 
-def test_review_code_skill_composes_after_the_base_pin_and_leaves_pins_to_core_md():
+def test_review_code_setup_composes_with_the_pinned_base_and_leaves_pins_to_core_md():
     skill, setup = _review_code_skill_and_setup_text()
     compose_line = _compose_line(setup)
     assert "seat_map.py" in compose_line and " compose " in compose_line
@@ -591,13 +591,9 @@ def test_review_code_skill_composes_after_the_base_pin_and_leaves_pins_to_core_m
     assert 'COMPOSE_HEAD=$(git rev-parse HEAD)' in head_pick and 'COMPOSE_HEAD="$HEAD_SHA"' not in head_pick and "REVIEW_PATH" not in head_pick
     assert '--head-sha "$HEAD_SHA"' not in compose_line
     assert '--repo-root "$REPO_ROOT"' in compose_line
-    # the compose block lives in setup.md under its own heading, and SKILL.md points at it right after the base pin
+    # the compose block lives in setup.md under its own heading
     assert "\n## Compose the panel seat map\n" in setup
     assert "SEAT_MAP=$(python3" not in skill
-    base_pin_at = skill.index('BASE_REF=$(git rev-parse --verify --quiet "$BASE_REF^{commit}")')
-    pointer_at = skill.index("reference/setup.md` § Compose the panel seat map")
-    assert base_pin_at < pointer_at
-    assert "$SEAT_MAP" in skill and "$AUTHOR_FAMILY" in skill
 
 
 def test_review_code_skill_wires_repo_root_to_compose():
@@ -2252,8 +2248,7 @@ def test_cli_compose_null_pins_is_not_a_refusal(capsys):
 
 
 def test_review_code_reference_documents_pin_shorthand_and_rerotation():
-    from skill_surface import surface_text
-    text = surface_text("review-code")
+    _skill, text = _review_code_skill_and_setup_text()
     assert "pins-invalid:<seat>" in text
     assert "bare\nstring is the documented shorthand" in text or "bare string is the documented shorthand" in text
     assert "Pinning one seat\ndoes not hold the others" in text or "Pinning one seat does not hold the others" in text

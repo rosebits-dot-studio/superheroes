@@ -1,3 +1,5 @@
+**For a review started on the old loop** ([old-loop.md](old-loop.md), which holds what such a review still needs from a `SKILL.md` section named here).
+
 ## Contents
 
 Per-finding verification for standalone review-code compile (#506).

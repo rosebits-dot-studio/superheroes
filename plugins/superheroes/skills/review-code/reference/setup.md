@@ -1,4 +1,5 @@
 <!-- setup — review-code -->
+**For a review started on the old loop** ([old-loop.md](old-loop.md), which holds what such a review still needs from a `SKILL.md` section named here). One passage other callers use today: § Compose the panel seat map, for naming maker families.
 ## Contents
 
 - Session artifacts

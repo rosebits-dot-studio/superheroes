@@ -145,19 +145,19 @@ specifying; or a park note, when it stops before reaching an answer — never si
 ## Review Crew
 
 **The multi-model, cross-vendor review layer.** In the full lane it checks the build brief before any code
-is written. It reviews code with an auto-fix loop (`review-code`). A spec is reviewed by the three spec checks Discovery
+is written. It reviews code with `review-code`: in the full lane, one or two independent readers, one
+check of what they found, fixes with their own check, at most two turns, then the project's tests, and
+one plain ending. A spec is reviewed by the three spec checks Discovery
 runs — gap review, the source check both ways, and grounding (see the-architect, above).
-Panels are composed to be vendor-complementary — models that didn't write the code (or the
+Reviewers are chosen to be vendor-complementary — models that didn't write the code (or the
 brief, or the spec) are the ones reviewing it, and no reviewer from a maker's family runs without
-the owner's word for that change. The full-lane panel follows the lane call: a code reviewer and the
-test role (which writes break-it tests on the project's risk areas) on every change, plus security and premortem reviewers when a risk area is touched or risk is unclear.
-Every review, on every
+the owner's word for that change. Every review, on every
 lane, writes one **review record** on the PR, which the advisor's vet reads; every finding states
 its consequence, and a leftover with a real consequence comes to the owner.
 
 | Command | Use it to… |
 | --- | --- |
-| `/superheroes:review-code` | Review an open PR or local branch and auto-fix what it finds — commits locally, never pushes. Needs the project's verify command, and reviews only the project's own PRs. |
+| `/superheroes:review-code` | Review an open pull request of this project, a draft included, and fix what it finds that must be fixed — commits fixes locally. Needs a test command or the CI setting. |
 
 ## Test-Pilot
 
@@ -195,7 +195,7 @@ roll out across the guardian arc; this is the sweep it runs them in.
   accountable to. The *how* stays the builder's: spelled out explicitly in the build brief,
   checked once before code in the full lane, and vetted against at the PR. No plan documents, no doc-review
   treadmills.
-- **Review is structurally independent.** Cross-vendor panels mean models that didn't write
+- **Review is structurally independent.** Cross-vendor review means models that didn't write
   the code review it; the advisor vets every PR with fresh context; merge approval stays with
   the owner. Maker and checker are never the same mind.
 - **configure calibrates once**, and every session inherits it.

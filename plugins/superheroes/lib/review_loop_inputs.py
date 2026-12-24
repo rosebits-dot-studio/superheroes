@@ -11,12 +11,16 @@ import posixpath
 import re
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import calibration_paths  # noqa: E402
 import calibration_pin  # noqa: E402
+import cloud_builder  # noqa: E402
+import cloud_pass  # noqa: E402
 import core_md  # noqa: E402
+import leftover_review_settings  # noqa: E402
 import md_fence  # noqa: E402
 import mode_registry  # noqa: E402
 import project_config  # noqa: E402
@@ -70,6 +74,70 @@ def _gh(root, run, reason, kind, *args):
     raise Refused(reason, "gh %s %s gave no readable answer. %s" % (args[0], args[1], err.strip()))
 
 
+def by_session(outside, cloud):
+    """The one choice of how GitHub is read: a cloud session refuses `gh`'s GraphQL reads, so it reads over REST."""
+    return cloud if cloud_pass._is_cloud(os.environ) else outside
+
+
+def _origin_slug(root):
+    """OWNER/NAME from the `origin` address, never from an answer of GitHub."""
+    slug = (review_base_guard.origin_repo(root) or "").partition("/")[2]
+    if slug.count("/") != 1:
+        raise Refused("pull-request-unreadable", "The `origin` address names no owner and repository.")
+    return slug
+
+
+def rest_state(pull):
+    """A REST pull's state in `gh`'s words, or None when it has neither of REST's two."""
+    state = pull.get("state")
+    if state not in ("open", "closed"):
+        return None
+    # axis: REST calls a merged pull request `closed`, and only `merged_at` tells it apart
+    return "OPEN" if state == "open" else "MERGED" if pull.get("merged_at") else "CLOSED"
+
+
+def rest_mergeable(pull):
+    """A REST pull's `mergeable` in `gh`'s words."""
+    value = pull.get("mergeable")
+    # axis: REST's false is a conflict, and its null is GitHub not having decided yet
+    return "MERGEABLE" if value is True else "CONFLICTING" if value is False else "UNKNOWN"
+
+
+def _find(root, run, branch):
+    return _gh(root, run, "pull-request-unreadable", list,
+               "pr", "list", "--head", branch, "--state", "open", "--json", "number")[0]
+
+
+def _find_rest(root, run, branch):
+    slug = _origin_slug(root)
+    # axis: only the branch of this repository's owner is asked for, never another repository's of the same name
+    head = "%s:%s" % (slug.partition("/")[0], urllib.parse.quote(branch, safe="/"))
+    return _gh(root, run, "pull-request-unreadable", list, "api", "repos/%s/pulls?head=%s&state=open" % (slug, head))[0]
+
+
+def _view(root, run, pr):
+    """(the pull request's `PR_FIELDS`, the answer that holds GitHub's closing links)."""
+    return _gh(root, run, "pull-request-unreadable", dict, "pr", "view", str(pr), "--json", PR_FIELDS)
+
+
+def _view_rest(root, run, pr):
+    """The same fields over REST, which has no closing links: (view, None)."""
+    pull, _ = _gh(root, run, "pull-request-unreadable", dict, "api", "repos/%s/pulls/%s" % (_origin_slug(root), pr))
+    view, state = cloud_builder._pull_fields(pull), rest_state(pull)
+    if view is None or state is None:
+        raise Refused("pull-request-unreadable", "The pull request's number or state is missing.")
+    view.pop("author")
+    return dict(view, state=state, mergeable=rest_mergeable(pull)), None
+
+
+def _issue(root, run, number):
+    return _gh(root, run, "issue-unreadable", dict, "issue", "view", str(number), "--json", "title,body")[0]
+
+
+def _issue_rest(root, run, number):
+    return _gh(root, run, "issue-unreadable", dict, "api", "repos/%s/issues/%d" % (_origin_slug(root), number))[0]
+
+
 def _write(session_dir, name, text):
     """Write one file in the session folder and return its path."""
     os.makedirs(session_dir, exist_ok=True)
@@ -109,12 +177,21 @@ def _md_lines(text):
     return [line.rstrip("\r\n") for line in md_fence.split_lines(text or "")]
 
 
+LINKS_NOT_READ = ("GitHub's own list of the issues this pull request closes was not read, so only the issues its "
+                  "body closes were taken as linked.")
+
+
 def _issues(body, raw_view, repo):
-    """`issues`, the numbers the body links and then GitHub's own closing links, and `linked`, those links alone."""
+    """`issues`, the numbers the body links and then GitHub's own closing links, and `linked`, those links alone.
+    With no `raw_view`, so no list from GitHub, the body's closing links are the linked ones and `linksUnread` is set."""
+    closing = review_record.closing_issues(body, repo)
+    if raw_view is None:
+        # axis: with GitHub's list unread, an issue the body closes holds the start back as a linked one does
+        return {"issues": closing, "linked": closing, "linksUnread": True}
     linked = review_record.github_closing_issues(raw_view, repo)
     if linked is None:
         raise Refused("pull-request-unreadable", "The pull request's closing links could not be read.")
-    return {"issues": list(dict.fromkeys(review_record.closing_issues(body, repo) + linked)), "linked": linked}
+    return {"issues": list(dict.fromkeys(closing + linked)), "linked": linked}
 
 
 def start(repo_root, session_dir, pr=None, run=run):
@@ -131,13 +208,16 @@ def start(repo_root, session_dir, pr=None, run=run):
     if pr is None:
         if not branch:
             raise Refused("no-branch", "HEAD is detached; check out the pull request's branch.")
-        listed, _ = _gh(root, run, "pull-request-unreadable", list,
-                        "pr", "list", "--head", branch, "--state", "open", "--json", "number")
+        listed = by_session(_find, _find_rest)(root, run, branch)
         if not listed:
             raise Refused("no-pull-request", "Branch %r has no open pull request. Open a draft pull "
                                              "request and run again." % branch)
+        # axis: with several open pull requests on one branch, which one is meant is never guessed
+        if len(listed) > 1:
+            raise Refused("several-pull-requests", "Branch %r has %d open pull requests; name one with --pr."
+                          % (branch, len(listed)))
         pr = listed[0].get("number") if isinstance(listed[0], dict) else None
-    view, raw = _gh(root, run, "pull-request-unreadable", dict, "pr", "view", str(pr), "--json", PR_FIELDS)
+    view, raw = by_session(_view, _view_rest)(root, run, pr)
     if type(view.get("number")) is not int or not isinstance(view.get("url"), str):
         raise Refused("pull-request-unreadable", "The pull request's number or address is missing.")
     _write(session_dir, "pr.json", json.dumps({k: v for k, v in view.items() if k != "body"}, indent=2))
@@ -206,8 +286,7 @@ def issue_text(ctx, session_dir, run=run):
     parts, ctx["skipped"] = [], []
     for number in ctx["issues"]:
         try:
-            issue, _ = _gh(ctx["repoRoot"], run, "issue-unreadable", dict,
-                           "issue", "view", str(number), "--json", "title,body")
+            issue = by_session(_issue, _issue_rest)(ctx["repoRoot"], run, number)
             title, body = issue.get("title"), issue.get("body") or ""
             if not isinstance(title, str) or not isinstance(body, str):
                 raise Refused("issue-unreadable", "Issue %d has no readable title and body." % number)
@@ -222,6 +301,8 @@ def issue_text(ctx, session_dir, run=run):
     # axis: with no issue read, the check of the findings had nothing asked to go on, and the record says so
     if len(parts) == len(ctx["skipped"]):
         ctx["skipped"].append(NO_ISSUE_READ)
+    if ctx.get("linksUnread"):
+        ctx["skipped"].append(LINKS_NOT_READ)
     return _write(session_dir, "asked.md",
                   "\n".join(parts) or "No issue is linked to this pull request.\n")
 
@@ -335,8 +416,10 @@ def _compile(source, facts, areas, layer, rules):
     return "\n\n".join(parts) + "\n"
 
 
-def calibration(ctx, session_dir, run=run):
-    """Copy the project's calibration into the session folder and return what the review needs of it."""
+def read_core(ctx, run=run):
+    """The one reader of the project's core.md, at the base commit or in the project's store: (its facts, their text,
+    whether the calibration is in the repository, where core.md is, where the layer file is). The facts'
+    `verifyCommand` is None when no test command is configured. Refused when core.md cannot be read."""
     root = ctx["repoRoot"]
     try:
         in_repo = mode_registry.resolve(root, persist_backfill=False)["mode"] == mode_registry.IN_REPO
@@ -355,6 +438,14 @@ def calibration(ctx, session_dir, run=run):
         raise Refused("calibration-unreadable", str(exc))
     if facts is None:
         raise Refused("calibration-unreadable", "The project's core.md is absent or cannot be parsed.")
+    command = facts["verifyCommand"] if core_md.verify_command_configured(facts["verifyCommand"]) else None
+    return dict(facts, verifyCommand=command), core_text, in_repo, core_src, layer_src
+
+
+def calibration(ctx, session_dir, run=run):
+    """Copy the project's calibration into the session folder and return what the review needs of it."""
+    root = ctx["repoRoot"]
+    facts, core_text, in_repo, core_src, layer_src = read_core(ctx, run)
     layer_text = _calibration_file(ctx, layer_src, run)
     claude = _at_base(ctx, "CLAUDE.md", run)
     core_copy = _write(session_dir, "calibration-core.md", core_text)
@@ -364,7 +455,7 @@ def calibration(ctx, session_dir, run=run):
 
     ci = _config_value(root, project_config.CI_WORKFLOW_SLUG, core_copy)
     ci = ci if isinstance(ci, str) and ci.strip() else None
-    command = facts["verifyCommand"] if core_md.verify_command_configured(facts["verifyCommand"]) else None
+    command = facts["verifyCommand"]
     settings = calibration_pin.review_settings_at(root, core_copy)
     if not command and not (settings.get(calibration_pin.CI_VERIFY) and ci):
         raise Refused("no-tests", "This project has no test command and no CI setting, so there can be "
@@ -394,4 +485,5 @@ def calibration(ctx, session_dir, run=run):
             "compiledPath": _write(session_dir, "calibration.md", compiled),
             "riskAreas": risk, "residuals": residuals, "settings": settings, "ciWorkflow": ci,
             "verifyCommand": command, "models": models,
+            "leftover": leftover_review_settings.found(root, core_copy),
             "testRules": any(_TEST_RULE.search(line) for text in texts for line in text.splitlines())}

@@ -12,6 +12,7 @@ import json
 import math
 import os
 import pathlib
+import shutil
 import sys
 import time
 
@@ -39,6 +40,8 @@ def _parser():
     start.add_argument("--proof")
     start.add_argument("--lane")
     start.add_argument("--result-file")
+    start.add_argument("--one-fix", action="store_true")
+    start.add_argument("--rulings")
     sub.choices["abandon"].add_argument("--why", required=True)
     return parser
 
@@ -81,7 +84,13 @@ def _open(args, session):
     state = flow.new_state({
         "repoRoot": os.path.abspath(args.repo_root), "maker": args.maker, "pr": args.pr, "replay": args.replay,
         "focus": args.focus, "noSweep": args.no_sweep, "proof": args.proof and os.path.abspath(args.proof),
-        "lane": args.lane, "resultFile": result})
+        "lane": args.lane, "resultFile": result, "oneFix": args.one_fix})
+    if args.rulings:
+        # axis: a caller hands rulings in by name, so one left in a folder is never taken for this review's
+        try:
+            shutil.copyfile(args.rulings, os.path.join(session, flow.RULINGS))
+        except OSError as exc:
+            return _refused("rulings-unreadable", "The rulings cannot be read: %s" % exc), {}
     # a result left by an earlier review must not read as this one's
     flow.write_result_file(result, "halt", 0, "the review has not ended")
     rls.save(session, state)
@@ -144,7 +153,10 @@ def call(argv=None, seams=None):
     # axis: whatever refused a `start`, the result file it was given holds no pass afterwards
     if args.verb == "start" and out["action"] == "refused":
         flow.write_result_file(args.result_file, "halt", 0, out["detail"])
-    return dict(out, step=state.get("step"), session=session)
+    out = dict(out, step=state.get("step"), session=session)
+    # axis: a leftover setting of the earlier review is named in whatever the program prints
+    leftover = (state.get("cal") or {}).get("leftover")
+    return dict(out, leftoverSettings=leftover) if leftover else out
 
 
 def main(argv=None, seams=None):

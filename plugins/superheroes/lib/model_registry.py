@@ -64,6 +64,14 @@ _MODELS: dict[str, dict[str, dict]] = {
             "efforts": ("high",),
             "pin_roles": ("reviewer-deep",),
         },
+        "gpt-6.3-astra": {
+            "family": "openai",
+            "dispatch": "gpt-6.3-astra",
+            "override_only": False,
+            "efforts": ("high",),
+            "pin_roles": ("reviewer-deep", "reviewer"),
+            "pin_only": True,
+        },
     },
     # family is an independence-accounting key (panel maker exclusion), not vendor attribution.
     # Both cursor first-party models share ONE family so a ladder rung-up does not change the

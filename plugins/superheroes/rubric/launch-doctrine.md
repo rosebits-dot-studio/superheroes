@@ -172,7 +172,7 @@ zero work lost, but two live codex review seats were killed mid-run.
 **Channel and wait are separate choices.** A long-running external dispatch the builder invokes
 directly from a headless session runs in the **detached shape** *and* is **polled in-turn** —
 detaching buys survivability; the in-turn poll is still the duty; skill-owned seats (`review-code`'s
-panel and fixer) keep that skill's own dispatch contract. Park is what happens when the in-turn poll genuinely cannot fit the
+reviewers, which its program starts and waits for) keep that skill's own dispatch contract. Park is what happens when the in-turn poll genuinely cannot fit the
 turn; it is not the automatic consequence of detaching.
 
 This section is the doctrine artifact's home for those rules. The builder charter
@@ -251,7 +251,7 @@ request holds the position yet, or the lane is the bottom layer, omit `adopts`
 loses the lane's stack membership.
 
 **Every claim inherited from the dead session is unverified until re-run.** A commit message
-asserting tests passed, a PR body asserting a panel ran, or a comment asserting a gate was probed
+asserting tests passed, a PR body asserting a review ran, or a comment asserting a gate was probed
 are **inputs, not receipts** — adopt the artifacts, re-earn the claims.
 
 ### Re-run inherited bite-proofs on the new head
