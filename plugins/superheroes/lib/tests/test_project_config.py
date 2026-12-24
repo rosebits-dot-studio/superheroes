@@ -415,7 +415,7 @@ def test_cli_view(tmp_path, capsys):
     rc = PC.main(["view", "--cwd", repo, "--root", store])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert len(payload["items"]) == 21
+    assert len(payload["items"]) == 23
 
 
 def test_cli_get_and_set(tmp_path, capsys, monkeypatch):
