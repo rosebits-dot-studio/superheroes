@@ -85,7 +85,9 @@ def test_the_smallest_summary_bounds_every_list_and_counts_the_rest(tmp_path, na
     head = fake.marked()[-1]["body"]
     listed = {"unread": "Still unread: 400, ", "open": "Still open: 200, ", "held": "Waiting for your decision: 200, "}
     assert len(head) <= rr.MAX_BODY_CHARS and listed[name] in head and long[:200] in head
-    assert len(rr.read(7, readers=readers(fake))["ending"][name]) == (400 if name == "unread" else 200)
+    # axis: every row comes back from the parts whole, its proof and explanation included
+    back = rr.read(7, readers=readers(fake))["ending"][name]
+    assert len(back) == (400 if name == "unread" else 200) and back == rl.account(d)["ending"][name]
 
 
 def test_only_the_reasons_a_review_stopped_for_are_left_out_of_the_claim_check(tmp_path):

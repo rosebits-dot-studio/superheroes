@@ -181,7 +181,7 @@ def test_the_default_dispatch_is_the_shared_review_dispatch(session, monkeypatch
     assert len(seen) == 1 and set(seen[0]) <= set(real)
 
 
-def test_the_default_head_reads_the_repository(session, tmp_path_factory):
+def test_the_default_head_reads_the_repository(session, tmp_path_factory, monkeypatch):
     # axis: with no head seam, the job's repository HEAD is what is compared
     repo = str(tmp_path_factory.mktemp("repo"))
     git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com",
@@ -190,6 +190,8 @@ def test_the_default_head_reads_the_repository(session, tmp_path_factory):
     subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "one"], check=True)
     sha = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True,
                          text=True).stdout.strip()
+    # axis: an inherited GIT_DIR never sends the read to another repository than the job's
+    monkeypatch.setenv("GIT_DIR", os.path.join(repo, "elsewhere"))
     with pytest.raises(rls.Moved):
         rls.ask_all(session, rls.new({}), [job(repoRoot=repo)], dispatch=Fake(RUNNING))
     fake = Fake(RUNNING)

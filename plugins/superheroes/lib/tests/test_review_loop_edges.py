@@ -55,7 +55,9 @@ def test_a_link_whose_text_git_shows_is_no_file_of_unknown_size(tmp_path):
     repo = Repo(tmp_path)
     base = git(repo.root, "rev-parse", "HEAD")
     os.symlink("README.md", os.path.join(repo.root, "link.md"))
-    assert looks.change(repo.root, base, repo.commit("link"))["unsized"] == []
+    got = looks.change(repo.root, base, repo.commit("link"))
+    # axis: the link stays among the changed files; a change list without it has nothing of unknown size either
+    assert got["files"] == ["link.md"] and got["unsized"] == []
 
 
 def test_a_line_number_is_read_in_any_digits_but_never_as_zero():

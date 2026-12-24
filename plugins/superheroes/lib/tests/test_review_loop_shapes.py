@@ -204,12 +204,15 @@ def test_a3_an_empty_answer_needs_a_seen_tool_call(tmp_path, kind, tool_calls):
         assert grade.get("forfeit") is True and grade["reason"] == VACUOUS, grade
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_a11_listed_items_are_themselves_evidence_of_acting(tmp_path, kind):
-    # axis: a non-empty list of objects grades ok with no tool-call channel, as today's payloads do (A11)
-    grade, _ = _grade(tmp_path, kind, _branch(kind), tool_calls=None)
+@pytest.mark.parametrize("kind, name", [
+    ("look", "findings"), ("findings-check", "findings"), ("findings-check", "dropped"),
+    ("fixes-check", "settled"), ("fixes-check", "findings"), ("search", "hits")])
+def test_a11_listed_items_are_themselves_evidence_of_acting(tmp_path, kind, name):
+    # axis: each list of objects, filled alone, grades ok with no tool-call channel, as today's payloads do (A11)
+    payload = dict(EMPTY[kind], **{name: FULL[kind][name]})
+    grade, _ = _grade(tmp_path, kind, _branch(kind, payload), tool_calls=None)
     assert grade.get("ok") is True, grade
-    assert grade["resultKind"] == kind and grade[kind] == FULL[kind]
+    assert grade["resultKind"] == kind and grade[kind] == payload
     assert grade["engagement"]["read"] == "engaged"
 
 
@@ -281,16 +284,19 @@ def test_a7_the_parser_scrubs_free_text_and_leaves_files_and_enums():
 
 
 def test_a8_the_result_digest_covers_the_loop_payload(tmp_path):
-    # axis: the digest the review record compares differs when the payload differs (A8)
+    # axis: the digest the review record compares covers each field of a look's payload, changed alone (A8)
+    changes = [{}, {"findings": [dict(_FINDING, title="lost row")]}, {"notRead": ["users.py"]},
+               {"tests": [{"file": "test_users.py", "catches": "a lost last page"}]},
+               {"missingTest": "a last-page test"}, {"needsProof": ["a rule"]}]
     digests = []
-    for name, title in (("one", "off by one"), ("two", "lost row")):
-        payload = dict(FULL["look"], findings=[dict(_FINDING, title=title)])
-        _, run_dir = _grade(tmp_path, "look", _branch("look", payload), run_name=name)
+    for i, change in enumerate(changes):
+        payload = dict(FULL["look"], **change)
+        _, run_dir = _grade(tmp_path, "look", _branch("look", payload), run_name="run-%d" % i)
         parsed = ED._parse_review_attempt(run_dir, _state(run_dir), 1)
         digest, kind = ED._result_digest_and_kind_from_parse(parsed)
         assert kind == "look" and digest, parsed
         digests.append(digest)
-    assert digests[0] != digests[1]
+    assert len(set(digests)) == len(changes), digests
 
 
 def _dispatch(tmp_path, run_dir, **kw):

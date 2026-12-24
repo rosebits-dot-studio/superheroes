@@ -84,6 +84,10 @@ def test_test_rules_reach_look_a_and_findings_check_only():
     second = prompts.look("B", NAMES, test_rules=True)
     assert prompts.TEST_RULES_LOOK not in second and '"tests"' not in second
     assert second == prompts.look("B", NAMES)
+    # axis: with the test rules off, neither look A nor the check carries them
+    plain = prompts.look("A", NAMES)
+    assert prompts.TEST_RULES_LOOK not in plain and '"tests"' not in plain
+    assert prompts.TEST_RULES_CHECK not in prompts.findings_check(NAMES, 2, [], [])
 
 
 def test_returning_look_names_the_delta():
