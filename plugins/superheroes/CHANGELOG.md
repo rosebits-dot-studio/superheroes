@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.55.0](https://github.com/rosebits-dot-studio/superheroes/compare/superheroes-v0.54.0...superheroes-v0.55.0) (2026-12-24)
+
+
+### Features
+
+* **superheroes:** add the simpler review program (nothing calls it yet) ([#2722](https://github.com/rosebits-dot-studio/superheroes/issues/2722)) ([93bc2d1](https://github.com/rosebits-dot-studio/superheroes/commit/93bc2d1cff287d46422fd55a35e39bae82096992))
+* **superheroes:** an advisor may merge a conflict whose files a project ruling says to rebuild ([#2713](https://github.com/rosebits-dot-studio/superheroes/issues/2713)) ([768aca6](https://github.com/rosebits-dot-studio/superheroes/commit/768aca694cc4688e404e589ec0392bf65629e14f))
+* **superheroes:** builders follow the slim instructions ([#2718](https://github.com/rosebits-dot-studio/superheroes/issues/2718)) ([ddaeccd](https://github.com/rosebits-dot-studio/superheroes/commit/ddaeccd20a709f84b0b30b02c13eb6a367cb8598))
+* **superheroes:** every new full-lane review uses the simpler program ([#2723](https://github.com/rosebits-dot-studio/superheroes/issues/2723)) ([a12c5f4](https://github.com/rosebits-dot-studio/superheroes/commit/a12c5f48ee02e266c1a39f45632a75a5b49c8d62))
+
+
+### Bug Fixes
+
+* **superheroes:** a Claude alias moving to a new version no longer discards helper work or mislabels records ([#2715](https://github.com/rosebits-dot-studio/superheroes/issues/2715)) ([7d98a87](https://github.com/rosebits-dot-studio/superheroes/commit/7d98a875ee18c80bdc3770e4e29b30cc5407945d))
+* **superheroes:** a review says when the base branch could not be fetched, with the 0.55.0 release notes ([#2716](https://github.com/rosebits-dot-studio/superheroes/issues/2716)) ([0285536](https://github.com/rosebits-dot-studio/superheroes/commit/0285536d35bb1d8f8c2f18c1cb2cbab955966940))
+
 ## [0.54.0](https://github.com/rosebits-dot-studio/superheroes/compare/superheroes-v0.53.0...superheroes-v0.54.0) (2026-12-20)
 
 
