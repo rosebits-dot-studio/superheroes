@@ -1989,14 +1989,15 @@ LISTED_SEVERITIES = ("Minor", "Nit")
 def listed_for_merge(f):
     """True when `f` is listed in the record for the merge verdict and withholds nothing: a Minor or Nit that the
     writer read as outside every declared risk area (`inRiskArea` exactly False; an absent or null stamp, as an earlier
-    record holds, is not listed) and that is left for the owner or has no outcome. One of the two predicates every
+    record holds, is not listed), that is not a security finding, and that is left for the owner or has no outcome. One of the two predicates every
     reader of "does this finding wait" asks (with `waits_for_owner`): the record, its leftForOwner list, its
     awaits-owner test, the carry rule and the leftover-accepting check."""
     # axis: only a Minor or Nit is listed; an Important, Critical or unknown severity left for the owner always waits — see bite-proof record i2493_wo1_record (E-sev)
     # axis: a finding is listed only when its risk reading is exactly False; an unknown reading or a risk area keeps the card — see bite-proof record i2493_wo1_record (E-risk, E-riskTrue)
     # axis: a finding the ending block holds for the owner is never listed away, so it keeps its card
+    # axis: a security finding is never listed away, however small
     return (isinstance(f, dict) and f.get("severity") in LISTED_SEVERITIES and f.get("inRiskArea") is False
-            and not f.get(HELD_FIELD) and (f.get("outcome") == _LEFT_FOR_OWNER or f.get("outcome") not in rfs.OUTCOMES))
+            and f.get("security") != "yes" and not f.get(HELD_FIELD) and (f.get("outcome") == _LEFT_FOR_OWNER or f.get("outcome") not in rfs.OUTCOMES))
 
 
 def card_shaped(f):
