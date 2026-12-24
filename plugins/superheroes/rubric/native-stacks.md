@@ -351,9 +351,9 @@ only by the head-coverage check, as `skills/showrunner/reference/vet-receipt.md`
 record checks states: `proven`, or a cleared `judgement`, needs none; `needs-review` sends the
 layer back for a returning review of the listed files. Each layer is judged on its own
 diff and never waits on the layer below. A layer is not brought current, by merge or rebase, while its review loop is open: a merge
-mid-review moves the commit under review, and the review program answers
-`moved`. A review session reads the layer against the lower-layer commit it
-pinned when it started, for its whole run, and a lower-layer move never stops or restarts it. Once
+mid-review moves the commit under review, and outside the builder's fix turn the review program answers
+`moved` (`skills/review-code/SKILL.md` § The loop). A review session reads the layer against the lower-layer
+commit it pinned when it started, for its whole run, and a lower-layer move never stops or restarts it. Once
 the loop ends and before the layer hands back, when the lower layer has moved, the build session
 brings the layer current by a local `--no-ff` merge, runs the calibrated verify on the merged head,
 and reviews the catch-up with a returning review session, which reads only what the catch-up changed
