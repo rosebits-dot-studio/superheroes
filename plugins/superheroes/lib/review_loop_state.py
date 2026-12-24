@@ -153,7 +153,8 @@ def _send(session_dir, state, job, wait, dispatch, head, fresh=False):
         diff_base=job["diffBase"], expected_result_kind=job["kind"],
         named_commits=job["named"], extra_files=job["extra"],
         timeout=RUN_TIMEOUT, retry_timeout=RUN_TIMEOUT,
-        **({"leave_out_file": job["leaveOut"]} if job.get("leaveOut") else {}))
+        **({"leave_out_file": job["leaveOut"]} if job.get("leaveOut") else {}),
+        **({"may_omit": job["mayOmit"]} if job.get("mayOmit") else {}))
 
 
 def _inner(result, outer, name):

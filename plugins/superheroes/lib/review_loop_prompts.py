@@ -37,6 +37,8 @@ TEST_RULES_LOOK = """This project has written rules for its tests that this revi
 
 TEST_RULES_JSON = '"tests": [{"file": "each changed test file", "catches": "the mistake its changed tests are there to catch, or the problem found with them"}], "missingTest": "a required test that is missing, or none", "needsProof": ["rule name"], '
 
+TEST_FIELDS = ("tests", "missingTest", "needsProof")  # the answer fields only that text asks for
+
 TEST_RULES_CHECK = """A finding that names one of the project's written test rules stands when the change breaks the rule as written, even if no user would notice."""
 
 DELTA_LINE = """- The change was reviewed once and has come back. What changed since that review: {delta}. Read all of it; that is what you are reviewing. The code as it was reviewed is `git show reviewed:<path>`, and the whole change is in {diff}, for context."""

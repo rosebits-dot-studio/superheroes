@@ -66,7 +66,7 @@ def _branch(kind, payload=None):
     return {"resultKind": kind, kind: FULL[kind] if payload is None else payload}
 
 
-def _open_run(tmp_path, run_dir, kind):
+def _open_run(tmp_path, run_dir, kind, may_omit=None):
     """Open a real review run (no process spawned) expecting `kind`, or no kind when None."""
     repo_root = os.path.realpath(_repo(tmp_path))
     view = _fake_build_view(tmp_path)(repo_root)
@@ -97,16 +97,16 @@ def _open_run(tmp_path, run_dir, kind):
         prompt_path=prompt_path, view_path=view["path"], view_meta=view,
         fed_prompt=_fed_prompt(base, view_meta=view), order_id="test-order",
         progress_path=progress_path, repo_root=repo_root, resolved_inputs=resolved_inputs,
-        expected_result_kind=kind, echo_nonce="nonce-loop",
+        expected_result_kind=kind, echo_nonce="nonce-loop", may_omit=may_omit,
     )
     assert ok, detail
 
 
-def _grade(tmp_path, run_kind, branch, *, tool_calls=1, run_name="run", schema_edit=None):
+def _grade(tmp_path, run_kind, branch, *, tool_calls=1, run_name="run", schema_edit=None, may_omit=None):
     """Stage `branch` as attempt 1's result with `tool_calls` completed tool calls (None: no
     tool-call channel) and grade it for real. Returns (grade, run_dir)."""
     run_dir = str(tmp_path / run_name)
-    _open_run(tmp_path, run_dir, run_kind)
+    _open_run(tmp_path, run_dir, run_kind, may_omit)
     stdout = "done" if tool_calls is None else _codex_event_stream("done", action_items=tool_calls)
     for name, text in (("attempt-1.stdout", stdout), ("attempt-1.stderr", "")):
         with open(os.path.join(run_dir, name), "w", encoding="utf-8") as fh:

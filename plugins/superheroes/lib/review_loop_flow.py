@@ -194,7 +194,9 @@ def _job(r, key, kind, seat, prompt, asked=True, delta=False, before=None):
         named["before"] = before
     return {"key": key, "kind": kind, "seat": s["seats"][seat], "prompt": prompt, "commit": s["head"],
             "repoRoot": s["ctx"]["repoRoot"], "diffBase": main, "named": named, "extra": extra,
-            "leaveOut": s["leaveOut"]}
+            "leaveOut": s["leaveOut"],
+            # axis: a reply in exactly the form its prompt shows is an answer
+            "mayOmit": prompts.TEST_FIELDS if kind == "look" and prompts.TEST_RULES_JSON not in prompt else ()}
 
 
 def _ask(r, jobs):
@@ -896,7 +898,7 @@ def _record(r):
         if not out["ok"]:
             return {"action": "record-refused", "reason": out["reason"], "detail": out["detail"]}
     _name_findings(s)
-    s.update(recordUrl=out.get("url"), recordStatus=out.get("status"), step="done")
+    s.update(recordUrl=out.get("url"), recordStatus=out.get("status"), posted=out["ending"], step="done")
     return None
 
 
@@ -929,7 +931,9 @@ def _done(r):
     if _go_ahead(r):
         return None
     s = r.s
-    word, not_run, held, opened = _ending(s)
+    # axis: the record writer rechecks every ruling, so a review ended as its record says
+    word, not_run, held, opened = ([s["posted"][k] for k in ("ending", "notRun", "held", "open")] if s.get("posted")
+                                   else _ending(s))
     why = not_run + ["held for the owner: %s %s" % (f["id"], f["title"]) for f in held]
     why += ["%s (%s) %s; tried: %s; why: %s" % (f["id"], f["severity"], f["title"], f.get("tried") or "nothing",
                                                f.get("why") or "not fixed") for f in opened]

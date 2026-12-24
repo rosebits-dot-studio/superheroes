@@ -60,6 +60,7 @@ import returning_review  # noqa: E402
 import review_diff_bytes  # noqa: E402
 import risk_areas  # noqa: E402
 import review_findings_schema as rfs  # noqa: E402
+import review_loop_answers  # noqa: E402
 import review_loop_shapes  # noqa: E402
 import review_seats  # noqa: E402
 import review_settings  # noqa: E402
@@ -2085,6 +2086,25 @@ def _ending_lines(ending):
     return lines + list(ending["notRun"])
 
 
+def _ending_now(e, findings):
+    """The `ending` block as the findings stand once the writer has rechecked them: a finding a recheck gave back to
+    the owner is on the `held` list, one it settled is on no list, and the ending word is worked out again from the
+    lists by the review program's own order of endings."""
+    outcomes = {f["id"]: f.get("outcome") for f in findings}
+    opened = [x for x in e["open"] if outcomes[x["id"]] is None]
+    held = [x for x in e["held"] if outcomes[x["id"]] == _LEFT_FOR_OWNER]
+    listed = {x["id"] for x in held}
+    for f in findings:
+        # axis: a finding whose ruling is not on record any more waits for the owner like any other held one
+        if f.get("outcome") == _LEFT_FOR_OWNER and f["id"] not in listed:
+            held.append(dict({k: str(f.get(k) or "") for k in ("file", "situation", "effect", "proof", "fix")},
+                             id=f["id"], severity=f["severity"], title=f["title"], line=f.get("line"),
+                             security=f["security"] if f.get("security") in SECURITY_WORDS else "no",
+                             tried=f.get("tried"), why=f.get("reason")))
+    word = review_loop_answers.ending(e["notRun"], held, [dict(x, unanswered=True) for x in opened])
+    return dict(e, ending=word, open=opened, held=held)
+
+
 def _lane_lines(rec):
     lane, basis = rec["lane"]["value"], rec["laneBasis"]
     # axis: a lane below the risk floor is not-reviewed; an unknown lane counts as below — see bite-proof record wo_a_1795_lane-call
@@ -2709,6 +2729,8 @@ def build_record(account, readers, prior=None, history=(), session_uncertified=N
     pinned_risk = a.get("pinnedRiskAreas")
     # axis: every finding is stamped with the writer's own reading of its file's risk; an account's inRiskArea is overwritten, never trusted — see bite-proof record i2493_wo1_record (E-stamp)
     # axis: a session's record reads each finding's risk from the risk areas the session pinned at its start, never the live core.md — see bite-proof record wo7_2502_finding_risk_pin
+    if "ending" in a:
+        a = dict(a, ending=_ending_now(a["ending"], findings))
     held_ids = {x["id"] for x in a["ending"]["held"]} if "ending" in a else set()
     findings = [dict(f, sheetPart=rfs.OUTCOME_SHEET_PART.get(f.get("outcome")),
                      inRiskArea=(rd["finding_risk"](a.get("repoRoot"), f.get("file"), pinned_risk) if isinstance(pinned_risk, dict)
@@ -4335,7 +4357,7 @@ def write(account_path, repo_root, readers=None, verifier_closed=frozenset(), *,
             _refuse_unless_read_back(rd, pr, repo, sent, summary)
         return {"ok": True, "action": "created", "url": sent.get("url"), "parts": len(part_ids),
                 "status": record["status"], "parked": record["parked"], "whatIsMissing": record["whatIsMissing"],
-                **summary}
+                **({"ending": record["ending"]} if "ending" in record else {}), **summary}
     return _guarded(go)
 
 

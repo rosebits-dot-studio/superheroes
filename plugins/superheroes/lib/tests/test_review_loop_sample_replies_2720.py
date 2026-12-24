@@ -1,0 +1,83 @@
+"""The sample reply each prompt shows is an answer the program can read (#2720)."""
+import json
+
+import pytest
+
+import review_loop_flow as flow
+import review_loop_prompts as prompts
+from review_loop_fakes import World, finding, look
+from test_engine_dispatch import _pin_temp_base_to_tmp_path  # noqa: F401  autouse: keeps views under tmp_path
+from test_review_loop_shapes import _branch, _grade
+
+NAMES = {"diff": "change.diff", "calibration": "calibration.md", "issue": "issue.md"}
+PART = {"k": 1, "n": 2, "files": ["users.py"]}
+GROUPS = [["users.py"], ["pay.py"]]
+SAMPLES = {
+    **{"look-%s-%s-%s" % (start, "rules" if rules else "plain", form):
+       ("look", prompts.look(start, NAMES, test_rules=rules, **extra))
+       for start in "AB" for rules in (False, True)
+       for form, extra in (("whole", {}), ("part", {"part": PART}), ("since", {"delta": "since.diff"}),
+                           ("since-part", {"delta": "since.diff", "part": PART}))},
+    "groups": ("look", prompts.groups_look(NAMES, GROUPS)),
+    "groups-since": ("look", prompts.groups_look(NAMES, GROUPS, delta="since.diff")),
+    **{"findings-check-%s-%s" % (rules, bool(again)):
+       ("findings-check", prompts.findings_check(NAMES, 2, [], [], test_rules=rules, again=again))
+       for rules in (False, True) for again in (None, ["LA1-1"])},
+    "fixes-check": ("fixes-check", prompts.fixes_check(NAMES, "before", [], [])),
+    "search": ("search", flow.SEARCH),
+}
+
+
+def _chosen(value):
+    """The sample with a choice made wherever it lists choices, and words wherever it leaves them out."""
+    if isinstance(value, dict):
+        return {key: _chosen(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_chosen(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    return value.split("|")[0].replace("...", "some words")
+
+
+def sample(prompt):
+    """The JSON object the prompt tells its reader to reply with."""
+    after = prompt.split("End your reply with one JSON object in a ```json block", 1)[1]
+    return _chosen(json.JSONDecoder().raw_decode(after[after.index("{"):])[0])
+
+
+def asked(tmp_path, kind, prompt):
+    """What the program tells the dispatch such a prompt's answer may leave out."""
+    world = World(tmp_path)
+    world.run()
+    review = flow.Review(flow.rls.load(world.session), world.session, 0, world.seams)
+    return flow._job(review, "k", kind, "looks", prompt)["mayOmit"]
+
+
+@pytest.mark.parametrize("name", sorted(SAMPLES))
+def test_every_prompts_own_sample_reply_is_read(tmp_path, name):
+    # axis: a reply in exactly the form its prompt shows is refused for a field the prompt never named
+    kind, prompt = SAMPLES[name]
+    reply = sample(prompt)
+    grade, _ = _grade(tmp_path, kind, _branch(kind, reply), may_omit=asked(tmp_path / "world", kind, prompt))
+    assert grade.get("ok") is True, grade
+    assert {key: value for key, value in grade[kind].items() if value is not None or key in reply} == reply
+
+
+@pytest.mark.parametrize("field", prompts.TEST_FIELDS)
+def test_a_look_given_test_rules_must_answer_for_them(tmp_path, field):
+    # axis: a look that was asked about the tests and says nothing of them passes as one with nothing to say
+    prompt = SAMPLES["look-A-rules-whole"][1]
+    reply = {key: value for key, value in sample(prompt).items() if key != field}
+    grade, _ = _grade(tmp_path, "look", _branch("look", reply), may_omit=asked(tmp_path / "world", "look", prompt))
+    assert grade.get("forfeit") is True and grade["detail"] == "native-result-schema-invalid", grade
+
+
+def test_only_the_looks_given_test_rules_owe_the_test_fields(tmp_path):
+    # axis: what a look may leave out never reaches its dispatch, or a check is let off a field too
+    world = World(tmp_path, base={"CLAUDE.md": "Fixtures are Review-Enforced.\n"})
+    world.engine.answers["look-A-1"] = look(finding(), tests=[])
+    world.run()
+    said = {call["key"]: tuple(call.get("may_omit", ())) for call in world.engine.calls}
+    rules = {call["key"] for call in world.engine.calls if prompts.TEST_RULES_JSON in call["prompt"]}
+    assert rules and len(said) > len(rules) and all(said[key] == (() if key in rules or not key.startswith("look-") else prompts.TEST_FIELDS)
+                        for key in said), said

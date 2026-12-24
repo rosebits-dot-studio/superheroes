@@ -5307,6 +5307,11 @@ def _admit_native_review_result(run_dir_real, attempt, opened, engagement, echo_
     if schema_err:
         return _native_review_forfeit(engagement, schema_err)
 
+    if branch_kind in LOOP_RESULT_KINDS and isinstance(branch.get(branch_kind), dict):
+        # axis: a field the run's prompt did not ask for reads as null when the answer leaves it out
+        for name in opened.get("mayOmit") or ():
+            branch[branch_kind].setdefault(name, None)
+
     ok, validation_reason, _validation_detail = engine_result_channel._validate_with_detail(
         declared, envelope)
     if not ok:
@@ -6222,7 +6227,7 @@ def _open_review_run(run_dir_real, *, engine, argv, cwd, timeout, retry_timeout,
                      progress_path, repo_root=None, mode="review",
                      expected_result_kind=None, pr_body_source_path=None,
                      echo_nonce=None, base_prompt=None, resolved_inputs=None,
-                     claude_mode=None, nothing_to_group=False):
+                     claude_mode=None, nothing_to_group=False, may_omit=None):
     journal_root = _journal_root_for_run_dir(run_dir_real)
     repo_root_real, repo_id = _repo_root_and_id(repo_root)
     try:
@@ -6306,6 +6311,8 @@ def _open_review_run(run_dir_real, *, engine, argv, cwd, timeout, retry_timeout,
         record["expectedResultKind"] = expected_result_kind
     if nothing_to_group:
         record["nothingToGroup"] = True
+    if may_omit:
+        record["mayOmit"] = list(may_omit)
     effective_nonce = review_findings_schema.effective_nonce(echo_nonce)
     if effective_nonce is not None:
         record["echoNonce"] = effective_nonce
@@ -6333,7 +6340,7 @@ def dispatch_review(*args, seat=None, prompt_path=None,
                     run_dir=_PARAM_UNSET, max_wait=_PARAM_UNSET, order_id=None, diff_base=None,
                     mode=None, claude_mode=None, expected_result_kind=None,
                     pr_body_path=None, session_dir=None, leave_out_file=None,
-                    nothing_to_group=False, named_commits=None, extra_files=None, **kwargs):
+                    nothing_to_group=False, named_commits=None, extra_files=None, may_omit=None, **kwargs):
     """Reviewer-scoped dispatch in the repository under review (#665). An unresolvable repo root is
     a named refusal (attempts: 0). Never raises: any unexpected internal failure (build_argv,
     the injected run_engine, parse_result) is converted to a structured fall-open result so the
@@ -6439,7 +6446,7 @@ def dispatch_review(*args, seat=None, prompt_path=None,
             expected_result_kind=expected_result_kind,
             pr_body_path=pr_body_path, session_dir=session_dir, cloud_history=cloud_history,
             leave_out_file=leave_out_file, nothing_to_group=nothing_to_group is True,
-            named_commits=named_commits, extra_files=extra_files)
+            named_commits=named_commits, extra_files=extra_files, may_omit=may_omit)
         stamped = dict(result)
         stamped["mode"] = resolved_mode["mode"] or (mode or sanitized_view.MODE_REVIEW)
         stamped["claudeMode"] = resolved_claude_mode["claudeMode"]
@@ -6474,7 +6481,7 @@ def _dispatch_review_impl(seat, *, prompt_path,
                           resolved_claude_mode=None, expected_result_kind=None,
                           pr_body_path=None, session_dir=None, cloud_history=None,
                           leave_out_file=None, nothing_to_group=False, named_commits=None,
-                          extra_files=None):
+                          extra_files=None, may_omit=None):
     """Reviewer-scoped dispatch in the repository under review (#665). The role is HARD-CODED
     'review' (read-only sandbox) — this API cannot emit a workspace-write dispatch. In a cloud
     session `cloud_history`, when given, receives the history-completion answer under "cloudHistory"."""
@@ -6854,7 +6861,7 @@ def _dispatch_review_impl(seat, *, prompt_path,
                 echo_nonce=echo_nonce, base_prompt=base_prompt,
                 resolved_inputs=resolved_inputs,
                 claude_mode=resolved_claude_mode["claudeMode"],
-                nothing_to_group=nothing_to_group,
+                nothing_to_group=nothing_to_group, may_omit=may_omit,
             )
             if not ok_open:
                 err = _attach_sanitized_view(_with_run_fields(

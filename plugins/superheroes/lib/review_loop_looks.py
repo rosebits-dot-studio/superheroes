@@ -83,13 +83,15 @@ def change(repo_root, base, head, proof=None):
     files = [f for f in by_file if f not in copied]
     counted = countable_lines.count(text, repo_root, proven, head=head)
     touched = touched_lines({f: by_file[f] for f in files})
+    bins = binary({f: by_file[f] for f in files})
     unsettled = sum(row["lines"] for row in counted["files"] if row["why"] == "unsettled")
     return {"files": files, "proven": proven, "counted": counted["countable"] + unsettled,
             "testFiles": sorted(f for f in files if size_count.is_test_path(f)), "delta": None,
             "movedFrom": sorted(set().union(*sources.values())), "touched": touched,
-            "unsized": [row["file"] for row in counted["unsettled"]
-                        if row["reason"] in _UNSIZED and "\n@@ " not in by_file.get(row["file"], "")],
-            "binary": binary({f: by_file[f] for f in files})}
+            # axis: a binary file has no known size, deleted or not, whatever else its section shows
+            "unsized": bins + [row["file"] for row in counted["unsettled"] if row["file"] not in bins
+                               and row["reason"] in _UNSIZED and "\n@@ " not in by_file.get(row["file"], "")],
+            "binary": bins}
 
 
 def _pinned(stored_risk):
