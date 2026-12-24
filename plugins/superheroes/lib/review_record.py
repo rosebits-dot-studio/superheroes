@@ -501,8 +501,8 @@ def _list_comments(pr, repo):
     rows = _read_pages(_api(repo, f"issues/{pr}/comments"))
     try:
         return None if rows is None else [
-            {"id": c["id"], "author": c["user"]["login"], "body": c["body"], "url": c["html_url"]}
-            for c in rows]
+            {"id": c["id"], "author": c["user"]["login"], "body": c["body"], "url": c["html_url"],
+             "association": c.get("author_association")} for c in rows]
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -938,6 +938,9 @@ def _entry_fault(x, keys, texts, plain):
 
 def _item_fault(x, held):
     """An `open` or `held` item: only a held one may leave `tried` and `why` null; an open one says why."""
+    # axis: an open item may say that no check answered it, and nothing but true
+    if isinstance(x, dict) and not held and x.get("unanswered") is True:
+        x = {k: v for k, v in x.items() if k != "unanswered"}
     fault = _entry_fault(x, _ITEM_KEYS, ("id", "severity", "title"), ("file", "situation", "effect", "proof", "fix"))
     if fault is not None:
         return fault

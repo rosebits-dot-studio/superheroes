@@ -171,14 +171,19 @@ def test_no_events_is_no_base_change(monkeypatch):
     assert got["baseChangedAt"] is None
 
 
+@pytest.mark.parametrize("events", [{}, {EVENTS % 1: [changed("2026-01-03T00:00:00Z")] * 100}])
+def test_a_page_of_events_not_read_is_said_and_the_base_still_known(monkeypatch, events):
+    # axis: a page that cannot be read; what the other pages held given as the last base change, or the base lost
+    got, _ = live(monkeypatch, {PULL: LIVE, **events})
+    assert (got["eventsUnread"], got["baseChangedAt"], got["baseRefName"]) == (True, None, "main")
+
+
 @pytest.mark.parametrize("answers", [
-    {PULL: LIVE},
-    {PULL: LIVE, EVENTS % 1: [{"event": "labeled"}] * 100},
     {EVENTS % 1: []},
     {PULL: dict(LIVE, state="?"), EVENTS % 1: []},
 ])
 def test_a_read_that_is_not_whole_is_no_answer(monkeypatch, answers):
-    # axis: a page that cannot be read gives nothing, never what the other pages held
+    # axis: a pull request that cannot be read, or in a state nobody knows, gives nothing
     assert live(monkeypatch, answers)[0] is None
 
 

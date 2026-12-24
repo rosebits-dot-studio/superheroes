@@ -245,7 +245,7 @@ receipt names the row that held it.
 | **No leftover skipped the owner's review** | every entry of `findings` (its `title`, `body`, `consequence`, `outcome`, `reason` and, when present, `decisionNotOnRecord`, which says why a decision the finding cites is not on record), `leftForOwner`, `listedForMerge`, and the PR's owner half | a finding with a real consequence has outcome `craft`, or has no outcome and is neither listed nor a Minor or Nit that waits (both are read below); or has outcome `ruling` and its `reason` names no ruling the vet can follow to a record (where the decision it cites is an owner-ruling, a scope-ruling or an advisor-bound, the vet reads the link the citation holds; for an advisor-bound the vet also confirms the contract under review was prose and the final round raised no new Critical or Important finding); or has outcome `left-for-owner` and the record does not list it, or is a Minor or Nit with no outcome that waits (`leftForOwner` names it), and is shown to the owner neither as a card on the PR's sheet, nor as a line under the card on the sheet that carries it (a leftover, item or list-item card; the sheet input's leftovers entry for it names that card by its carriedBy reference, and the card shows it in its carried section), where that card asks exactly the decision the finding asks: the vet reads the finding's consequence against what the card asks the owner, for a choice card its question and options and for an Accept card (one with no options) its question and its If left, which is what the owner accepts, and a card whose answer does not settle that consequence does not carry it (only then do the card's answer and the merge verdict cover it), nor as an entry of the sheet's decided-for-you list, nor, on a stack sheet, in its caught list as fixed above in a higher layer of that stack, nor, where no sheet is built, under the owner half's `## What we're accepting`; or is a finding the record lists (`listedForMerge`; which findings it lists is [the review record's rule](../../review-code/reference/review-record.md#what-reviewed-means)), which needs no card, and is shown neither in the sheet's listed part nor, where no sheet is built, in the record's summary; or is a listed finding the vet judges misgraded (its severity understated, or its file in a declared risk area the stamp missed) and has not been raised to the owner as a card, because the vet raises any listed finding it judges misgraded; or is shown as fixed above and the vet cannot follow the named layer and commit to a higher PR of the same stack whose history holds that commit; or is an entry of the sheet's decided-for-you list and has a real consequence that none of [the template's grounds](../../../theme/review-template.md#decided-for-you) covers, names no ground, or re-grades a finding the owner already answered or took back on this PR |
 | **The proven copies match their source** | the record's `provenCopies` and every copy the head-coverage check relied on (each `{file, source, sha256}`); a regenerated file counts only on the vet's own re-run whose output is the head blob | the record carries `provenCopies`, or the check relied on a copy, and the vet has not read each named `source` where the proof names it and compared its sha256 with the entry's `sha256`, or a source cannot be read, or its sha256 does not match (the receipt says, per copy, what was found) |
 | **A merged finding's fix is its own** | every entry of `findings` whose `outcome` is fixed and whose `reason` holds ` (merged into …)`, with its `title`, `consequence` and `body`, and the fix at the record's `finalCommit.sha` | the vet has not read each such finding's own title and consequence against the fix and found its own part fixed at that commit (the receipt names each one read and what in the fix covers it) |
-| **A fix's scope note has a call** | every entry of `findings` whose `outcome` is fixed and whose `reason` holds "listed for the vet", with its `title`, the note after those words, and the fix at the record's `finalCommit.sha` | the vet has not read each such note's extra change at that commit and recorded one call for it in the receipt's scope-notes field; or a call is held; or a call put to the owner is not shown in the owner half's *what is theirs to decide* |
+| **A fix's scope note has a call** | every entry of the `ending` block's `unasked` list, which names a change a fix made that no finding asked for; every entry of `findings` whose `outcome` is fixed and whose `reason` holds "listed for the vet", with its `title` and the note after those words; and the fix at the record's `finalCommit.sha` | the vet has not read each such note's extra change at that commit and recorded one call for it in the receipt's scope-notes field; or a call is held; or a call put to the owner is not shown in the owner half's *what is theirs to decide* |
 
 **The head-coverage outcome.** The vet writes what `review_record.py read --pr <n>` prints to a file and runs `lib/head_coverage.py check` with `--base` (the PR's base tip, or the head of the layer below for a stack layer), `--record` (that file), `--head` (the PR's head now), `--repo-root`, `--proof` for every copy or regenerated file it relies on, and `--union-proof` for a tested-union proof the vet recorded (the next paragraph). For a stack layer whose layer below was rewritten after the review, the vet adds `--base-at-review` as `skills/showrunner/reference/merge-train.md` § Merging a stack item 4(g) says; a head that no longer fits is ignored, so adding it never costs anything. It then runs `lib/head_coverage.py outcome` with the check's answer and CI on the head now, and the row holds unless the outcome is `READY`. On `judgement` the vet reads every hunk the check lists and passes `--judged-clear` only when none changes meaning; a `judgement` with why token `conflict-fix` is read by the test of the paragraph **A builder's code-conflict fix.** below, not by the meaning test that follows. A hunk changes meaning when it touches product code, a test's assertions or fixtures' expected values, prose that states a rule a session or a gate follows, or a claim the PR makes, or changes behaviour in any other way (configuration, CI, a hook, or test code beyond its assertions, such as a skip mark, a removed test or a changed input). A hunk the vet cannot call non-semantic counts as changing meaning. A `needs-review` with why token `review-not-settled` is not missing coverage: the record's review is not settled. For an open problem or a held Critical, another review does not cure it; the vet settles the finding first ([A handback with open findings](#a-handback-with-open-findings)). A review that ended `not reviewed` is cured by the run that did not happen, or by the owner's go-ahead. On every other `needs-review` the PR goes back for a returning review of the listed files, and a stack layer is judged on its own diff and never waits on the layer below. The receipt names the answer, the files and every hunk read.
 
@@ -260,9 +260,10 @@ or the handback. Grade that text from the committed file, the engine artifact or
 it was made from, and say in the receipt which source you read. A flagged text you cannot reach
 holds the PR as the row it belongs to says.
 
-**A fix's scope note gets one call.** A fixed finding whose `reason` holds "listed for the vet" is a
-fix the audit ruled right that also changed something its finding does not name, and the review did
-not review that change. Read the note, then read the change itself at the record's
+**A fix's scope note gets one call.** An entry of the `ending` block's `unasked` list is a change the
+check of the fixes saw that no finding asked for. In a record without the block, a fixed finding whose
+`reason` holds "listed for the vet" is a fix the audit ruled right that also changed something its
+finding does not name. The review did not review either change. Read the note, then read the change itself at the record's
 `finalCommit.sha`, and make exactly one of three calls, graded against the
 [owner-vs-craft line](../../../rubric/owner-vs-craft-line.md) with doubt resolving upward:
 
@@ -276,14 +277,16 @@ not review that change. Read the note, then read the change itself at the record
    `skills/showrunner/reference/owner-decisions.md` § The per-item spine says, and write it into the
    owner-half slot's *what is theirs to decide*.
 
-The receipt records every call in one fixed field, `**Scope notes.**`, one bullet per such finding:
+The receipt records every call in one fixed field, `**Scope notes.**`, one bullet per such finding
+or `unasked` entry (for an entry, `unasked` stands for the id and its own words for the title):
 
 ```markdown
 **Scope notes.**
 - <finding id> · <title> — craft | held | owner — <what the extra change does, and why this call>
 ```
 
-A record with no "listed for the vet" reason needs no line for it: the vet writes no field.
+A record with no "listed for the vet" reason and an empty or absent `unasked` list needs no line for
+it: the vet writes no field.
 
 **The plan's replay answer is compared with the looks.** The builder's plan says whether the change
 keeps, shows or replays something after the session, account or connection may have changed; no
@@ -378,8 +381,9 @@ Important or a security finding) and you decide against the fix, record that rul
 builder never settles one alone.
 
 1. **A narrower fix** (`narrower-fix`): one fix turn on the findings you name, with its own check, at
-   most once for a finding. Record it below, in a vet receipt, and send the builder that receipt's
-   link for `start --one-fix` (`skills/review-code/SKILL.md` § Settling an open problem).
+   most once for a finding. Record it below, in a vet receipt, and tell the builder, who runs
+   `start --one-fix` (`skills/review-code/SKILL.md` § Settling an open problem); the program finds the
+   order in the pull request's comments.
 2. **A rethink** (`rethink`): the change is made another way and reviewed again.
 3. **A leftover for the owner** (`leftover`), never for a Critical. In a full-lane review, rule it
    `leave-for-owner`. The finding goes to the owner, framed in owner terms as
@@ -393,8 +397,8 @@ A narrower fix that did not settle its finding leaves a rethink or, below Critic
 waits on the owner's choice: put that question to the owner now, or order a rethink.
 
 **A ruling reaches the record only through a returning review by the builder.** Record yours as
-below, or send the owner's words; the builder enters it in the review's rulings file and runs the
-review again. A later returning review raises a finding left for the owner again, and the same
+below, or send the owner's words; the builder writes it in a file and starts the review again with
+`--rulings` (`skills/review-code/SKILL.md` § Rulings). A later returning review raises a finding left for the owner again, and the same
 ruling given again settles it.
 
 **The light and micro lanes** stop at their round cap (`rubric/review-discipline.md`) and hand back

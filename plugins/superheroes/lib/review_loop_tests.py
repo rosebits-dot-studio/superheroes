@@ -197,7 +197,7 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
                 return line, "push"
             if pr["mergeable"] == "CONFLICTING":
                 return _end(line, "stopped", "the pull request conflicts with its base")
-            if pr["mergeable"] == "MERGEABLE":
+            if pr["mergeable"] == "MERGEABLE" and not pr.get("eventsUnread"):
                 entries = _kept_runs(ctx, cal, line["head"], pr, ci)
         now = ci.clock()
         # A poll counts unless CI's own queue holds every unfinished kept run, at least one; so an
@@ -224,7 +224,8 @@ def _ci(ctx, cal, line, max_wait, timeout, seams):
             if entries is None:
                 return _end(line, "unknown", "the pull request or its runs could not be read")
             return _end(line, "unknown", "the re-run did not start" if entries
-                        else "no run of %s appeared" % cal["ciWorkflow"])
+                        else "no run of %s that the pull request started, against its present base, appeared"
+                        % cal["ciWorkflow"])
         if now - start >= max_wait:
             return line, "wait"
         ci.sleep(min(round_driver.CI_VERIFY_POLL_SECONDS, max_wait - (now - start)))
@@ -284,16 +285,17 @@ def _read_rest(ctx):
     number = int(ctx["pr"])
     answer = fetch("repos/%s/pulls/%d" % (ctx["repo"], number))
     events = gh_pages.read(fetch, "repos/%s/issues/%d/events" % (ctx["repo"], number))
-    # axis: a base change on a page that was not read would let an earlier base's run count, so no part answers
-    if answer is None or events is None:
+    if answer is None:
         return None
     pull = json.loads(answer)
     state = inputs.rest_state(pull)
     if state is None:
         return None
-    changes = [event["created_at"] for event in events if event.get("event") == "base_ref_changed"]
+    changes = [event["created_at"] for event in events or [] if event.get("event") == "base_ref_changed"]
+    # axis: with a page of its events unread, the pull request's base is still known, and no CI run counts
     return {"state": state, "mergeable": inputs.rest_mergeable(pull), "headRefOid": pull["head"]["sha"],
-            "baseRefName": pull["base"]["ref"], "baseChangedAt": max(changes, default=None)}
+            "baseRefName": pull["base"]["ref"], "baseChangedAt": max(changes, default=None),
+            **({"eventsUnread": True} if events is None else {})}
 
 
 def _read_graphql(ctx):

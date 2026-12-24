@@ -212,6 +212,10 @@ def start(repo_root, session_dir, pr=None, run=run):
         if not listed:
             raise Refused("no-pull-request", "Branch %r has no open pull request. Open a draft pull "
                                              "request and run again." % branch)
+        # axis: with several open pull requests on one branch, which one is meant is never guessed
+        if len(listed) > 1:
+            raise Refused("several-pull-requests", "Branch %r has %d open pull requests; name one with --pr."
+                          % (branch, len(listed)))
         pr = listed[0].get("number") if isinstance(listed[0], dict) else None
     view, raw = by_session(_view, _view_rest)(root, run, pr)
     if type(view.get("number")) is not int or not isinstance(view.get("url"), str):

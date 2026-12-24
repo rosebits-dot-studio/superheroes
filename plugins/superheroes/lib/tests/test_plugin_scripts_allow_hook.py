@@ -695,6 +695,8 @@ def test_the_review_loop_approves_its_verbs_and_tests_only_when_asked(fresh):
     # axis: `start`, `next` and `abandon` are approved; `tests` with no saved review asking for a run gets no decision
     for verb in ("start", "next", "abandon"):
         assert _decide(_payload(f"{_LOOP} {verb} --session-dir {fresh}")) is True, verb
+    # axis: the ordered fix; a flag that carries a comment link, whose `#` the hook never approves
+    assert _decide(_payload(f"{_LOOP} start --session-dir {fresh} --pr 7 --one-fix")) is True
     assert _decide(_payload(f"{_LOOP} tests --session-dir {fresh}")) is False
 
 

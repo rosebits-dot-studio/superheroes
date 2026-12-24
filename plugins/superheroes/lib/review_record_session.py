@@ -279,7 +279,7 @@ def _cost_and_unbound(rows, run_dirs, engine_run, hand=(), session_dir=None, sta
     `unbound` is one `{seat, nonce, case}` per such run, in run order, computed in the same pass over the same folders as
     the cost: `unmatched` when two folders claim the nonce or some listed folder was foreign (unreadable, no dict, no
     nonce, or a nonce no run carries), else `not-in-extras`. A nonce exactly one folder claims is bound, never listed."""
-    runs, seats = {}, {}
+    runs = {}
     for r in rows:
         phase, seat, ev = r.get("phase"), r.get("seat"), r.get("executionEvidence")
         # axis: the population is every recorded review row of every attempt, synthesis included — see bite-proof record i2307_session_cost
@@ -327,13 +327,25 @@ def _cost_and_unbound(rows, run_dirs, engine_run, hand=(), session_dir=None, sta
         unbound.append({"seat": name, "nonce": nonce, "case": "unmatched" if nonce in clash or foreign else "not-in-extras"})
     entries = []
     for name, nonce in runs.values():
-        obs = None if nonce is None or nonce in clash else seen.get(nonce)
+        entries.append((name, None if nonce is None or nonce in clash else seen.get(nonce)))
+    return _cost_total(entries + [(name, None) for name in hand]), unbound
+
+
+def cost_of_folders(folders, engine_run):
+    """The `sessionCost` of a review whose run folders are known by reviewer, `{name: [run folder]}`: every folder is
+    one run, at the sum of its every attempt."""
+    got = [(name, engine_run(folder)[0]) for name, mine in folders.items() for folder in mine]
+    return _cost_total([(name, rec.get("attemptsCost") if isinstance(rec, dict) else None) for name, rec in got])
+
+
+def _cost_total(runs):
+    """The `sessionCost` of `runs`, one `(seat, attemptsCost or None)` for each run."""
+    seats = {}
+    for name, obs in runs:
         fig = _figure(obs)
         # axis: a malformed `tokensUnmeasured` makes the run one without a figure, never a whole one — see bite-proof record i2514_partial_cost
         state_of = _partial_state(obs) if fig is not None else "whole"
-        entries.append((name, None if state_of == "bad" else fig, state_of == "partial"))
-    entries += [(name, None, False) for name in hand]
-    for name, fig, partial in entries:
+        fig, partial = None if state_of == "bad" else fig, state_of == "partial"
         s = seats.setdefault(name, {"tokens": 0, "secs": 0, "runs": 0, "bare": 0, "partial": 0})
         s["runs"] += 1
         # axis: a run without both figures adds none and is counted as lacking, never as a zero — see bite-proof record i2307_session_cost
@@ -353,7 +365,7 @@ def _cost_and_unbound(rows, run_dirs, engine_run, hand=(), session_dir=None, sta
     # axis: a session holding any partial run is never complete — see bite-proof record i2514_partial_cost
     out["complete"] = bare == 0 and partial == 0
     out["bySeat"] = by_seat
-    return out, unbound
+    return out
 
 
 # The `(round N)` suffix a persisted reviewer name carries: the one home of the format. `_reviewer` and

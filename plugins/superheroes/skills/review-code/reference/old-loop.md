@@ -8,6 +8,11 @@ Look in the session folder.
 
 - It holds `loop-state.json`: the review was started on the old loop. Follow this page.
 - It holds `review-loop.json`: the review belongs to the new program (`lib/review_loop.py`). This page does not apply.
+- It holds neither, but has a `round-1` folder: the old loop may have been stopped while it saved its first state. Give `next` the checkout and the first diff as well, and it recovers what it had saved. If it refuses `new-review-on-old-loop`, nothing was saved (§ A folder with no saved state).
+
+  ```bash
+  python3 -B <plugin root>/lib/round_driver.py next --session-dir <session dir> --repo-root <the build worktree> --diff-path <session dir>/round-1/diff.txt
+  ```
 
 ## Go on with it
 

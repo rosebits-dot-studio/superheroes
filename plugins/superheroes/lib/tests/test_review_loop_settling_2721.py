@@ -1,9 +1,11 @@
 """Settling an open problem (#2721): left for the owner, one ordered fix, and a stopped review that is read again."""
+import json
+
 import pytest
 
 import review_loop_looks as looks
 import review_loop_state as rls
-from review_loop_fakes import LINK, WORDS, World, entry, finding, listed, look, settled
+from review_loop_fakes import LINK, WORDS, World, entry, finding, kept, listed, look, settled
 from test_review_loop import left_open, next_session, ruling, with_finding
 
 LEAVE = "leave-for-owner"
@@ -117,6 +119,26 @@ def test_a_review_saved_before_the_new_fields_goes_on(tmp_path):
     assert world.record()["rounds"]["cap"] == 3
 
 
+@pytest.mark.parametrize("severity, choice, became", [
+    ("Important", False, "open"), ("Minor", False, "leftover"), ("Important", True, "held")])
+def test_a_word_taken_back_before_the_record_leaves_nothing_with_the_owner(tmp_path, severity, choice, became):
+    # axis: the advisor's word gone by the time the record is posted; the finding still posted as left for the owner
+    world = with_finding(tmp_path, finding(severity=severity))
+    world.engine.answers["check-1"] = kept(choice=choice)
+    early = tmp_path / "early.json"
+    early.write_text(json.dumps([{"id": "LA1-1", "ruling": LEAVE, "link": LINK, "by": "advisor", "note": WORDS}]))
+    out = world.start("--rulings", str(early))
+    assert out["action"] == "run-tests", out
+    world.comment = dict(world.comment, body="taken back")
+    out = world.drive(out)
+    ending = world.record()["ending"]
+    want = {"open": ("open", "reviewed, with these open problems"), "leftover": ("leftovers", "reviewed"),
+            "held": ("held", "waiting for the owner")}[became]
+    assert out["ending"] == want[1], out
+    assert "LA1-1" in str(ending[want[0]]), ending
+    assert "decidedBy" not in rows(world.record())["LA1-1"]
+
+
 # one fix
 
 
@@ -146,16 +168,19 @@ def marker(record, ident="LA1-1", url=None, key=None, choice="narrower-fix"):
         choice, url or record["url"], key or rows(record)[ident]["findingKey"])
 
 
-def order(world, *lines, first="<!-- superheroes:vet-receipt -->", issue=7):
-    world.comment = {"id": 555, "issue_url": "https://api.github.com/repos/owner/name/issues/%d" % issue,
-                     "body": "\n".join([first, "What the vet ordered.", *lines])}
+def order(world, *lines, first="<!-- superheroes:vet-receipt -->", association="OWNER"):
+    """Post a comment on the pull request that carries `lines`, the way a vet receipt does."""
+    ident = len(world.github.comments) + 1
+    world.github.comments.append({"id": ident, "author": "someone", "association": association,
+                                  "url": "http://c/%d" % ident,
+                                  "body": "\n".join([first, "What the vet ordered.", *lines])})
 
 
 def test_a_one_fix_review_fixes_the_named_problem_and_ends_reviewed(tmp_path):
     # axis: the ordered fix; the named problem not fixed, or the review not ending reviewed
     world, record = ended_open(tmp_path)
     order(world, marker(record))
-    out = world.run("--one-fix", LINK)
+    out = world.run("--one-fix")
     assert (out["action"], problems_of(out)) == ("fix", ["E-LA1-1"]), out
     out = world.fix(out)
     assert (out["action"], out["ending"], out["testsPassed"]) == ("done", "reviewed", True), out
@@ -168,7 +193,7 @@ def test_a_one_fix_that_fails_gets_no_second_turn(tmp_path):
     # axis: the turn limit of one; a second fix turn bought by the same order
     world, record = ended_open(tmp_path)
     order(world, marker(record))
-    out = world.run("--one-fix", LINK)
+    out = world.run("--one-fix")
     world.engine.answers["fixes-1"] = settled(ok=False)
     out = world.fix(out)
     assert (out["action"], out["ending"]) == ("done", "reviewed, with these open problems"), out
@@ -179,7 +204,7 @@ def test_a_one_fix_review_fixes_the_named_problem_and_leaves_the_other_open(tmp_
     # axis: only named findings get the turn; an unnamed problem given to the builder or settled
     world, record = ended_open(tmp_path, "name unchecked", OTHER)
     order(world, marker(record))
-    out = world.run("--one-fix", LINK)
+    out = world.run("--one-fix")
     assert problems_of(out) == ["E-LA1-1"], out
     world.engine.answers["fixes-1"] = settled(findings=[finding("a new one", security="no")])
     out = world.fix(out)
@@ -195,69 +220,79 @@ def test_a_one_fix_review_that_reads_everything_keeps_its_order(tmp_path):
     order(world, marker(record))
     read = world.seams["read_record"]
     world.seams["read_record"] = lambda pr, repo: dict(read(pr, repo), reviewBase=None)
-    out = world.run("--one-fix", LINK)
+    out = world.run("--one-fix")
     assert (out["action"], problems_of(out)) == ("fix", ["E-LA1-1"]), out
     assert rls.load(world.session)["read"] == "full"
 
 
-def refused(world, link=LINK):
-    out = world.run("--one-fix", link)
+def test_an_order_beside_an_older_one_is_taken(tmp_path):
+    # axis: a receipt that keeps the order for an earlier record; the present one refused for standing beside it
+    world, record = ended_open(tmp_path)
+    order(world, marker(record, url="http://c/999", key="rr1:old"), marker(record))
+    assert problems_of(world.run("--one-fix")) == ["E-LA1-1"]
+
+
+def test_an_ordered_choice_held_for_the_owner_goes_to_the_builder(tmp_path):
+    # axis: an order for a held finding; the turn it buys never given, because the finding is a choice
+    world = with_finding(tmp_path)
+    world.engine.answers["check-1"] = kept(choice=True)
+    assert world.run()["ending"] == "waiting for the owner"
+    record = world.record()
+    next_session(world)
+    world.engine.answers["check-1"] = kept(choice=True)
+    order(world, marker(record))
+    out = world.run("--one-fix")
+    assert (out["action"], problems_of(out)) == ("fix", ["E-LA1-1"]), out
+    world.engine.answers["fixes-1"] = settled()
+    assert world.fix(out)["ending"] == "reviewed"
+
+
+def refused(world):
+    out = world.run("--one-fix")
     assert (out["action"], out.get("reason")) == ("refused", "one-fix-not-ordered"), out
     return out
 
 
-def linked(link, issue=7):
+def received(*lines, first="<!-- superheroes:vet-receipt -->", association="OWNER", **named):
     def arrange(world, record):
-        order(world, marker(record), issue=issue)
-        return link
+        order(world, *(lines or [marker(record, **named)]), first=first, association=association)
     return arrange
 
 
-def received(*lines, first="<!-- superheroes:vet-receipt -->", **named):
-    def arrange(world, record):
-        order(world, *(lines or [marker(record, **named)]), first=first)
-        return LINK
-    return arrange
+def nothing(world, record):
+    """No order at all."""
 
 
 def unread(world, record):
-    world.comment = None
-    return LINK
+    order(world, marker(record))
+    world.seams["readers"]["list_comments"] = lambda pr, repo: None
 
 
-def raising(world, record):
-    def fail(repo, comment):
-        raise OSError("no network")
-
-    world.seams["readers"]["owner_ruling_comment"] = fail
-    return LINK
-
-
-def rethink(world, record):
+def taken_back(world, record):
+    order(world, marker(record))
     order(world, marker(record, choice="rethink"))
-    return LINK
 
 
 NOT_ORDERED = {
-    "other-pull-request": linked("https://github.com/owner/name/pull/8#issuecomment-555", issue=8),
-    "other-repository": linked("https://github.com/other/name/pull/7#issuecomment-555"),
-    "no-comment": linked("https://github.com/owner/name/pull/7"),
-    "empty-link": linked(""),
+    "nothing": nothing,
     "older-record": received(url="http://c/999"),
     "settled-key": received(ident="LA1-2"),
     "missing-key": received(key="rr1:nothing"),
-    "rethink-only": rethink,
+    "rethink-only": received(choice="rethink"),
+    "taken-back": taken_back,
     "no-receipt": received(first="A note."),
-    "reader-fails": unread,
-    "reader-raises": raising,
+    "an-outsiders": received(association="NONE"),
+    "no-standing-given": received(association=None),
+    "comments-unread": unread,
 }
 
 
 @pytest.mark.parametrize("case", list(NOT_ORDERED))
 def test_an_order_that_does_not_hold_is_refused(tmp_path, case):
-    # axis: each leg of the order; a fix turn bought by a link, a receipt or a key that does not hold
+    # axis: each leg of the order; a fix turn bought by a comment, a receipt or a key that does not hold
     world, record = ended_open(tmp_path)
-    refused(world, NOT_ORDERED[case](world, record))
+    NOT_ORDERED[case](world, record)
+    refused(world)
     assert world.engine.calls == []
 
 
@@ -273,7 +308,7 @@ def test_an_order_does_not_buy_a_second_fix(tmp_path):
     world, record = ended_open(tmp_path)
     order(world, marker(record))
     world.engine.answers["fixes-1"] = settled(ok=False)
-    assert world.fix(world.run("--one-fix", LINK))["action"] == "done"
+    assert world.fix(world.run("--one-fix"))["action"] == "done"
     next_session(world, "session3")
     refused(world)
 

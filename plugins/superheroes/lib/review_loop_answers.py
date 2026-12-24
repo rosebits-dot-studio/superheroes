@@ -28,7 +28,7 @@ _QUOTED = re.compile(r"([`'\"])([\w./-]+)(?::[\d, -]+)?\1")
 _, _SHOWN_WRONG, _CRAFT, _, _RULING = OUTCOMES
 _INHERITABLE = (_SHOWN_WRONG, _RULING, _CRAFT)
 _PAIRED = ("id", "severity", "title", "file", "line", "situation", "effect", "proof", "places",
-           "tried", "why")
+           "tried", "why", "mergedReports")
 
 
 def cites(text):
@@ -134,8 +134,9 @@ def must_fix(problem):
             or problem.get("unanswered") is True)
 
 
-def sort_problems(problems, rulings=()):
-    """Each problem into exactly one of fix, held, leftover, ruled or inherited."""
+def sort_problems(problems, rulings=(), ordered=()):
+    """Each problem into exactly one of fix, held, leftover, ruled or inherited. `ordered` are the ids of those the
+    advisor ordered a fix for: one is held only by a ruling."""
     latest = {}
     for ruling in rulings:
         if ruling["ruling"] not in RULING_KINDS:
@@ -154,9 +155,9 @@ def sort_problems(problems, rulings=()):
             bucket = "held"
         elif "inherited" in row:
             bucket = "inherited"
-        elif row.get("choice") and kind != GUIDANCE:
+        elif row.get("choice") and kind != GUIDANCE and row["id"] not in ordered:
             bucket = "held"
-        elif must_fix(row) or row.get("choice"):
+        elif must_fix(row) or row.get("choice") or row["id"] in ordered:
             bucket = "fix"
             if kind == GUIDANCE:
                 row["guidance"] = ruling["note"]

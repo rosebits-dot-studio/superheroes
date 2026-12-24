@@ -15,6 +15,7 @@ Reviews a change and has it fixed. The review program (`lib/review_loop.py`) sea
 - `/superheroes:review-code` reviews the pull request of the checked-out branch.
 - `/superheroes:review-code pr <N>` reviews pull request `<N>`, from its branch.
 - `--focus <notes>` tells the reviewers what to look at hardest.
+- `--one-fix` runs the narrower fix the advisor ordered (§ Settling an open problem).
 - `--result-file <path>`, outside the session folder, is for a program that called you. The review program writes it: `exit_clean` when the review ended `reviewed` with tests passed and record clear, `halt` in every other case and until the end. Never write or read it: act on the JSON line each command prints.
 
 Any other flag: say in one plain line that it is not a flag, and run nothing.
@@ -35,7 +36,7 @@ One plain line with every path written out (no shell variables, no continuation 
 python3 -B <plugin root>/lib/review_loop.py start --session-dir <session dir> --repo-root <the build worktree> --maker <value> --replay <value> --lane full --max-wait 540
 ```
 
-Give `--maker` once per family; no reviewer is seated from a maker's family. Add `--pr <N>` for `pr <N>`, `--focus` with the notes, `--result-file` with the path, and `--proof` with the file when your caller gave you a copy proof. Every later step:
+Give `--maker` once per family; no reviewer is seated from a maker's family. Add `--pr <N>` for `pr <N>`, `--focus` with the notes, `--result-file` with the path, `--one-fix` when it was asked for, `--proof` with the file when your caller gave you a copy proof, and `--rulings` with the file when a ruling is already made (§ Rulings). Every later step:
 
 ```bash
 python3 -B <plugin root>/lib/review_loop.py next --session-dir <session dir> --max-wait 540
@@ -64,7 +65,7 @@ Work through each problem at its cause, and check it against the code first. Whe
 
 ## Rulings
 
-A ruling is a decision made on the record; you record it and make none yourself. Write `rulings.json` in the session folder, a list, before the review ends. `id` is the finding's id as this review shows it, `link` a comment holding the words (`reference/review-record.md` has the forms). A refused entry comes back in `fault` or `why`.
+A ruling is a decision made on the record; you record it and make none yourself. Write `rulings.json` in the session folder, a list, before the review ends. `id` is the finding's id as this review shows it, `link` a comment holding the words (`reference/review-record.md` has the forms). A refused entry comes back in `fault` or `why`. A returning review can end in one call, so give it a ruling you already hold at the start: write the same list in a file outside the session folder, with the finding's `findingKey` from the latest record as `id`, and pass it with `--rulings`.
 
 ```json
 [
@@ -94,7 +95,7 @@ Failed tests are fixed before handback: the program has already run them again, 
 
 You never settle one alone, and never start another review just to get more turns. The advisor chooses, and the result reaches the record through a returning review:
 
-- **One narrower fix.** The advisor's vet receipt carries one line per finding: `<!-- superheroes:cap-choice choice=narrower-fix vet=ORDINAL record=LINK key=KEY -->`, with the latest record's link and the finding's key. `start` in a new folder with `--one-fix` and the receipt comment's link. Only the named findings get one turn, then a fix check. The same order never buys a second fix.
+- **One narrower fix.** The advisor's vet receipt carries one line per finding: `<!-- superheroes:cap-choice choice=narrower-fix vet=ORDINAL record=LINK key=KEY -->`, with the latest record's link and the finding's key. `start` in a new folder with `--one-fix`: the program finds the order in the pull request's comments. Only the named findings get one turn, one held for the owner included, then a fix check. The same order never buys a second fix.
 - **A rethink:** the change is made another way and gets a new review.
 - **Never for a Critical:** an `out-of-scope` ruling with a reason (out of scope, or a decision about code quality only), listed for the owner's veto; or `leave-for-owner`, which makes a card. A real consequence for the owner makes a card.
 
@@ -104,7 +105,7 @@ You never settle one alone, and never start another review just to get more turn
 - **A stacked pull request:** `start` pins the base commit, so a move of the lower layer never stops the review. The layer catches up at handback, and that catch-up gets a returning review (`${CLAUDE_PLUGIN_ROOT}/rubric/native-stacks.md` § How a stack stays current).
 - **`leftoverSettings`** in any answer names settings this review does not read. Say what they are and pass on the command it gives to remove them. The review still runs.
 - **Fix commits** stay local unless the program asked for a push. Handback pushes them.
-- **An interrupted session:** call `next` on the same folder. A folder that holds `loop-state.json` is a review started on the old loop.
+- **An interrupted session:** call `next` on the same folder. A folder that holds `loop-state.json`, or a `round-1` folder and no `review-loop.json`, is a review started on the old loop.
 
 ## A review started on the old loop
 

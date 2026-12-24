@@ -105,6 +105,8 @@ def _row(f, by_id):
         return dict(f)
     return dict(_identity(f), **{k: f.get(k) or "" for k in _ITEM_TEXTS}, consequence=f.get("effect") or "",
                 security=f.get("security"), tried=f.get("tried"), why=f.get("why"), **_raised_by(f),
+                # axis: a problem no check answered is marked, so whoever reads the record holds for it at any severity
+                **({"unanswered": True} if f["became"] == "open" and f.get("unanswered") else {}),
                 **_outcome(f, by_id))
 
 
@@ -118,7 +120,14 @@ def _item(row):
     tried = row.get("tried") if row.get("outcome") == HELD else row.get("tried") or ""
     return dict({k: row.get(k) or "" for k in _ITEM_TEXTS}, id=row["id"], severity=row.get("severity"),
                 title=row.get("title"), file=row.get("file") or "", line=row.get("line"),
-                security=row.get("security"), tried=tried, why=row.get("why"))
+                security=row.get("security"), tried=tried, why=row.get("why"),
+                **({"unanswered": True} if row.get("unanswered") and row.get("outcome") is None else {}))
+
+
+def sweep_candidates(problems):
+    """The searches the project's setting turned off, one for each of `problems`, as the record keeps them."""
+    return [dict({k: p.get(k) for k in ("id", "severity", "title", "file", "line")}, searchDescription=p["search"],
+                 findingKey=rr._key(_identity(p)), round=1, sweepId=f"search-{n}") for n, p in enumerate(problems, 1)]
 
 
 def _outside(outside):
@@ -163,6 +172,9 @@ def account(data):
         "outsideThisPR": _outside(data.get("outside") or []),
         "ending": dict(data["ending"], open=opened, held=held, dropped=dropped, leftovers=leftovers),
         **({"reviewSettings": settings} if settings else {}),
+        **({"provenCopies": data["proven"]} if data.get("proven") else {}),
+        **({"sweepCandidates": data["candidates"]} if data.get("candidates") is not None else {}),
+        **({"sessionCost": data["cost"]} if data.get("cost") else {}),
         **({"abandoned": {"reason": data["abandoned"]}} if data.get("abandoned") else {}),
     }
 
@@ -241,34 +253,26 @@ def verify_go_ahead(ctx, entry, residuals=None, readers=None):
         return f"the go-ahead could not be checked ({type(e).__name__})"
 
 
-def one_fix_keys(ctx, link, earlier, readers=None):
-    """(the stored keys the vet receipt at `link` orders one fix for, None), or (None, why it orders none). `earlier`
-    is what reading the pull request's latest review record returned."""
-    order = {"kind": finding_outcomes.SCOPE_RULING, "ref": {"url": link, "words": NARROWER_FIX}}
-    about = {"repoRoot": ctx["repoRoot"], "repo": ctx["repo"], "pr": ctx["pr"], "baseRef": ctx.get("baseRef"),
-             "rounds": {"count": 0}}
-    sources = rr.decision_source_reader(about, rr._readers(readers), lambda: [{"decidedBy": order, "outcome": RULING}])
-    got, why = finding_outcomes._linked_comment(order["ref"], sources())
-    if got is None:
-        return None, why
-    _, _, number, body = got
-    # axis: the order is a comment on the pull request under review
-    if number != ctx["pr"]:
-        return None, "the link is not on this pull request"
-    lines = body.splitlines() if isinstance(body, str) else []
-    # axis: only a vet receipt orders a fix
-    if not lines or lines[0].rstrip() != finding_outcomes.VET_RECEIPT_MARKER:
-        return None, "the comment is no vet receipt"
-    found = [finding_outcomes.CAP_CHOICE_MARKER.fullmatch(line.strip()) for line in lines]
-    marks = [mark for mark in found if mark and mark["choice"] == NARROWER_FIX]
-    if not marks:
-        return None, "the receipt orders no narrower fix"
+def one_fix_keys(ctx, earlier, readers=None):
+    """(the stored keys the vet orders one fix for, None), or (None, why it orders none). The order is in the pull
+    request's own comments; `earlier` is what reading its latest review record returned."""
     if earlier.get("ok") is not True:
         return None, "the pull request has no review record that can be read"
-    # axis: the order names the latest review record, so it never buys a second fix after that review posts one
-    if any(mark["record"] != earlier.get("url") for mark in marks):
-        return None, "the order names another review record than the latest"
-    keys = [mark["key"] for mark in marks]
+    last = {}
+    for comment in rr._readers(readers)["list_comments"](ctx["pr"], ctx["repo"]) or []:
+        lines = comment["body"].splitlines()
+        # axis: only a vet receipt orders a fix, and only from someone who works on the project
+        if (not lines or lines[0].rstrip() != finding_outcomes.VET_RECEIPT_MARKER
+                or comment.get("association") not in ("OWNER", "MEMBER", "COLLABORATOR")):
+            continue
+        for mark in (finding_outcomes.CAP_CHOICE_MARKER.fullmatch(line.strip()) for line in lines):
+            # axis: an order names the latest review record, so it never buys a second fix after that review posts one
+            if mark and mark["record"] == earlier.get("url"):
+                last[mark["key"]] = mark["choice"]
+    # axis: the last choice for a finding is the one that counts
+    keys = [key for key, choice in last.items() if choice == NARROWER_FIX]
+    if not keys:
+        return None, "no vet receipt that can be read orders one against the latest review record"
     # axis: each key names a finding that record leaves open or held
     if not set(keys) <= {row["key"] for row in from_record(earlier)["open"]}:
         return None, "the order names a finding the latest record does not leave open or held"

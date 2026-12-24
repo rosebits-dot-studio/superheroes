@@ -12,6 +12,7 @@ import json
 import math
 import os
 import pathlib
+import shutil
 import sys
 import time
 
@@ -39,7 +40,8 @@ def _parser():
     start.add_argument("--proof")
     start.add_argument("--lane")
     start.add_argument("--result-file")
-    start.add_argument("--one-fix")
+    start.add_argument("--one-fix", action="store_true")
+    start.add_argument("--rulings")
     sub.choices["abandon"].add_argument("--why", required=True)
     return parser
 
@@ -83,6 +85,12 @@ def _open(args, session):
         "repoRoot": os.path.abspath(args.repo_root), "maker": args.maker, "pr": args.pr, "replay": args.replay,
         "focus": args.focus, "noSweep": args.no_sweep, "proof": args.proof and os.path.abspath(args.proof),
         "lane": args.lane, "resultFile": result, "oneFix": args.one_fix})
+    if args.rulings:
+        # axis: a caller hands rulings in by name, so one left in a folder is never taken for this review's
+        try:
+            shutil.copyfile(args.rulings, os.path.join(session, flow.RULINGS))
+        except OSError as exc:
+            return _refused("rulings-unreadable", "The rulings cannot be read: %s" % exc), {}
     # a result left by an earlier review must not read as this one's
     flow.write_result_file(result, "halt", 0, "the review has not ended")
     rls.save(session, state)
