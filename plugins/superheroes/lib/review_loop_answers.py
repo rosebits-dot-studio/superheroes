@@ -66,6 +66,8 @@ def _names(text, path, then=""):
 
 def _leaves(entry, path, lines, final):
     """Whether a `notRead` entry says the look left a changed part of `path`; `lines` are its changed lines."""
+    # axis: a second range that names the file again is one more range of it
+    entry = re.sub(r"(\d)\s*(?:,|;|,?\s+and)\s+(?:\./)?" + re.escape(path) + r"(?:\s*:\s*|\s+lines?\s+)(?=\d)", r"\1, ", entry)
     named = _names(entry, path)
     if not named:
         return False

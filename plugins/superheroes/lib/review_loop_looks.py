@@ -167,19 +167,16 @@ def coming_back(ctx, record, stored_risk, proof=None, ci_state=None):
         return _answer("full", returning_review.WHY_NOT_COVERED,
                        "no reviewer of the earlier record covers its final commit", last_reviewed=sha)
     repo_root, base, head = ctx["repoRoot"], ctx["baseRef"], ctx["head"]
-    if record.get("reviewBase"):
-        # axis: what the earlier review read is the change from its own base; another base can add to that change
-        git = returning_review.production_git(repo_root)
-        then, now = (git(["merge-base", tip, sha]) for tip in (record["reviewBase"], base))
-        if then[0] != 0 or then != now:
-            return _answer("full", "other-base", "the earlier review was read against another base", last_reviewed=sha)
+    # axis: what the earlier review read is the change from its own base; another base, or one its record does not
+    # name, can add to that change
+    git = returning_review.production_git(repo_root)
+    then, now = (git(["merge-base", tip, sha]) for tip in (record.get("reviewBase") or "", base))
+    if then[0] != 0 or then != now:
+        return _answer("full", "other-base", "the earlier review was not read against this base", last_reviewed=sha)
     entries = proof["copies"] if proof else []
     covered = head_coverage.check(repo_root, base, record, head, entries)
-    ending = record.get("ending")
-    # axis: an unchanged head never covers an old-shape record that did not finish; decide answers that one
-    finished = isinstance(ending, dict) or record.get("status") in returning_review._FINISHED_STATUSES
-    if covered["answer"] == head_coverage.PROVEN and finished:
-        if isinstance(ending, dict) and ending.get("codeRead") is not True:
+    if covered["answer"] == head_coverage.PROVEN:
+        if (record.get("ending") or {}).get("codeRead") is not True:
             return _answer("full", returning_review.WHY_INCOMPLETE,
                            "the earlier review did not read the code", last_reviewed=sha)
         # axis: an unsettled finding is checked again whichever format the earlier record has

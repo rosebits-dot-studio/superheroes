@@ -74,7 +74,7 @@ def test_state_is_saved_and_loaded_and_absent_is_none(session):
     # axis: what was saved is what loads, and no file is None rather than a damaged review
     assert rls.load(session) is None
     state = rls.new({"round": 1})
-    assert state["schema"] == "review-loop/2" and state["runs"] == {} and len(state["generation"]) == 12
+    assert state["schema"] == "review-loop/3" and state["runs"] == {} and len(state["generation"]) == 12
     rls.save(session, state)
     assert rls.load(session) == state
 

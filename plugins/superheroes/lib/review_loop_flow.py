@@ -361,14 +361,6 @@ def _leave_out(r):
         {"schema": "leave-out/1", "files": files})) if files else None
 
 
-def _earlier_ending(earlier):
-    if isinstance(earlier.get("ending"), dict):
-        return earlier["ending"]["ending"]
-    if review_record.cleared(earlier.get("status")):
-        return answers.ENDED_REVIEWED
-    return answers.WAITING if earlier.get("status") == "awaits-owner" else answers.ENDED_NOT_REVIEWED
-
-
 def _plan(r):
     """Check the review may start, and decide what is read, how often and by whom."""
     s, args = r.s, r.s["args"]
@@ -394,7 +386,7 @@ def _plan(r):
         s.update(now=changed, provenAtPlan=proven, read=read, returning=returning["open"],
                  earlier=returning["earlier"])
         if read == "none":
-            s.update(step="tests", earlierEnding=_earlier_ending(earlier), recordUrl=earlier.get("url"),
+            s.update(step="tests", earlierEnding=earlier["ending"]["ending"], recordUrl=earlier.get("url"),
                      recordStatus=earlier.get("status"))
             return None
         seats = looks.seats(ctx["repoRoot"], args["maker"], cal["models"], live=r.seam("live"))
@@ -461,11 +453,11 @@ def _check(r):
             if rest is None:
                 return {"action": "again"}
             if rest[second]["ok"]:
-                # axis: the second answer counts for what the first one left out, and changes nothing it settled
-                more = rest[second]["payload"]
+                # axis: the second answer counts for what the first one left out, and changes or repeats nothing it settled
+                more, known_at = rest[second]["payload"], {(x["file"], x["line"]) for x in raised + payload["findings"]}
                 payload = {"findings": payload["findings"] + [
-                    dict(x, **{"from": [i for i in x["from"] if i in missing]})
-                    for x in more["findings"] if not x["from"] or set(x["from"]) & set(missing)],
+                    x for x in more["findings"] if set(x["from"]) <= set(missing)
+                    and (x["from"] or (x["file"], x["line"]) not in known_at)],
                     "dropped": payload["dropped"] + [x for x in more["dropped"] if x["id"] in missing]}
             else:
                 _failed(s, second, rest[second]["why"])

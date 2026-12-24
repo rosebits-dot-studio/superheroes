@@ -124,8 +124,10 @@ def test_a_retarget_that_adds_to_a_changed_pull_request_reads_all_of_it(tmp_path
     assert world.run()["read"] == "full"
 
 
-def test_a_second_answer_never_reopens_what_the_first_one_dropped(tmp_path):
-    # axis: the retry of the findings check; a finding the first answer dropped with proof raised again by it
+@pytest.mark.parametrize("merged", [True, False])
+def test_a_second_answer_never_reopens_what_the_first_one_dropped(tmp_path, merged):
+    # axis: the retry of the findings check; a finding the first answer dropped with proof raised again by it, or an
+    # entry merged with that one taken as an answer for the other
     world = World(tmp_path)
     world.engine.answers["look-A-1"] = look(finding("first"), finding("second", severity="Minor"))
     rows = []
@@ -136,9 +138,13 @@ def test_a_second_answer_never_reopens_what_the_first_one_dropped(tmp_path):
 
     world.engine.answers["check-1"] = first
     world.engine.answers["check-1-again"] = lambda prompt: {
-        "findings": [entry(rows[1], **{"from": [row["id"] for row in rows]})], "dropped": []}
-    assert world.run()["ending"] == "reviewed"
-    assert [f["outcome"] for f in world.record()["findings"]] == ["shown-wrong", "craft"]
+        "findings": [entry(rows[1], **{"from": [row["id"] for row in rows[0 if merged else 1:]]})], "dropped": []}
+    out = world.run()
+    if merged:
+        assert [row["id"] for row in listed(out["prompt"], "The problems:\n")] == [rows[1]["id"]]
+    else:
+        assert out["ending"] == "reviewed"
+        assert [f["outcome"] for f in world.record()["findings"]] == ["shown-wrong", "craft"]
 
 
 def test_a_ruling_on_the_last_finding_with_no_commit_made_ends_the_review(tmp_path):
@@ -219,6 +225,16 @@ def test_text_that_took_the_place_of_a_binary_is_read_when_it_changes_again(tmp_
     assert (out["read"], out["ending"]) == ("changed", "not reviewed") and "unread:data.txt" in out["why"][0], out
 
 
+@pytest.mark.parametrize("entry, left", [
+    ("notes.md:10-19 and notes.md:30-39", False), ("notes.md:10-19, notes.md:30", False),
+    ("notes.md lines 10-19; notes.md lines 30-39", False), ("notes.md:10-19 and notes.md:100", True),
+    ("notes.md:100 and notes.md:10-19", True), ("notes.md:10-19 and all of notes.md", True)])
+def test_every_range_of_a_file_named_twice_counts(entry, left):
+    # axis: more than one range of one file; all of the file taken as skipped, or one range passed over
+    out = answers.unread({"notRead": [entry], "tests": None}, ["notes.md"], touched={"notes.md": [100]}, final=True)
+    assert out["files"] == (["notes.md"] if left else [])
+
+
 def undone(tmp_path, *steps):
     """A returning review whose look skipped `extra.py`, new or changed since, before a fix ran the git `steps`."""
     world = World(tmp_path, base={"extra.py": "x = 0\n"}, change={"users.py": "a = 2\n", "extra.py": "x = 1\n"})
@@ -267,3 +283,21 @@ def test_a_skipped_file_moved_back_to_its_first_name_is_unread(tmp_path):
     assert out["ending"] == "not reviewed" and "unread:moved.py" in out["why"][0], out
 
 
+@pytest.mark.parametrize("again, sent", [("settled", ["first"]), ("mixed", ["first", "second"]), ("new", ["first", "third"])])
+def test_the_second_answer_of_the_check_adds_only_what_was_asked_or_is_new(tmp_path, again, sent):
+    # axis: the retry of the findings check; an answered problem sent twice, or one problem's words under another's id
+    world = World(tmp_path)
+    world.engine.answers["look-A-1"] = look(finding("first"), finding("second", line=2))
+    rows = []
+
+    def first(prompt):
+        rows.extend(listed(prompt, "The findings:\n"))
+        return {"findings": [entry(rows[0])], "dropped": []}
+
+    drop = [{"id": "LA1-2", "why": "users.py:1 checks it", "security": "no"}]
+    said = {"settled": lambda: {"findings": [entry(rows[0], **{"from": []})], "dropped": drop},
+            "mixed": lambda: {"findings": [entry(rows[0], **{"from": [row["id"] for row in rows]})], "dropped": []},
+            "new": lambda: {"findings": [entry(dict(rows[0], title="third", line=9), **{"from": []})], "dropped": drop}}
+    world.engine.answers.update({"check-1": first, "check-1-again": lambda prompt: said[again]()})
+    out = world.run()
+    assert sorted(row["title"] for row in listed(out["prompt"], "The problems:\n")) == sent

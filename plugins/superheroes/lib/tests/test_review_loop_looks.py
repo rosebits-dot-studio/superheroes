@@ -16,7 +16,8 @@ import preflight_probe  # noqa: E402
 import returning_review as R  # noqa: E402
 import review_loop_looks as P  # noqa: E402
 from test_returning_review_c1l11 import (  # noqa: E402,F401
-    CUSTOMER_DATA, PAYMENTS, Repo, _isolated_git, earlier_record, numbered)
+    CUSTOMER_DATA, PAYMENTS, Repo, _isolated_git, numbered)
+from test_returning_review_c1l11 import earlier_record as old_record  # noqa: E402
 
 ALL_LIVE = (["claude", "codex", "cursor"], None)
 
@@ -229,6 +230,11 @@ def reviewed_repo(tmp_path):
     return repo, base, repo.commit("first leg")
 
 
+def earlier_record(reviewed, **over):
+    """What this program posted for a finished review of `reviewed` against `main`."""
+    return dict(old_record(reviewed), reviewBase="main", ending={"codeRead": True, "open": [], "held": []}, **over)
+
+
 def context(repo, base, head):
     return {"repoRoot": repo.root, "repo": "owner/name", "pr": 1, "baseRef": base, "main": base, "head": head}
 
@@ -269,26 +275,12 @@ def test_a_proven_head_whose_code_was_not_read_reads_full(tmp_path):
     assert got["why"][0].startswith(R.WHY_INCOMPLETE)
 
 
-def test_a_proven_head_with_an_unfinished_record_does_not_read_nothing(tmp_path):
-    # axis: an old-shape record that never finished is not covered by an unchanged head
+def test_a_record_that_names_no_base_of_its_own_reads_full(tmp_path):
+    # axis: a record of today's loop, which never says what it was read against; taken as covering this change
     repo, base, reviewed = reviewed_repo(tmp_path)
-    ctx = context(repo, base, reviewed)
-    unfinished = dict(earlier_record(reviewed), status="not-reviewed")
-    pending = dict(unfinished, ci={"state": "pending", "sha": reviewed},
-                   whatIsMissing=["CI is pending on %s" % reviewed[:7]])
-    for record in (unfinished, pending):
-        got = P.coming_back(ctx, record, stored(PAYMENTS))
-        assert got["read"] == "full", record
-        assert got["why"][0].startswith(R.WHY_INCOMPLETE)
-    # axis: an old-shape record with a finding left for the owner; the unchanged head read as finished
-    waiting = dict(earlier_record(reviewed), status="awaits-owner", findings=[
-        {"id": "f1", "title": "a choice", "severity": "Important", "file": "src/app.py", "line": 1,
-         "outcome": "left-for-owner"}])
-    assert P.coming_back(ctx, waiting, stored(PAYMENTS))["read"] == "changed"
-    settled = P.coming_back(ctx, pending, stored(PAYMENTS), ci_state=lambda sha: "green")
-    assert (settled["read"], settled["files"], settled["delta"]) == ("changed", [], "")
-    for status in ("reviewed", "awaits-owner"):
-        assert P.coming_back(ctx, dict(earlier_record(reviewed), status=status), stored(PAYMENTS))["read"] == "none"
+    for status in ("reviewed", "awaits-owner", "not-reviewed"):
+        got = P.coming_back(context(repo, base, reviewed), dict(old_record(reviewed), status=status), stored(PAYMENTS))
+        assert (got["read"], got["why"][0].split(":")[0]) == ("full", "other-base"), got
 
 
 def _over_bar(repo, record):
@@ -331,7 +323,7 @@ def _gone(repo, record):
     (_unusable, stored(PAYMENTS), R.WHY_EARLIER_UNUSABLE),
     (_abandoned, stored(PAYMENTS), R.WHY_EARLIER_UNUSABLE),
     (_no_reviewer, stored(PAYMENTS), R.WHY_NOT_COVERED),
-    (_gone, stored(PAYMENTS), R.WHY_NOT_ANCESTOR),
+    (_gone, stored(PAYMENTS), "other-base"),
 ], ids=["over-bar", "new-area", "unclear-risk", "binary", "no-usable-record", "abandoned",
         "no-covering-reviewer", "commit-gone"])
 def test_each_full_read_trigger_reads_full(tmp_path, trigger, risk, token):
@@ -371,7 +363,7 @@ def test_an_ending_block_decides_whether_the_earlier_session_finished(tmp_path):
     repo, base, reviewed = reviewed_repo(tmp_path)
     _small(repo, {})
     head = repo.commit("fix")
-    unfinished = dict(earlier_record(reviewed), status="not-reviewed")
+    unfinished = dict(old_record(reviewed), status="not-reviewed")
     read = R.decide(repo.root, base, head, dict(unfinished, ending={"codeRead": True}), stored_risk=stored(PAYMENTS))
     assert read["read"] == "changed", read["why"]
     for record in (dict(unfinished, ending={"codeRead": False}),
