@@ -13,7 +13,9 @@ import seat_map
 
 _CORE_MD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_md.py")
 LIGHT_LANE_SEATS = ("code-reviewer", seat_map.LIGHT_LANE_TEST_SEAT)
-LIGHT_LANE_NOTE = "This pin still chooses a light lane reviewer; keep it if the project uses the light lane."
+LIGHT_LANE_NOTE = ("A light lane build that picks its reviewers with seat_map.py compose still gets this pin; keep it "
+                   "if the project uses the light lane.")
+INTERPRETER_NOTE = "The cloud setup text also runs it to fill dependencies; keep it if the project has cloud builds."
 
 
 def _remove(verb, root, tail):
@@ -32,14 +34,14 @@ def found(cwd, path=None):
         out = []
         # axis: every seat under `seatPins` is named, whatever its pin holds
         for seat in sorted(pins) if isinstance(pins, dict) else ():
-            # axis: a pin that still chooses a light lane reviewer says so
+            # axis: a pin on a light lane seat says when to keep it
             light = seat_map.LEGACY_SEAT_ALIASES.get(seat, seat) in LIGHT_LANE_SEATS
             out.append({"setting": "seatPins", "seat": seat, "note": LIGHT_LANE_NOTE if light else None,
                         "remove": _remove("write-engine-pins", root, "--key seatPins with %s on standard input"
                                           % json.dumps({seat: None}))})
-        # axis: a stored `breakItInterpreter` is named
+        # axis: a stored `breakItInterpreter` is named, and says when to keep it
         if facts.get(core_md.BREAK_IT_INTERPRETER_KEY) is not None:
-            out.append({"setting": core_md.BREAK_IT_INTERPRETER_KEY, "seat": None, "note": None,
+            out.append({"setting": core_md.BREAK_IT_INTERPRETER_KEY, "seat": None, "note": INTERPRETER_NOTE,
                         "remove": _remove("write-break-it-interpreter", root, "--clear")})
         return out
     except Exception:  # noqa: BLE001 - naming a leftover never stops a review or a view

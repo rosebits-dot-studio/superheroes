@@ -54,9 +54,20 @@ def test_each_seat_pin_and_the_interpreter_are_named(tmp_path):
 def test_the_light_lanes_pins_carry_a_note(tmp_path):
     # axis: the pins that still choose light lane reviewers say so, and no other does
     found = leftover.found(repo(tmp_path, with_settings(core(), pins=dict(PINS, **{"test-reviewer": {}}))))
-    noted = [item["seat"] for item in found if item["note"]]
+    noted = [item["seat"] for item in found if item["setting"] == "seatPins" and item["note"]]
     assert noted == ["code-reviewer", "test-reviewer", "test-role"]
     assert "light lane" in found[0]["note"]
+
+
+def test_the_interpreter_carries_a_note(tmp_path):
+    # axis: the interpreter's entry, and no other, says when to keep it, and its line in the view ends with that
+    root = repo(tmp_path, with_settings(core()))
+    found = leftover.found(root)
+    [item] = [item for item in found if item["setting"] == "breakItInterpreter"]
+    assert item["note"] and "cloud" in item["note"]
+    assert [other["setting"] for other in found if other["note"] == item["note"]] == ["breakItInterpreter"]
+    [line] = [line for line in configure_view.render(root).splitlines() if item["remove"] in line]
+    assert line.endswith(item["note"])
 
 
 def test_nothing_left_over_or_nothing_readable_is_an_empty_list(tmp_path):

@@ -749,7 +749,9 @@ action that owns it, leaving the rest of the calibration untouched:
 
 - **Pin a light-lane reviewer to a vendor/model** → write the pin under `core.md`'s
   `enginePreferences.seatPins`, for the light lane's two seats only: `code-reviewer` and
-  `test-role` (a pin written under the old `test-reviewer` key is read as the test role's pin). A
+  `test-role` (a pin written under the old `test-reviewer` key is read as the test role's pin). The
+  pin takes effect where a light lane build picks its reviewers with `seat_map.py compose`;
+  `seat_map.py light-seats`, which names the seats, reads no pin. A
   full-lane review reads no pin; its models are items 24 and 25. Each pin is
   `{vendor, model?, effort?}` — a present `model` or `effort` must be a non-empty string or the whole
   pin is rejected into `invalidSeatPins` (an absent optional field is fine; a vendor-only pin uses the
