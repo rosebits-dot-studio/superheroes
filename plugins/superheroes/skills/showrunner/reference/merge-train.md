@@ -371,8 +371,9 @@ against a stack **number** can act on a pull request the owner never saw. Nothin
 6. **A stack is brought current by merge, bottom-up** — merge the layer below into each affected
    layer locally with `--no-ff` and push that merge plainly, starting just above the change, which
    keeps every layer's own commits (`rubric/native-stacks.md` § *How a stack stays current*, the home
-   of the mechanism). Never bring current a layer whose review loop is still open: the merge breaks
-   that review session with `view-head-anchor-mismatch`, so wait for the loop to end. Do not use `gh pr update-branch`. The REST endpoint behind it was **observed**
+   of the mechanism). Never bring current a layer whose review is still open: the merge moves the
+   commit under review, and outside the builder's fix turn the review program answers `moved`
+   (`skills/review-code/SKILL.md` § The loop), so wait for the review to end. Do not use `gh pr update-branch`. The REST endpoint behind it was **observed**
    to refuse a stacked pull request with a **403**, which is a field observation on a public-preview
    feature rather than a documented GitHub rule. The merge commits this leaves are removed once, at
    merge time, by item 4's straightening when the base has a merge queue.
@@ -410,7 +411,7 @@ against a stack **number** can act on a pull request the owner never saw. Nothin
      for a carry cleared as a judged code-conflict fix, and the stack's word stands.
    - `take-down`: take the sheet down with `lib/pr_sheet.py hold --sheet <published sheet.json> --out
      <file>` and publish that file. The word covers nothing while the sheet is held, and the PR goes
-     back for a returning-round review of the files the check lists.
+     back for a returning review of the files the check lists.
    - `republish-unsigned`: the sheet is held and the outcome is `READY` again, or the sheet is live and
      the outcome is `READY` but the `--carry-answer` does not cover the head from the sheet's commit.
      Republish an ordinary sheet with `previousCommit` (the earlier sheet's commit): it shows "This PR

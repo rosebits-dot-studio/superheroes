@@ -1,11 +1,11 @@
 <!-- review-loop-version: 3 -->
 ## Learning Loop & Staleness Nudge
 
-These four behaviors are **non-blocking**, run **at end of run** (after the terminal summary), in `review-code`. Nothing here ever auto-applies a profile or `CLAUDE.md` edit — every change is user-gated.
+These four behaviors serve a review started on the old loop (`skills/review-code/reference/old-loop.md`). They are **non-blocking** and run **at end of run** (after the terminal summary). Nothing here ever auto-applies a profile or `CLAUDE.md` edit — every change is user-gated. For a full-lane review, what a project's reviews teach is counted and applied by the advisor (`skills/showrunner/reference/owner-decisions.md`, the part on `lib/review_learning.py`).
 
 ### Recording decisions (at resolution time)
 
-Wherever the user resolves a finding (this skill: the §5 step 7 interventions, plus the auto-revised findings in step 6), append ONE record per decision to the **project-level** learning-loop store at the resolved `$DECISIONS` path (NOT the temp `$SESSION_DIR`). Use the bundled helper:
+Wherever the user resolves a finding (in `review-code`: the user's interventions, plus the auto-revised findings), append ONE record per decision to the **project-level** learning-loop store at the resolved `$DECISIONS` path (NOT the temp `$SESSION_DIR`). Use the bundled helper:
 
 ```bash
 ROOT_DIR="${CLAUDE_PLUGIN_ROOT}"
@@ -14,7 +14,7 @@ python3 -B "$ROOT_DIR/lib/decisions.py" \
 ```
 
 `<record-json>` is `{"dimension": "<finding dimension>", "category": "<finding taxonomy/topic>", "action": "skip"|"guidance"|"fix"}`:
-- `action` maps from the user's choice: **Skip** → `skip`; **Apply with my guidance** → `guidance`; **Apply as suggested** (and step-6 auto-revises) → `fix`.
+- `action` maps from the user's choice: **Skip** → `skip`; **Apply with my guidance** → `guidance`; **Apply as suggested** (and auto-revises) → `fix`.
 - `dimension` is the finding's `dimension`; `category` is the finding's taxonomy/topic (its normalized title or topic tag). The store is append-only and atomic; it soft-fails on a bad/missing store, so this never blocks.
 
 ### Staleness nudge (end of run)
