@@ -336,8 +336,8 @@ vet's to follow.
 **`status` is not the test.** A full-lane record also carries an `ending` block, whose word is one of
 four. `reviewed`: nothing that must be fixed is left. `reviewed, with these open problems`: settle
 each one ([A handback with open findings](#a-handback-with-open-findings)). `waiting for the owner`:
-findings wait on the owner's choice; with no Critical among them they reach the owner as cards and
-the PR can be returned, and a Critical holds it. `not reviewed`: something did not run, a file went
+findings wait on the owner's choice; with no Critical among them, and none in `open` that must be
+fixed, they reach the owner as cards and the PR can be returned. Either one holds it. `not reviewed`: something did not run, a file went
 unread, or the review was abandoned, so the PR is held until it runs or the owner lets the review go
 on. The block's `tests` line says how the tests came out; the ending word does not. A record without
 the block is read by `status` and the rows alone.

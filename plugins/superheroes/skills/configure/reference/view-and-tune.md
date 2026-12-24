@@ -689,9 +689,9 @@ action that owns it, leaving the rest of the calibration untouched:
   A Codex pin applies only while that role's engine is `codex`; switching the role to Claude or
   Cursor ignores it. For `reviewer` and `reviewer-deep`, the pin also reaches a code review's
   codex reviewers; when the pinned cell is not live
-  the seat falls back to the default cell with a `role-pin-not-live` degradation, and a pin the
-  tier's allowlist does not admit falls back with `role-pin-not-honorable` carrying the refusal's
-  reason. Per-run preflight model
+  the seat falls back to the default cell, and so does a pin the tier's allowlist does not admit. A
+  caller that publishes its seat map names it, `role-pin-not-live` or `role-pin-not-honorable` with the
+  refusal's reason; a full-lane review shows only the model that ran, in the record's reviewer rows. Per-run preflight model
   overrides have highest precedence, followed by this persistent pin, then the shared-tier codex
   mapping.
 
