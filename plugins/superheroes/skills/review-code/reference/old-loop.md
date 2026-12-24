@@ -8,7 +8,7 @@ Look in the session folder.
 
 - It holds `loop-state.json`: the review was started on the old loop. Follow this page.
 - It holds `review-loop.json`: the review belongs to the new program (`lib/review_loop.py`). This page does not apply.
-- It holds neither, but has a `loop-state.mirror.json`: the state file was lost. Go on with it as below, with no diff named: `next` puts that copy in its place when the copy is whole. If it refuses `new-review-on-old-loop`, the copy cannot be used (§ A folder with no saved state).
+- It holds neither, but has a `loop-state.mirror.json`: the state file was lost. Go on with it as below, with no diff named: `next` puts that copy in its place when it can use it (the copy is whole and belongs to this session). If it refuses `new-review-on-old-loop`, the copy cannot be used (§ A folder with no saved state).
 - It holds none of these, but has a `round-1` folder: the old loop may have been stopped while it saved its first state. Give `next` the checkout and the first diff as well, and it recovers what it had saved. If it refuses `new-review-on-old-loop`, nothing was saved (§ A folder with no saved state).
 
   ```bash

@@ -86,7 +86,7 @@ A ruling is a decision made on the record; you record it and make none yourself.
 | `ending` | What you do |
 | --- | --- |
 | `reviewed` | With `testsPassed`, go to handback. |
-| `reviewed, with these open problems` | A finding that must be fixed (Critical, Important, or security) is open: the pull request stays a draft. Tell the advisor in a comment on the PR that names the record's link and the findings' keys (each `findingKey` in the record), and in a message (in the cloud, a builder note: `${CLAUDE_PLUGIN_ROOT}/skills/workhorse/reference/cloud.md`). Then § Settling an open problem. A smaller open finding holds nothing back. |
+| `reviewed, with these open problems` | A finding that must be fixed (Critical, Important, security, or one no check answered) is open: the pull request stays a draft. Tell the advisor in a comment on the PR that names the record's link and the findings' keys (each `findingKey` in the record), and in a message (in the cloud, a builder note: `${CLAUDE_PLUGIN_ROOT}/skills/workhorse/reference/cloud.md`). Then § Settling an open problem. A smaller open finding holds nothing back. |
 | `waiting for the owner` | Read the record's `ending.open` first. A finding there that must be fixed, or a held Critical, holds the pull request back: handle it as an open problem. With neither, go to handback and the owner's sheet. |
 | `not reviewed` | `why` says what did not run. Fix that and `start` again in a new folder, or report it. The owner may let it go on (§ Rulings). |
 
@@ -94,7 +94,7 @@ Failed tests are fixed before handback: the program has already run them again, 
 
 ## Settling an open problem
 
-You never settle one alone, and never start another review just to get more turns. Finish or abandon a review folder before you start another for the same order, and abandon it when the advisor takes the order back. The advisor chooses, and the result reaches the record through a returning review:
+You never settle one alone, and never start another review just to get more turns. Finish or abandon a review folder before you start another, and abandon it when the advisor takes the order back. When abandoning posts a record, a new narrower fix needs a new order that names that record. The advisor chooses, and the result reaches the record through a returning review:
 
 - **One narrower fix.** The advisor's vet receipt carries one line per finding: `<!-- superheroes:cap-choice choice=narrower-fix vet=ORDINAL record=LINK key=KEY -->`, with the latest record's link and the finding's key. `start` in a new folder with `--one-fix`: the program finds the order in the pull request's comments. Only the named findings get one turn, one held for the owner included, then a fix check. The same order never buys a second fix.
 - **A rethink:** the change is made another way and gets a new review.

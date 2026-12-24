@@ -285,7 +285,7 @@ The **full lane's** review is the review program (`lib/review_loop.py`, run as
 `skills/review-code/SKILL.md` says). Here the driver is that program. It records which reviewers
 ran, what they found and what became of it, and it **writes the review record itself** and posts it
 on the PR (`skills/review-code/reference/review-record.md`), or gives the link of the latest one when
-that already covers the change. What "reviewed" rests on is that
+nothing is left to read or to check again. What "reviewed" rests on is that
 record. A hand-driven review can read identically in a PR body and carry none of it.
 
 **A full-lane PR handed back without a review record is parked.** The builder parks instead of

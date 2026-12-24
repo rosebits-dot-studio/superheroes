@@ -218,7 +218,7 @@ are never holding the inventory in working memory.
 | the review record shows a finding still **open at handback** (its `ending` block lists it, or a review without that block stopped at its round cap) | the **handback with open findings** — the craft list and the cap choices, as [A handback with open findings](#a-handback-with-open-findings) says |
 | you wrote PR-body lines recording an owner acceptance, or applied a builder's posted body correction | the **advisor-applied body lines** field, as [Recording an owner acceptance — the advisor writes it](#recording-an-owner-acceptance--the-advisor-writes-it) says |
 | the review record carries `outsideThisPR` | the **outside-list row** — every hit sorted into a proposed follow-up filing or a dismissal with its reason, as [The outside list](#the-outside-list) says |
-| the PR body claims tests ran or passed, carries a definition-of-done table, or claims the verify command passed | the **claims check** — each such claim listed with holds or does not hold and its evidence, as [The claims check](#the-claims-check) says |
+| the PR body claims tests ran or passed, carries a definition-of-done table, or claims the verify command passed, or the issue or spec has a Definition of Done bullet with no row | the **claims check** — each such claim listed with holds or does not hold and its evidence, as [The claims check](#the-claims-check) says |
 
 Where the last open child closes without a PR there is no vet receipt to ride; the receipt
 reaches the owner by the no-PR presentation rule in `skills/showrunner/reference/closure.md`.
@@ -293,11 +293,12 @@ A record with no "listed for the vet" reason and an empty or absent `unasked` li
 it: the vet writes no field.
 
 **The plan's replay answer is compared with the looks.** This is for a record whose lane is `full` and
-that has an `ending` block, on a review that read the whole change; no other record owes it. The builder's plan says whether the change
+that has an `ending` block; no other record owes it. The builder's plan says whether the change
 keeps, shows or replays something after the session, account or connection may have changed; no
 answer counts as yes. The record's reviewer rows name the looks (`look-A-…`, and `look-B-…` for a
 second). A `yes` owes two looks, and so does a missing
-answer. Judge from the change whether a `no` was right. A missing second look or a wrong `no` is a vet finding, and the
+answer. A returning review is judged on what its looks read, and one whose record names no look owes nothing.
+Judge from what they read whether a `no` was right. A missing second look or a wrong `no` is a vet finding, and the
 receipt states the answer, the looks and your call.
 
 **Whether a seat read its calibration is read from the record's own fields.** Read it from that reviewer row's `calibrationRead`, and, for the test lens, from the record's `testLens`. Never read it from the seat's `investigated` array: the sanitized view tells every seat never to list those absolute paths there, so "no calibration file in `investigated`" holds of every seat, calibrated or not, and is not evidence of anything. A `calibrationRead` entry of `unknown`, and a row or record that reads unmeasured, are not "did not read". The review record checks have no row for the calibration read, and this paragraph holds no PR on its own.

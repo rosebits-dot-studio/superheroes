@@ -422,7 +422,7 @@ The owner's word that the spec may go to the advisor's vet. It is not approval, 
 
 ### Review record
 
-The plain account of one PR's review, written when the review ends on any lane. It holds what was checked, which reviewers ran, every finding and what happened to it, CI or the test run on the final commit, and what is left. Each review session adds its own record comment to the PR and never edits an earlier one, except that a full-lane review of a change the latest record already covers posts none: that record stands, and the new test result is in the review's own answer; each reviewer's raw output is kept in its own comment that the record links. The rule for writing it is in [the review record reference](../skills/review-code/reference/review-record.md).
+The plain account of one PR's review, written when the review ends on any lane. It holds what was checked, which reviewers ran, every finding and what happened to it, CI or the test run on the final commit, and what is left. Each review session adds its own record comment to the PR and never edits an earlier one, except that a full-lane review with nothing left to read or to check again posts none: the latest record stands, and the new test result is in the review's own answer; each reviewer's raw output is kept in its own comment that the record links. The rule for writing it is in [the review record reference](../skills/review-code/reference/review-record.md).
 
 ### Look
 

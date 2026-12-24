@@ -750,11 +750,12 @@ action that owns it, leaving the rest of the calibration untouched:
   model strings warn but do not fail, so newly available model names can be deliberately configured
   before the plugin ships a new allowlist.
 
-- **Pin a light-lane reviewer to a vendor/model** → write the pin under `core.md`'s
-  `enginePreferences.seatPins`, for the light lane's two seats only: `code-reviewer` and
-  `test-role` (a pin written under the old `test-reviewer` key is read as the test role's pin). The
-  pin takes effect only where a light lane build picks its reviewers with `seat_map.py compose`; the
-  lane's usual step, `seat_map.py light-seats`, names the seats and reads no pin. A
+- **Pin a composed panel's reviewer to a vendor/model** → write the pin under `core.md`'s
+  `enginePreferences.seatPins`, for a seat such a panel can hold: `code-reviewer`, `test-role`,
+  `security-reviewer` or `premortem-reviewer` (a pin written under the old `test-reviewer` key is
+  read as the test role's pin). The pin takes effect only where a reviewer panel that holds the seat
+  is picked with `seat_map.py compose`; the light lane's usual step, `seat_map.py light-seats`,
+  names its seats and reads no pin. A
   full-lane review reads no pin; its models are items 24 and 25. Each pin is
   `{vendor, model?, effort?}` — a present `model` or `effort` must be a non-empty string or the whole
   pin is rejected into `invalidSeatPins` (an absent optional field is fine; a vendor-only pin uses the
@@ -773,10 +774,9 @@ action that owns it, leaving the rest of the calibration untouched:
     python3 -B "$ROOT_DIR/lib/core_md.py" write-engine-pins --key seatPins --cwd .
   ```
 
-  **A leftover pin.** A pin on any other seat (`architecture-reviewer`, `security-reviewer`,
-  `premortem-reviewer`) is read only by a review on the old loop; don't set one. The view names each
-  stored pin as a `⚠ leftover review setting` with the command that removes it, and says to keep a
-  light-lane seat's pin if the project uses the light lane. A saved pin under a seat key no roster
+  **A leftover pin.** A pin on `architecture-reviewer` is read only by a review on the old loop;
+  don't set one. The view names each stored pin as a `⚠ leftover review setting` with the command
+  that removes it, and says to keep any other seat's pin if the project composes a panel. A saved pin under a seat key no roster
   has (such as `grounding-seat`) is named under *Seat pins for seats no roster has*, in the
   review-crew doctor's note, and as a `pin for unknown seat` degradation on the seat map; nothing
   removes it for you, so remove it.
