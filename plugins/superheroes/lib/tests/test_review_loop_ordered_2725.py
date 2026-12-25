@@ -340,25 +340,47 @@ def test_what_the_findings_check_corrected_in_a_repeat_reaches_the_builder_and_t
     world.fix(out)
     judged = listed(world.engine.call("fixes-1")["prompt"], "`git diff refs/heads/before HEAD`.\n\n")[0]["problem"]
     for one in (told, judged):
-        assert one["situation"] == "a blank name\nRaised again at users.py:7: a name of spaces", one
+        assert one["situation"] == ("a blank name\nRaised again at users.py:1: a blank name\n"
+                                    "Raised again at users.py:7: a name of spaces"), one
         assert one["proof"].endswith("Raised again at users.py:7: users.py:7 strips nothing"), one
 
 
-@pytest.mark.parametrize("title", ["the unchecked name again", "name unchecked"], ids=["other-name", "same-name"])
-def test_a_joined_report_whose_fix_failed_is_read_again_by_the_next_review(tmp_path, title):
+@pytest.mark.parametrize("title, line, reader", [("the unchecked name again", 5, says_again), ("name unchecked", 1, drops)],
+                         ids=["reader-says-repeat", "same-name-and-place"])
+def test_a_joined_report_whose_fix_failed_is_read_again_by_the_next_review(tmp_path, title, line, reader):
     # axis: the record between two reviews; the first place seen fixed and the finding cleared with the second one broken
     world = ordered(tmp_path, "open", "changed")
     world.engine.answers.update({
-        "look-A-1": look(finding(title, line=5, situation="a name of spaces", proof="users.py:5 strips nothing")),
-        "check-1": says_again,
+        "look-A-1": look(finding(title, line=line, situation="a name of spaces", proof="it strips nothing")),
+        "check-1": reader,
         "fixes-1": lambda prompt: dict(settled()(prompt), settled=[
             dict(row, settled=row["id"] == "E-LA1-1", tried="a guard") for row in settled()(prompt)["settled"]])})
     assert world.fix(world.run("--one-fix"))["ending"] == "reviewed, with these open problems"
     next_session(world, "session3")
     world.run()
     asked = listed(world.engine.call("check-1")["prompt"], "The findings:\n")
-    assert len(asked) == 1 and "users.py:5: a name of spaces" in asked[0]["situation"], asked
-    assert "users.py:5 strips nothing" in asked[0]["proof"]
+    assert len(asked) == 1 and "users.py:%d: a name of spaces" % line in asked[0]["situation"], asked
+    assert "it strips nothing" in asked[0]["proof"]
+
+
+def test_every_place_of_one_entry_that_joined_is_read_again_by_the_next_review(tmp_path):
+    # axis: two reports in one entry; the second place, whose fix nobody judged, missing from the next review
+    world = ordered(tmp_path, "open", "changed")
+    world.engine.answers["look-A-1"] = look(finding("first wording", line=5), finding("second wording", line=8, proof="users.py:8 fails"))
+
+    def both(prompt):
+        found = listed(prompt, "The findings:\n")
+        return {"findings": [entry(found[0], repeats="E-LA1-1", places=["pay.py:3"], **{"from": [x["id"] for x in found]})],
+                "dropped": []}
+
+    world.engine.answers.update({"check-1": both, "fixes-1": lambda prompt: dict(settled()(prompt), settled=[
+        row for row in settled()(prompt)["settled"] if row["id"] != "LA1-2"])})
+    assert world.fix(world.run("--one-fix"))["ending"] == "reviewed, with these open problems"
+    next_session(world, "session3")
+    world.run()
+    asked = listed(world.engine.call("check-1")["prompt"], "The findings:\n")
+    assert len(asked) == 1, asked
+    assert all(place in asked[0]["proof"] for place in ("users.py:5", "users.py:8: users.py:8 fails", "pay.py:3")), asked
 
 
 @pytest.mark.parametrize("title, check", [("the unchecked name again", "says"), ("name unchecked", "keeps")])

@@ -177,9 +177,10 @@ def _join(s, ordered, again, reports):
     """Put `again`, the ordered finding raised once more, under it, with the `reports` it was raised by."""
     # axis: the worse severity and a security mark win, so nothing worse hides under an ordered finding
     names = dict.fromkeys(name for f in (ordered, *reports) if f.get("raisedBy") for name in f["raisedBy"].split(" + "))
-    # axis: what it says is kept in the ordered finding's own texts, which the builder, the checks and the record all read
-    said = {name: "%s\nRaised again at %s:%s: %s" % (ordered.get(name) or "", again["file"], again["line"], again[name])
-            for name in record._ITEM_TEXTS if again.get(name)}
+    # axis: what each says, and where, is kept in the ordered finding's texts, which the builder, the checks and the record read
+    said = {name: "\n".join(dict.fromkeys([ordered.get(name) or "", *(
+        "Raised again at %s: %s" % (", ".join(["%s:%s" % (x["file"], x["line"]), *x.get("places", ())]), x[name])
+        for x in (*reports, again) if x.get(name))])) for name in record._ITEM_TEXTS}
     _keep(s, dict(ordered, **said), severity=answers._worst([ordered, again])["severity"], raisedBy=" + ".join(names),
           security="yes" if "yes" in (ordered["security"], again.get("security")) else ordered["security"],
           places=list(dict.fromkeys([*ordered.get("places", ()), *again.get("places", ())])))
