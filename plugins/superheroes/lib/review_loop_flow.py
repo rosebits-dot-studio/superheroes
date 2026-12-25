@@ -177,16 +177,13 @@ def _join(s, ordered, again, reports):
     """Put `again`, the ordered finding raised once more, under it, with the `reports` it was raised by."""
     # axis: the worse severity and a security mark win, so nothing worse hides under an ordered finding
     names = dict.fromkeys(name for f in (ordered, *reports) if f.get("raisedBy") for name in f["raisedBy"].split(" + "))
-    # axis: what each says, and where, is kept in the ordered finding's texts, which the builder, the checks and the record read
-    said = {name: "\n".join(dict.fromkeys([ordered.get(name) or "", *(
-        "Raised again at %s: %s" % (", ".join(["%s:%s" % (x["file"], x["line"]), *x.get("places", ())]), x[name])
-        for x in (*reports, again) if x.get(name))])) for name in record._ITEM_TEXTS}
-    _keep(s, dict(ordered, **said), severity=answers._worst([ordered, again])["severity"], raisedBy=" + ".join(names),
+    _keep(s, ordered, severity=answers._worst([ordered, again])["severity"], raisedBy=" + ".join(names),
           security="yes" if "yes" in (ordered["security"], again.get("security")) else ordered["security"],
           places=list(dict.fromkeys([*ordered.get("places", ()), *again.get("places", ())])))
-    for report in reports:
+    # axis: `again` stands as the findings check corrected it, over the first report it was raised by
+    for report in [again, *(x for x in reports if x["id"] != again["id"])]:
         # axis: each report is under the ordered finding itself, so the check of the fix answers for every one
-        _keep(s, {"id": report["id"]}, became="merged", into=ordered["id"])
+        _keep(s, report, became="merged", into=ordered["id"])
 
 
 def _asked(s):
@@ -938,9 +935,9 @@ def _ending(s):
 def _account_rows(s):
     """The findings as the record takes them: everything unsettled is open and says why."""
     rows, earlier = [], {f["id"] for f in s["returning"]}
-    ordered = {f["id"] for f in s["findings"] if f.get("key") in (s.get("oneFixKeys") or ())}
+    ordered = {f["id"] for f in s["findings"] if f.get("key") in (s.get("oneFixKeys") or ()) and f["became"] in _SETTLED}
     for finding in s["findings"]:
-        # axis: an ordered finding raised again is in the record once, unless the earlier record lists the other one too
+        # axis: a settled ordered finding raised again is in the record once, unless the earlier record lists the other one too
         if finding["became"] == "merged" and finding["into"] in ordered and finding["id"] not in earlier:
             continue
         row = dict(finding)

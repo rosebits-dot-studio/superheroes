@@ -166,8 +166,8 @@ def merges_it_in(prompt):
     ("the unchecked name again", says_again), ("the unchecked name again", merges_it_in),
     ("name unchecked", kept()), ("name unchecked", drops)],
     ids=["reader-says-repeat", "reader-merges", "same-name-kept", "same-name-dropped"])
-def test_an_ordered_finding_raised_again_is_in_the_record_once(tmp_path, title, reader, ok):
-    # axis: the join; the same problem listed twice, or a second time as wrong or still open
+def test_an_ordered_finding_raised_again_is_in_the_record_once_when_it_is_settled(tmp_path, title, reader, ok):
+    # axis: the join; a settled problem listed twice, or one still open whose second report the record does not hold
     world = ordered(tmp_path, "open", "changed")
     world.engine.answers.update({"look-A-1": look(finding(title, proof="users.py:1 again")), "check-1": reader,
                                  "fixes-1": settled(ok=ok)})
@@ -178,9 +178,13 @@ def test_an_ordered_finding_raised_again_is_in_the_record_once(tmp_path, title, 
     out = world.fix(out)
     assert out["ending"] == ("reviewed" if ok else "reviewed, with these open problems"), out
     record = world.record()
-    assert [(f["id"], f["outcome"]) for f in record["findings"] if f["title"] != "a guarded one"] == [
-        ("E-LA1-1", "fixed" if ok else None)]
-    assert open_ids(record) == ([] if ok else ["E-LA1-1"])
+    listed_as = {f["id"]: (f["outcome"], f["reason"] or f["why"]) for f in record["findings"] if f["title"] != "a guarded one"}
+    if ok:
+        assert (list(listed_as), listed_as["E-LA1-1"][0], open_ids(record)) == (["E-LA1-1"], "fixed", [])
+    else:
+        # as with every merged finding still open: its own row, under the one it was merged into
+        assert sorted(listed_as) == sorted(open_ids(record)) == ["E-LA1-1", "LA1-1"]
+        assert listed_as["LA1-1"] == (None, "(merged into E-LA1-1)")
 
 
 def test_the_reader_is_shown_the_ordered_finding_to_name_as_repeated(tmp_path):
@@ -224,7 +228,7 @@ def test_every_report_that_joined_is_judged_by_the_check_of_the_fix(tmp_path):
     world.engine.answers.update({"check-1": both, "fixes-1": but_one})
     out = world.fix(world.run("--one-fix"))
     assert out["ending"] == "reviewed, with these open problems", out
-    assert open_ids(world.record()) == ["E-LA1-1"]
+    assert sorted(open_ids(world.record())) == ["E-LA1-1", "LA1-1", "LA1-2"]
 
 
 def test_a_second_entry_for_one_ordered_finding_joins_it_too(tmp_path):
@@ -336,13 +340,12 @@ def test_what_the_findings_check_corrected_in_a_repeat_reaches_the_builder_and_t
         "look-A-1": look(finding("the unchecked name again")),
         "check-1": kept(repeats="E-LA1-1", line=7, situation="a name of spaces", proof="users.py:7 strips nothing")})
     out = world.run("--one-fix")
-    told = listed(out["prompt"], "The problems:\n")[0]
+    told = listed(out["prompt"], "The problems:\n")[0]["mergedReports"]
     world.fix(out)
-    judged = listed(world.engine.call("fixes-1")["prompt"], "`git diff refs/heads/before HEAD`.\n\n")[0]["problem"]
-    for one in (told, judged):
-        assert one["situation"] == ("a blank name\nRaised again at users.py:1: a blank name\n"
-                                    "Raised again at users.py:7: a name of spaces"), one
-        assert one["proof"].endswith("Raised again at users.py:7: users.py:7 strips nothing"), one
+    judged = listed(world.engine.call("fixes-1")["prompt"], "`git diff refs/heads/before HEAD`.\n\n")[1:]
+    for one in (told, [pair["problem"] for pair in judged]):
+        assert [(x["id"], x["line"], x["situation"], x["proof"]) for x in one] == [
+            ("LA1-1", 7, "a name of spaces", "users.py:7 strips nothing")], one
 
 
 @pytest.mark.parametrize("title, line, reader", [("the unchecked name again", 5, says_again), ("name unchecked", 1, drops)],
@@ -359,18 +362,21 @@ def test_a_joined_report_whose_fix_failed_is_read_again_by_the_next_review(tmp_p
     next_session(world, "session3")
     world.run()
     asked = listed(world.engine.call("check-1")["prompt"], "The findings:\n")
-    assert len(asked) == 1 and "users.py:%d: a name of spaces" % line in asked[0]["situation"], asked
-    assert "it strips nothing" in asked[0]["proof"]
+    assert sorted((x["line"], x["situation"], x["proof"]) for x in asked) == sorted(
+        [(1, "a blank name", "users.py:1"), (line, "a name of spaces", "it strips nothing")]), asked
 
 
-def test_every_place_of_one_entry_that_joined_is_read_again_by_the_next_review(tmp_path):
-    # axis: two reports in one entry; the second place, whose fix nobody judged, missing from the next review
+def test_every_report_of_one_entry_that_joined_is_read_again_by_the_next_review(tmp_path):
+    # axis: two reports in one entry; the one whose fix nobody judged missing from the next review, or blanked with
+    # another because the record withholds a text that looks like it holds a credential
     world = ordered(tmp_path, "open", "changed")
-    world.engine.answers["look-A-1"] = look(finding("first wording", line=5), finding("second wording", line=8, proof="users.py:8 fails"))
+    world.engine.answers["look-A-1"] = look(
+        finding("first wording", line=5, proof="tokenizer" + ".py:23: it is not checked there"),
+        finding("second wording", line=8, proof="users.py:8 fails"))
 
     def both(prompt):
         found = listed(prompt, "The findings:\n")
-        return {"findings": [entry(found[0], repeats="E-LA1-1", places=["pay.py:3"], **{"from": [x["id"] for x in found]})],
+        return {"findings": [entry(found[0], repeats="E-LA1-1", **{"from": [x["id"] for x in found]})],
                 "dropped": []}
 
     world.engine.answers.update({"check-1": both, "fixes-1": lambda prompt: dict(settled()(prompt), settled=[
@@ -379,8 +385,8 @@ def test_every_place_of_one_entry_that_joined_is_read_again_by_the_next_review(t
     next_session(world, "session3")
     world.run()
     asked = listed(world.engine.call("check-1")["prompt"], "The findings:\n")
-    assert len(asked) == 1, asked
-    assert all(place in asked[0]["proof"] for place in ("users.py:5", "users.py:8: users.py:8 fails", "pay.py:3")), asked
+    assert sorted((x["line"], x["proof"]) for x in asked) == [
+        (1, "users.py:1"), (5, "[REDACTED FIELD]"), (8, "users.py:8 fails")], asked
 
 
 @pytest.mark.parametrize("title, check", [("the unchecked name again", "says"), ("name unchecked", "keeps")])
