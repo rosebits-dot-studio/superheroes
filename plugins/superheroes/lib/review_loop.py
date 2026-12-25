@@ -81,10 +81,15 @@ def _open(args, session):
         return _refused("already-started", "This folder holds a review already; go on with `next`."), state
     if not args.maker:
         return _refused("makers-unknown", "Name the model family of every maker with --maker."), {}
+    # axis: this program runs the full review alone, so a call for another lane never ends in a record of one
+    if args.lane not in (None, "full"):
+        return _refused("not-a-full-review", "--lane %s: this command runs only the full review. Run a light or a micro "
+                                             "review as skills/workhorse/SKILL.md, the section Review, says; for a full "
+                                             "one, give --lane full or leave it out." % args.lane), {}
     state = flow.new_state({
         "repoRoot": os.path.abspath(args.repo_root), "maker": args.maker, "pr": args.pr, "replay": args.replay,
         "focus": args.focus, "noSweep": args.no_sweep, "proof": args.proof and os.path.abspath(args.proof),
-        "lane": args.lane, "resultFile": result, "oneFix": args.one_fix})
+        "resultFile": result, "oneFix": args.one_fix})
     if args.rulings:
         # axis: a caller hands rulings in by name, so one left in a folder is never taken for this review's
         try:

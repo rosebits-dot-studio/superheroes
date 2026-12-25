@@ -389,8 +389,9 @@ builder never settles one alone.
 
 1. **A narrower fix** (`narrower-fix`): one fix turn on the findings you name, with its own check, at
    most once for a finding. Record it below, in a vet receipt, and tell the builder, who runs
-   `start --one-fix` (`skills/review-code/SKILL.md` § Settling an open problem); the program finds the
-   order in the pull request's comments.
+   `start --one-fix` before the fix is committed (`skills/review-code/SKILL.md` § Settling an open
+   problem); the program finds the order in the pull request's comments. A finding you name goes to
+   the builder even when a reviewer would now call it wrong; the check of the fix judges it.
 2. **A rethink** (`rethink`): the change is made another way and reviewed again.
 3. **A leftover for the owner** (`leftover`), never for a Critical. In a full-lane review, rule it
    `leave-for-owner`. The finding goes to the owner, framed in owner terms as

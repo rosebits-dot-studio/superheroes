@@ -15,7 +15,7 @@ Reviews a change and has it fixed. The review program (`lib/review_loop.py`) sea
 - `/superheroes:review-code` reviews the pull request of the checked-out branch.
 - `/superheroes:review-code pr <N>` reviews pull request `<N>`, from its branch.
 - `--focus <notes>` tells the reviewers what to look at hardest.
-- `--one-fix` runs the narrower fix the advisor ordered (§ Settling an open problem).
+- `--one-fix` runs the narrower fix the advisor ordered (§ Settling an open problem). Run it before the fix is committed.
 - `--rulings <file>` hands in rulings already made (§ Rulings).
 - `--result-file <path>`, outside the session folder, is for a program that called you. The review program writes it: `exit_clean` when the review ended `reviewed` with tests passed and record clear, `halt` in every other case and until the end. Never write or read it: act on the JSON line each command prints.
 
@@ -37,7 +37,7 @@ One plain line with every path written out (no shell variables, no continuation 
 python3 -B <plugin root>/lib/review_loop.py start --session-dir <session dir> --repo-root <the build worktree> --maker <value> --replay <value> --lane full --max-wait 540
 ```
 
-Give `--maker` once per family; no reviewer is seated from a maker's family. Add `--pr <N>` for `pr <N>`, `--focus` with the notes, `--result-file` with the path, `--one-fix` when it was asked for, `--proof` with the file when your caller gave you a copy proof, and `--rulings` with the file when a ruling is already made (§ Rulings). Every later step:
+`--lane` takes only `full`: any other value is refused (`not-a-full-review`), because a light or micro review is run as the workhorse skill's Review section says. Give `--maker` once per family; no reviewer is seated from a maker's family. Add `--pr <N>` for `pr <N>`, `--focus` with the notes, `--result-file` with the path, `--one-fix` when it was asked for, `--proof` with the file when your caller gave you a copy proof, and `--rulings` with the file when a ruling is already made (§ Rulings). Every later step:
 
 ```bash
 python3 -B <plugin root>/lib/review_loop.py next --session-dir <session dir> --max-wait 540
@@ -94,9 +94,9 @@ Failed tests are fixed before handback: the program has already run them again, 
 
 ## Settling an open problem
 
-You never settle one alone, and never start another review just to get more turns. Finish or abandon a review folder before you start another, and abandon it when the advisor takes the order back. When abandoning posts a record, a new narrower fix needs a new order that names that record. The advisor chooses, and the result reaches the record through a returning review:
+You never settle one alone, and never start another review just to get more turns. Finish or abandon a review folder before you start another. Abandon it when the advisor takes the order back; when that is by a ruling on the only ordered finding instead of a fix, give the ruling to a new ordinary review with `--rulings`. When abandoning posts a record, a new narrower fix needs a new order that names that record. The advisor chooses, and the result reaches the record through a returning review:
 
-- **One narrower fix.** The advisor's vet receipt carries one line per finding: `<!-- superheroes:cap-choice choice=narrower-fix vet=ORDINAL record=LINK key=KEY -->`, with the latest record's link and the finding's key. `start` in a new folder with `--one-fix`: the program finds the order in the pull request's comments. Only the named findings get one turn, one held for the owner included, then a fix check. The same order never buys a second fix.
+- **One narrower fix.** The advisor's vet receipt carries one line per finding: `<!-- superheroes:cap-choice choice=narrower-fix vet=ORDINAL record=LINK key=KEY -->`, with the latest record's link and the finding's key. Before the fix is committed, `start` in a new folder with `--one-fix`: the program finds the order in the pull request's comments. A named finding goes to your turn as the record left it, open or held; no reviewer checks it again first, and one who finds it again adds to it. The named findings share one turn, then a fix check judges them. The order never buys a second fix. The other open findings are checked again and get no turn.
 - **A rethink:** the change is made another way and gets a new review.
 - **Never for a Critical:** an `out-of-scope` ruling with a reason (out of scope, or a decision about code quality only), listed for the owner's veto; or `leave-for-owner`, which makes a card. A real consequence for the owner makes a card.
 

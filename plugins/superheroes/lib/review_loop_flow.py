@@ -167,6 +167,32 @@ def _turn(s, problems):
     return [p for p in problems if not named or any(f.get("key") in named for f in _merged(s, p))]
 
 
+def _ordered(s):
+    """The unsettled findings the order for one fix names: only the check of their fix settles, drops or merges one."""
+    # axis: what is found once their fix was checked stands on its own, so none is held or settled by an answer given before
+    return [f for f in _those(s, "open", "held") if f.get("key") in (s.get("oneFixKeys") or ()) and not s["turns"]]
+
+
+def _join(s, ordered, again, reports):
+    """Put `again`, the ordered finding raised once more, under it, with the `reports` it was raised by."""
+    # axis: the worse severity and a security mark win, so nothing worse hides under an ordered finding
+    names = dict.fromkeys(name for f in (ordered, *reports) if f.get("raisedBy") for name in f["raisedBy"].split(" + "))
+    _keep(s, ordered, severity=answers._worst([ordered, again])["severity"], raisedBy=" + ".join(names),
+          security="yes" if "yes" in (ordered["security"], again.get("security")) else ordered["security"],
+          places=list(dict.fromkeys([*ordered.get("places", ()), *again.get("places", ())])))
+    # axis: `again` stands as the findings check corrected it, over the first report it was raised by
+    for report in [again, *(x for x in reports if x["id"] != again["id"])]:
+        # axis: each report is under the ordered finding itself, so the check of the fix answers for every one
+        _keep(s, report, became="merged", into=ordered["id"])
+
+
+def _asked(s):
+    """The problems the builder's turn is for, as `_rule` chose them."""
+    # a review saved before this field asks about its open ones
+    ids = s["asked"] if s.get("asked") is not None else [f["id"] for f in _turn(s, _those(s, "open"))]
+    return [f for f in s["findings"] if f["id"] in ids]
+
+
 def _sorted(s):
     """Every unsettled problem in its bucket."""
     rows = _those(s, "open", "held")
@@ -462,7 +488,13 @@ def _look(r):
     if _looks(r, "AB"[:s["plan"]["looks"]], s["plan"]["groups"], s["read"] == "changed") is None:
         return {"action": "again"}
     for finding in s["returning"]:
-        _keep(s, finding, became="raised")
+        # axis: a finding the order names keeps the status its record gave it, and is not checked again before its fix
+        stands = finding["key"] in (s.get("oneFixKeys") or ())
+        held = stands and bool(finding.get("held"))
+        _keep(s, finding, became="held" if held else "open" if stands else "raised", choice=held)
+        # axis: an ordered finding whose record gives no severity must be fixed, because no check will give it one first
+        if stands and finding["severity"] not in (*answers.BLOCKING, *review_record.LISTED_SEVERITIES):
+            _keep(s, {"id": finding["id"]}, unanswered=True)
     s.update(looked=True, step="check")
     return None
 
@@ -470,7 +502,12 @@ def _look(r):
 def _check(r):
     """The check of everything raised and not yet checked; what it skips is asked once more."""
     s = r.s
-    pending = _those(s, "raised")
+    for one in _ordered(s):
+        for again in _those(s, "raised"):
+            # axis: a finding that is the ordered one by name joins it, whatever a reader would say of it
+            if review_record._key(record._identity(again)) == one["key"]:
+                _join(s, one, again, [again])
+    pending, ordered = _those(s, "raised"), {f["id"]: f for f in _ordered(s)}
     after = "search" if s["turns"] == 0 and not s["searched"] else "rule"
     if not pending:
         s["step"] = after
@@ -478,7 +515,8 @@ def _check(r):
     number = s["checks"] + 1
     raised = [_view(f, _ASKED) for f in pending]
     known = [*s["earlier"], *(_view(x, _RULED) for x in s["rulings"]),
-             *(_view(f, ("id", "title", "file", "became")) for f in _those(s, *_SETTLED))]
+             *(_view(f, ("id", "title", "file", "became")) for f in _those(s, *_SETTLED)),
+             *(_view(f, ("id", "title", "file", "line", "situation", "became")) for f in ordered.values())]
     told = [{name: value for name, value in x.items() if name != "decidedBy"} for x in known]
 
     def job(key, again=None):
@@ -511,7 +549,14 @@ def _check(r):
                 _failed(s, second, rest[second]["why"])
     else:
         _failed(s, key, got[key]["why"])
+    # axis: an entry that merges an ordered finding in repeats it too, and never takes it in
+    payload = dict(payload, findings=[dict(x, repeats=next((i for i in x["from"] if i in ordered), x["repeats"]))
+                                      for x in payload["findings"]])
     out = answers.check_findings(raised, payload, known, final=True, prefix=prefix)
+    for problem in out["problems"]:
+        if problem["repeats"] in ordered:
+            _join(s, ordered[problem["repeats"]], problem, [f for f in pending if f["id"] in problem["from"]])
+    out["problems"] = [problem for problem in out["problems"] if problem["repeats"] not in ordered]
     ids = {problem["id"] for problem in out["problems"]}
     by = {f["id"]: f.get("raisedBy") for f in pending}
     for problem in out["problems"]:
@@ -621,13 +666,15 @@ def _rule(r):
     for bucket, became in (("fix", "open"), ("held", "held"), ("leftover", "leftover"), ("ruled", "ruled"),
                            ("inherited", "inherited")):
         for problem in out[bucket]:
-            _keep(s, problem, became=became)
+            # axis: an ordered finding held for the owner is held until the check of its fix, though it has the turn
+            still = bucket == "fix" and problem["became"] == "held" and "guidance" not in problem
+            _keep(s, problem, became="held" if still else became)
     turn = _turn(s, out["fix"])
     for problem in out["fix"]:
         if problem not in turn and answers.must_fix(problem):
             _keep(s, {"id": problem["id"]}, why="the order for one fix does not name it")
     if turn and s["turns"] < s.get("turnsAllowed", TURNS):
-        s.update(fixFrom=s["head"], step="fix")
+        s.update(fixFrom=s["head"], step="fix", asked=[f["id"] for f in turn])
         return None
     for problem in out["fix"]:
         if not answers.must_fix(problem):
@@ -637,12 +684,13 @@ def _rule(r):
 
 
 def _fix_action(r, fault):
-    s = r.s
+    s, asked = r.s, _asked(r.s)
     faults = [text for text in [fault, s.get("orderFault"), *s["ruleFaults"]] if text]
     return {"action": "fix", "turn": s["turns"] + 1,
-            "prompt": prompts.fix([_view(_whole(s, f), _TO_FIX) for f in _turn(s, _those(s, "open"))]),
+            "prompt": prompts.fix([_view(_whole(s, f), _TO_FIX) for f in asked]),
             "answersFile": r.path(ANSWERS), "answersShape": prompts.FIX_REPLY, "rulingsFile": r.path(RULINGS),
-            "fault": "; ".join(faults) or None, "held": [_view(f, _ASKED) for f in _those(s, "held")]}
+            "fault": "; ".join(faults) or None,
+            "held": [_view(f, _ASKED) for f in _those(s, "held") if f not in asked]}
 
 
 def _makers(r, payload, fixed):
@@ -708,7 +756,7 @@ def _fix(r):
     if (ruled and left) or (not left and r.head() == s["fixFrom"]):
         s["step"] = "rule"
         return None
-    ids = [f["id"] for f in _turn(s, _those(s, "open"))]
+    ids = [f["id"] for f in _asked(s)]
     try:
         with open(r.path(ANSWERS), "rb") as fh:
             raw = fh.read()
@@ -886,8 +934,12 @@ def _ending(s):
 
 def _account_rows(s):
     """The findings as the record takes them: everything unsettled is open and says why."""
-    rows = []
+    rows, earlier = [], {f["id"] for f in s["returning"]}
+    ordered = {f["id"] for f in s["findings"] if f.get("key") in (s.get("oneFixKeys") or ()) and f["became"] in _SETTLED}
     for finding in s["findings"]:
+        # axis: a settled ordered finding raised again is in the record once, unless the earlier record lists the other one too
+        if finding["became"] == "merged" and finding["into"] in ordered and finding["id"] not in earlier:
+            continue
         row = dict(finding)
         if row["became"] == "raised":
             row.update(became="open", why="no check was run on it", unanswered=True)
@@ -913,7 +965,7 @@ def _record_data(s, session, relisted):
     let += _old_base(s)
     return {
         "ctx": dict({k: ctx[k] for k in ("repoRoot", "repo", "pr", "baseRef")}, head=s["head"]),
-        "session": session, "lane": s["args"]["lane"], "rounds": _rounds(s),
+        "session": session, "lane": "full", "rounds": _rounds(s),
         "makers": [dict({"family": m}, **({"fromStep": s["joined"][m]} if m in s["joined"] else {}))
                    for m in s["args"]["maker"]],
         "cap": s.get("turnsAllowed", TURNS),
