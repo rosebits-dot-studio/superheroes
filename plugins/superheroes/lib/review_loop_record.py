@@ -321,7 +321,7 @@ def from_record(record):
             item = dict(_item(_relisted(f, taken)), tried=f.get("tried") or "",
                         why=f.get("why") or f.get("reason") or "", effect=f.get("effect") or f.get("title") or "")
         # axis: a finding raised again keeps the reviewer that first raised it
-        opened.append(dict(item, id=_carried(item["id"], taken), key=rr._key(f), **_raised_by(f)))
+        opened.append(dict(item, id=_carried(item["id"], taken), key=rr._key(f), held=f.get("outcome") == HELD, **_raised_by(f)))
     return {"open": opened, "earlier": earlier}
 
 

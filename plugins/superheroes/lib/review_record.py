@@ -1526,6 +1526,9 @@ def _lane_reason(text):
 def _lane(a, rd, meta):
     m = rd["lane_marker"](a.get("repoRoot"))
     hit, source = _lane_call(a, rd, meta)
+    # axis: a full review by the review program, whose account alone has an `ending` block, is full whatever lane a line names
+    if hit and hit.group(1) != "full" and a["lane"] == "full" and "ending" in a:
+        hit = source = None
     if isinstance(m, dict) and m.get("schema") == build_lane.BUILD_LANE_SCHEMA and m.get("lane") == "full" \
             and m.get("branch") == m.get("currentBranch") and meta \
             and str(m.get("issue")) in {str(n) for n in meta["issues"]}:
