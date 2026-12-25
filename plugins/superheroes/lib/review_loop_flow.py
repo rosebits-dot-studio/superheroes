@@ -169,14 +169,18 @@ def _turn(s, problems):
 
 def _ordered(s):
     """The unsettled findings the order for one fix names: only the check of their fix settles, drops or merges one."""
-    return [f for f in _those(s, "open", "held") if f.get("key") in (s.get("oneFixKeys") or ())]
+    # axis: what is found once their fix was checked stands on its own, so none is held or settled by an answer given before
+    return [f for f in _those(s, "open", "held") if f.get("key") in (s.get("oneFixKeys") or ()) and not s["turns"]]
 
 
 def _join(s, ordered, again, reports):
     """Put `again`, the ordered finding raised once more, under it, with the `reports` it was raised by."""
     # axis: the worse severity and a security mark win, so nothing worse hides under an ordered finding
     names = dict.fromkeys(name for f in (ordered, *reports) if f.get("raisedBy") for name in f["raisedBy"].split(" + "))
-    _keep(s, ordered, severity=answers._worst([ordered, again])["severity"], raisedBy=" + ".join(names),
+    # axis: what it says is kept in the ordered finding's own texts, which the builder, the checks and the record all read
+    said = {name: "%s\nRaised again at %s:%s: %s" % (ordered.get(name) or "", again["file"], again["line"], again[name])
+            for name in record._ITEM_TEXTS if again.get(name)}
+    _keep(s, dict(ordered, **said), severity=answers._worst([ordered, again])["severity"], raisedBy=" + ".join(names),
           security="yes" if "yes" in (ordered["security"], again.get("security")) else ordered["security"],
           places=list(dict.fromkeys([*ordered.get("places", ()), *again.get("places", ())])))
     for report in reports:

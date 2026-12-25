@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+import review_loop_answers as answers
 import review_loop_state as rls
 import review_record as rr
 from review_loop_fakes import World, entry, finding, kept, listed, look, settled
@@ -326,3 +327,48 @@ def test_a_review_saved_in_its_turn_before_the_turn_was_kept_goes_on(tmp_path):
     rls.save(world.session, state)
     assert problems_of(world.call("next")) == ["E-LA1-1"]
     assert rows(world.fix(out) and world.record())["E-LA1-1"]["outcome"] == "fixed"
+
+
+def test_what_the_findings_check_corrected_in_a_repeat_reaches_the_builder_and_the_check_of_the_fix(tmp_path):
+    # axis: the checked words of a report that joined; the case the reader verified lost behind the first wording
+    world = ordered(tmp_path, "open", "changed")
+    world.engine.answers.update({
+        "look-A-1": look(finding("the unchecked name again")),
+        "check-1": kept(repeats="E-LA1-1", line=7, situation="a name of spaces", proof="users.py:7 strips nothing")})
+    out = world.run("--one-fix")
+    told = listed(out["prompt"], "The problems:\n")[0]
+    world.fix(out)
+    judged = listed(world.engine.call("fixes-1")["prompt"], "`git diff refs/heads/before HEAD`.\n\n")[0]["problem"]
+    for one in (told, judged):
+        assert one["situation"] == "a blank name\nRaised again at users.py:7: a name of spaces", one
+        assert one["proof"].endswith("Raised again at users.py:7: users.py:7 strips nothing"), one
+
+
+@pytest.mark.parametrize("title", ["the unchecked name again", "name unchecked"], ids=["other-name", "same-name"])
+def test_a_joined_report_whose_fix_failed_is_read_again_by_the_next_review(tmp_path, title):
+    # axis: the record between two reviews; the first place seen fixed and the finding cleared with the second one broken
+    world = ordered(tmp_path, "open", "changed")
+    world.engine.answers.update({
+        "look-A-1": look(finding(title, line=5, situation="a name of spaces", proof="users.py:5 strips nothing")),
+        "check-1": says_again,
+        "fixes-1": lambda prompt: dict(settled()(prompt), settled=[
+            dict(row, settled=row["id"] == "E-LA1-1", tried="a guard") for row in settled()(prompt)["settled"]])})
+    assert world.fix(world.run("--one-fix"))["ending"] == "reviewed, with these open problems"
+    next_session(world, "session3")
+    world.run()
+    asked = listed(world.engine.call("check-1")["prompt"], "The findings:\n")
+    assert len(asked) == 1 and "users.py:5: a name of spaces" in asked[0]["situation"], asked
+    assert "users.py:5 strips nothing" in asked[0]["proof"]
+
+
+@pytest.mark.parametrize("title, check", [("the unchecked name again", "says"), ("name unchecked", "keeps")])
+def test_a_problem_found_after_a_held_findings_fix_failed_is_open_on_its_own(tmp_path, title, check):
+    # axis: the join's end when the fix failed; a new problem held for the owner by an answer given before it was found
+    world = ordered(tmp_path, "held")
+    out = world.run("--one-fix")
+    world.engine.answers.update({"look-B-1": look(finding(title)), "fixes-1": settled(ok=False),
+                                 "check-1": says_again if check == "says" else kept()})
+    world.fix(out, commits=[world.commit("x = 1\n", "pay.py")])
+    record = world.record()
+    assert ([x["id"] for x in record["ending"]["held"]], open_ids(record)) == (["E-LA1-1"], ["LB1-1"])
+    assert any("LB1-1" in line for line in answers.unsettled(record))
