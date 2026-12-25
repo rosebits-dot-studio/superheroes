@@ -6,7 +6,7 @@ import pytest
 import review_loop_answers as answers
 import review_loop_state as rls
 import review_record as rr
-from review_loop_fakes import World, entry, finding, kept, listed, look, settled
+from review_loop_fakes import LINK, WORDS, World, entry, finding, kept, listed, look, settled
 from test_review_loop import left_open, next_session, ruling, with_finding
 from test_review_loop_settling_2721 import LEAVE, OTHER, ended_open, marker, open_ids, order, problems_of, rows
 from test_review_record import HEAD, Fake, account, put
@@ -372,3 +372,31 @@ def test_a_problem_found_after_a_held_findings_fix_failed_is_open_on_its_own(tmp
     record = world.record()
     assert ([x["id"] for x in record["ending"]["held"]], open_ids(record)) == (["E-LA1-1"], ["LB1-1"])
     assert any("LB1-1" in line for line in answers.unsettled(record))
+
+
+@pytest.mark.parametrize("in_the_turn", [True, False], ids=["ruled-in-the-turn", "ruled-after"])
+def test_a_ruling_on_the_only_ordered_finding_is_settled_by_a_new_ordinary_review(tmp_path, in_the_turn):
+    # axis: the order taken back in the fix turn; a review that cannot end, or a ruling that never reaches the record
+    world = ordered(tmp_path)
+    assert problems_of(world.run("--one-fix")) == ["E-LA1-1"]
+    before = world.records()
+    if in_the_turn:
+        ruling(world, "E-LA1-1")
+        out = world.drive(world.call("next"))
+        assert (out["action"], out["reason"], world.records()) == ("record-refused", "review-account-invalid", before), out
+    out = world.call("abandon", "--why", "the advisor ruled on it")
+    assert (out["action"], out["ending"]) == ("done", "not reviewed"), out
+    record = world.record()
+    assert record["abandoned"] and answers.unsettled(record)
+    # a ruling the abandoned review took is in its record already; one given only afterwards is not
+    assert rows(record)["E-LA1-1"]["outcome"] == ("ruling" if in_the_turn else None)
+    assert open_ids(record) == ([] if in_the_turn else ["E-LA1-1"])
+    next_session(world, "session3")
+    given = tmp_path / "rulings.json"
+    given.write_text(json.dumps([{"id": rows(record)["E-LA1-1"]["findingKey"], "ruling": "out-of-scope", "by": "advisor",
+                                  "link": LINK, "note": WORDS}]), encoding="utf-8")
+    out = world.run("--rulings", str(given))
+    assert (out["action"], out["ending"]) == ("done", "reviewed"), out
+    record = world.record()
+    settled_as = {f["outcome"] for f in record["findings"] if f["title"] == "name unchecked"}
+    assert (settled_as, open_ids(record), answers.unsettled(record)) == ({"ruling"}, [], []), record["findings"]

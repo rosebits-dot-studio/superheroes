@@ -94,7 +94,7 @@ Failed tests are fixed before handback: the program has already run them again, 
 
 ## Settling an open problem
 
-You never settle one alone, and never start another review just to get more turns. Finish or abandon a review folder before you start another, and abandon it when the advisor takes the order back. When abandoning posts a record, a new narrower fix needs a new order that names that record. The advisor chooses, and the result reaches the record through a returning review:
+You never settle one alone, and never start another review just to get more turns. Finish or abandon a review folder before you start another. When the advisor takes the order back, or rules on the only ordered finding instead of having it fixed, abandon this review and give the ruling to a new ordinary review with `--rulings`. When abandoning posts a record, a new narrower fix needs a new order that names that record. The advisor chooses, and the result reaches the record through a returning review:
 
 - **One narrower fix.** The advisor's vet receipt carries one line per finding: `<!-- superheroes:cap-choice choice=narrower-fix vet=ORDINAL record=LINK key=KEY -->`, with the latest record's link and the finding's key. Before the fix is committed, `start` in a new folder with `--one-fix`: the program finds the order in the pull request's comments. A named finding goes to your turn as the record left it, open or held; no reviewer checks it again first, and one who finds it again adds to it. The named findings share one turn, then a fix check judges them. The order never buys a second fix. The other open findings are checked again and get no turn.
 - **A rethink:** the change is made another way and gets a new review.
