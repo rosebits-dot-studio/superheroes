@@ -37,7 +37,7 @@ One plain line with every path written out (no shell variables, no continuation 
 python3 -B <plugin root>/lib/review_loop.py start --session-dir <session dir> --repo-root <the build worktree> --maker <value> --replay <value> --lane full --max-wait 540
 ```
 
-`--lane` takes only `full`: any other value is refused (`not-a-full-review`), because a light or micro review is run as `${CLAUDE_PLUGIN_ROOT}/skills/workhorse/SKILL.md` § Review says. Give `--maker` once per family; no reviewer is seated from a maker's family. Add `--pr <N>` for `pr <N>`, `--focus` with the notes, `--result-file` with the path, `--one-fix` when it was asked for, `--proof` with the file when your caller gave you a copy proof, and `--rulings` with the file when a ruling is already made (§ Rulings). Every later step:
+`--lane` takes only `full`: any other value is refused (`not-a-full-review`), because a light or micro review is run as the workhorse skill's Review section says. Give `--maker` once per family; no reviewer is seated from a maker's family. Add `--pr <N>` for `pr <N>`, `--focus` with the notes, `--result-file` with the path, `--one-fix` when it was asked for, `--proof` with the file when your caller gave you a copy proof, and `--rulings` with the file when a ruling is already made (§ Rulings). Every later step:
 
 ```bash
 python3 -B <plugin root>/lib/review_loop.py next --session-dir <session dir> --max-wait 540

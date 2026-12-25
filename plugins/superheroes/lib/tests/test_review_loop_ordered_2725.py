@@ -303,14 +303,17 @@ def test_an_ordered_finding_with_no_severity_must_be_fixed(tmp_path):
     assert out["ending"] == "reviewed, with these open problems", out
 
 
-def test_a_problem_still_there_after_its_fix_was_confirmed_is_not_taken_for_settled(tmp_path):
+def test_a_problem_a_later_look_finds_after_its_fix_was_confirmed_is_not_taken_for_settled(tmp_path):
     # axis: the join's end; a repeat of a finding already fixed hidden under it
     world = ordered(tmp_path)
-    world.engine.answers["fixes-1"] = settled(findings=[finding(security="no")])
-    out = world.fix(world.run("--one-fix"))
+    out = world.run("--one-fix")
+    world.engine.answers["look-B-1"] = look(finding())
+    # a fix in a risk area the review had not met gets the second look, beside the check of the fix
+    out = world.fix(out, commits=[world.commit("x = 1\n", "pay.py")])
+    assert "look-B-1" in world.engine.keys()
     assert out["ending"] == "reviewed, with these open problems", out
     record = world.record()
-    assert (rows(record)["E-LA1-1"]["outcome"], open_ids(record)) == ("fixed", ["F1-1"])
+    assert (rows(record)["E-LA1-1"]["outcome"], open_ids(record)) == ("fixed", ["LB1-1"])
 
 
 def test_a_review_saved_in_its_turn_before_the_turn_was_kept_goes_on(tmp_path):
